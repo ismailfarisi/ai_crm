@@ -13,6 +13,7 @@ import {
   CreateQuotePayload,
   DEFAULT_DOCUMENT_TEMPLATE_CONFIG,
   PERMISSIONS,
+  QUOTE_REPLY_TERMS,
   QuoteLineItem,
   UpdateQuotePayload,
 } from '@saas/shared';
@@ -149,8 +150,8 @@ describe('QuotesService', () => {
         totals: calculateQuoteTotals(items),
         violations: [],
         staleLineIds: [],
-          movedLineIds: [],
-          templatePrices: {},
+        movedLineIds: [],
+        templatePrices: {},
       })),
     };
     rbacService = {
@@ -477,8 +478,13 @@ describe('QuotesService', () => {
           automationEventBridgeService as unknown as AutomationEventBridgeService,
           costingService as unknown as CostingService,
           rbacService as unknown as RbacService,
-          { applyToLines: jest.fn(async (_t: string, items: unknown) => items) } as any,
-          { notifyHolders: jest.fn(async () => 0), resolve: jest.fn(async () => undefined) } as any,
+          {
+            applyToLines: jest.fn(async (_t: string, items: unknown) => items),
+          } as any,
+          {
+            notifyHolders: jest.fn(async () => 0),
+            resolve: jest.fn(async () => undefined),
+          } as any,
           orgRepo as unknown as Repository<Organization>,
           documentTemplatesService as unknown as DocumentTemplatesService,
           pdfRenderer as unknown as DocumentPdfRendererService,
@@ -490,11 +496,41 @@ describe('QuotesService', () => {
 
       it('costs what the request asks for and lists what is missing in the notes', async () => {
         const draftFromText = jest.fn().mockResolvedValue({
-          extraction: { customerName: 'Beni Tsubaki', items: [] },
+          extraction: { customerName: 'Lumen Botanicals', items: [] },
           lines: [
-            { status: 'priced', item: pricedLine, currency: 'AED', questions: [], assumptions: ['Print priced as "4 colour" (asked for "2 colour").'] },
-            { status: 'needs_info', questions: ['How many "E-flute mailer" does the customer need?'], assumptions: [] },
+            {
+              spec: { description: 'Rigid cylinder' },
+              status: 'priced',
+              item: pricedLine,
+              currency: 'AED',
+              questions: [],
+              assumptions: [
+                'Print priced as "4 colour" (asked for "2 colour").',
+              ],
+              warnings: [
+                'AED 9.50 at 1,000 is below a past quote: Cylinder set (Earlier client, Nov 2026) works out at AED 12 at 1,000.',
+              ],
+              ruleFlags: [],
+              extras: [
+                {
+                  asked: 'enamel pin',
+                  question:
+                    'What does "enamel pin" cost? It is not on the bought-in parts list.',
+                },
+              ],
+            },
+            {
+              spec: { description: 'E-flute mailer' },
+              status: 'needs_info',
+              questions: ['How many "E-flute mailer" does the customer need?'],
+              assumptions: [],
+              warnings: [],
+              ruleFlags: [],
+              extras: [],
+            },
           ],
+          ruleFlags: [],
+          replyTerms: QUOTE_REPLY_TERMS,
         });
         await withRfq(draftFromText).createQuote(tenantId, {
           title: 'Packaging RFQ',
@@ -503,19 +539,33 @@ describe('QuotesService', () => {
           createdBy: 'AI',
         } as CreateQuotePayload);
 
-        expect(draftFromText).toHaveBeenCalledWith(tenantId, 'Please quote 1000 cylinders and some mailers', undefined);
+        expect(draftFromText).toHaveBeenCalledWith(
+          tenantId,
+          'Please quote 1000 cylinders and some mailers',
+          undefined,
+        );
         const saved = quoteRepo.create.mock.calls.at(-1)[0];
         expect(saved.items).toHaveLength(1);
-        expect(saved.items[0]).toMatchObject({ templateId: 'tmpl-cyl', unitPrice: 9.5 });
+        expect(saved.items[0]).toMatchObject({
+          templateId: 'tmpl-cyl',
+          unitPrice: 9.5,
+        });
         expect(saved.totalAmount).toBe(9500);
         expect(saved.currency).toBe('AED');
-        expect(saved.customerName).toBe('Beni Tsubaki');
+        expect(saved.customerName).toBe('Lumen Botanicals');
         expect(saved.notes).toContain('How many "E-flute mailer"');
         expect(saved.notes).toContain('4 colour');
+        expect(saved.notes).toContain('enamel pin');
+        // Past prices name other customers: never on the customer's PDF.
+        expect(saved.notes).not.toContain('past quote');
+        expect(saved.reviewNotes).toContain('below a past quote');
+        expect(saved.termsAndConditions).toContain('50% advance');
       });
 
       it('makes up no line when nothing could be priced', async () => {
-        const draftFromText = jest.fn().mockRejectedValue(new Error('AI not configured'));
+        const draftFromText = jest
+          .fn()
+          .mockRejectedValue(new Error('AI not configured'));
         await withRfq(draftFromText).createQuote(tenantId, {
           title: 'Packaging RFQ',
           prompt: 'Quote me boxes',
@@ -537,7 +587,6 @@ describe('QuotesService', () => {
         expect(draftFromText).not.toHaveBeenCalled();
       });
     });
-
   });
 
   describe('updateQuote', () => {
@@ -1153,8 +1202,8 @@ describe('QuotesService', () => {
                 },
               ],
               staleLineIds: [],
-          movedLineIds: [],
-          templatePrices: {},
+              movedLineIds: [],
+              templatePrices: {},
             }),
           );
           (rbacService.resolveAccess as jest.Mock).mockResolvedValue({

@@ -31,9 +31,10 @@ import {
  * launch kit (a 30 ml dropper bottle in a cylinder, shipped in a mailer with
  * a brand card).
  *
- * Every rate here is an AED placeholder shaped like a small UAE converter.
- * Replace them in Catalog > Materials, Work centres and Tooling with your own
- * sheet prices, machine rates and supplier quotes before sending a price.
+ * Rates are AED estimates for UAE-made, hand-finished work, December 2026,
+ * priced at a 45% margin, usual for short-run luxury packaging. They are not
+ * supplier quotes, so replace them in Catalog > Materials, Work centres and
+ * Tooling as real prices come in.
  *
  * Each template can also be bought in: set "Made by" to "buy from factory",
  * enter the factory's unit price and the freight and duty for the order, and
@@ -110,7 +111,6 @@ const PRINT_PARAMETER: TemplateParameter = {
  * ------------------------------------------------------------------ */
 
 const PRESS_OFFSET = RIGID_BOX_STARTER_CATALOG.workCenters['press-offset'];
-const WRAP_BENCH = RIGID_BOX_STARTER_CATALOG.workCenters['wrap-bench'];
 const ASSEMBLY = RIGID_BOX_STARTER_CATALOG.workCenters.assembly;
 const GREYBOARD = RIGID_BOX_STARTER_CATALOG.materials['greyboard-2mm'];
 const RIBBON = RIGID_BOX_STARTER_CATALOG.materials['ribbon-25mm'];
@@ -121,7 +121,8 @@ const UNCOATED_IVORY_140: Material = {
   sku: 'PAP-IVORY-140-720X1020',
   name: 'Uncoated ivory paper 140gsm',
   uom: 'SHEET',
-  costPerUom: 1.1,
+  // Specialty uncoated paper, UAE stockist price for a 72 × 102 sheet.
+  costPerUom: 3.2,
   sheetWidthMm: 720,
   sheetHeightMm: 1020,
   grain: 'LENGTH',
@@ -133,7 +134,7 @@ const METALLIC_GOLD_120: Material = {
   sku: 'PAP-GOLD-120-700X1000',
   name: 'Antique-gold metallic paper 120gsm',
   uom: 'SHEET',
-  costPerUom: 2.6,
+  costPerUom: 6.5,
   sheetWidthMm: 700,
   sheetHeightMm: 1000,
   grain: 'LENGTH',
@@ -146,7 +147,9 @@ const KRAFT_TUBE: Material = {
   sku: 'TUBE-KRAFT-1.5-D75',
   name: 'Wound kraft tube, 1.5 mm wall (per metre at 75 mm diameter)',
   uom: 'METRE',
-  costPerUom: 2.4,
+  // A UAE wound tube runs about AED 22 a metre retail (Dec 2026);
+  // a trade price is about a third of that.
+  costPerUom: 12,
   wastePct: 0.04,
 };
 
@@ -155,7 +158,7 @@ const FLOCKED_EVA: Material = {
   sku: 'EVA-FLOCK-30-1000X2000',
   name: 'Flocked EVA foam 30 mm, ivory',
   uom: 'SHEET',
-  costPerUom: 95,
+  costPerUom: 260,
   sheetWidthMm: 1000,
   sheetHeightMm: 2000,
   grain: 'NONE',
@@ -167,7 +170,7 @@ const EFLUTE_BOARD: Material = {
   sku: 'CORR-E-1100X1600',
   name: 'Corrugated E-flute single face, 1100 × 1600',
   uom: 'SHEET',
-  costPerUom: 5.2,
+  costPerUom: 3.8,
   sheetWidthMm: 1100,
   sheetHeightMm: 1600,
   // A mailer is small and folds both ways; flute direction is not critical.
@@ -180,7 +183,7 @@ const LINER_IVORY_120: Material = {
   sku: 'PAP-IVORY-120-1100X1600',
   name: 'Uncoated ivory liner 120gsm, 1100 × 1600',
   uom: 'SHEET',
-  costPerUom: 1.9,
+  costPerUom: 1.2,
   sheetWidthMm: 1100,
   sheetHeightMm: 1600,
   grain: 'NONE',
@@ -238,7 +241,7 @@ const COTTON_IVORY_400: Material = {
   sku: 'CARD-COTTON-400-720X1020',
   name: 'Uncoated cotton-blend ivory card 400gsm',
   uom: 'SHEET',
-  costPerUom: 3.8,
+  costPerUom: 12,
   sheetWidthMm: 720,
   sheetHeightMm: 1020,
   grain: 'LENGTH',
@@ -278,6 +281,36 @@ const FLEXO_FLOOD: WorkCenter = {
   dailyCapacityMinutes: 480,
 };
 
+/**
+ * Skilled hand wrapping and fitting in a UAE workshop, with the bench's share
+ * of rent and supervision. UAE workshops charge about AED 50 an hour for
+ * this work, and subcontracted hand wrapping comes to about AED 24 an hour.
+ * AED 45 sits between them, closer to a shop's own rate.
+ */
+export const HAND_FINISH: WorkCenter = {
+  id: 'hand-finish',
+  name: 'Hand finishing bench',
+  setupMinutes: 0,
+  machineCostPerHour: 0,
+  laborCostPerHour: 45,
+  scrapPct: 0.02,
+  minChargeMinutes: 0,
+  dailyCapacityMinutes: 480,
+};
+
+/**
+ * Short-run luxury work made in the UAE is priced at a 45% margin on the
+ * selling price. The 5% overhead is a contingency for rejects and price
+ * moves. Prices round up to AED 0.25.
+ */
+export const LUXURY_PRICING: ProductTemplate['pricing'] = {
+  method: 'MARGIN',
+  rate: 0.45,
+  overheadPct: 0.05,
+  minCharge: 500,
+  roundUnitPriceTo: 0.25,
+};
+
 /* ------------------------------------------------------------------ *
  * 1. Rigid collared cylinder
  * ------------------------------------------------------------------ */
@@ -299,13 +332,19 @@ export const RIGID_CYLINDER_CATALOG: CostingCatalog = {
     [FOIL_PRESS.id]: FOIL_PRESS,
     [TUBE_CUTTER.id]: TUBE_CUTTER,
     [DIE_CUTTER.id]: DIE_CUTTER,
-    'wrap-bench': WRAP_BENCH,
-    assembly: ASSEMBLY,
+    [HAND_FINISH.id]: HAND_FINISH,
     [QC_PACK.id]: QC_PACK,
   },
   tooling: {
     'disc-die': { id: 'disc-die', name: 'Round disc cutting die', cost: 380, amortize: true, reusable: true },
-    'insert-die': { id: 'insert-die', name: 'Foam insert cutting die', cost: 550, amortize: true, reusable: true },
+    'insert-die': { id: 'insert-die', name: 'Foam insert cutting die', cost: 300, amortize: true, reusable: true },
+    'sample-cylinder': {
+      id: 'sample-cylinder',
+      name: 'Pre-production sample',
+      cost: 400,
+      amortize: true,
+      reusable: false,
+    },
     [FOIL_BLOCK.id]: FOIL_BLOCK,
     [DEBOSS_BLOCK.id]: DEBOSS_BLOCK,
   },
@@ -524,18 +563,19 @@ export const RIGID_CYLINDER_TEMPLATE: ProductTemplate = {
     {
       key: 'wrap',
       label: 'Hand-wrap tubes and fit discs',
-      workCenterId: WRAP_BENCH.id,
+      workCenterId: HAND_FINISH.id,
       sequence: 40,
       condition: 'make == 1',
-      runMinutesFormula: 'quantity * (180 + 60 * has_collar) / 60',
+      // Body, lid and two discs, plus the collar: mostly hand work.
+      runMinutesFormula: 'quantity * (14 + 4 * has_collar)',
     },
     {
       key: 'fit_out',
       label: 'Fit insert and ribbon',
-      workCenterId: ASSEMBLY.id,
+      workCenterId: HAND_FINISH.id,
       sequence: 50,
       condition: "make == 1 && (ribbon || insert != 'none')",
-      runMinutesFormula: "quantity * ((ribbon ? 15 : 0) + (insert != 'none' ? 10 : 0)) / 60",
+      runMinutesFormula: "quantity * ((ribbon ? 1 : 0) + (insert != 'none' ? 1 : 0))",
     },
     {
       key: 'qc_pack',
@@ -556,9 +596,10 @@ export const RIGID_CYLINDER_TEMPLATE: ProductTemplate = {
       condition: "make == 1 && insert == 'flocked EVA'",
     },
     ...foilAndDebossTooling(' && make == 1'),
+    { key: 'sample', label: 'Pre-production sample', toolingId: 'sample-cylinder', condition: 'make == 1' },
   ],
 
-  pricing: { method: 'MARGIN', rate: 0.35, overheadPct: 0.12, minCharge: 500, roundUnitPriceTo: 0.05 },
+  pricing: LUXURY_PRICING,
 };
 
 /* ------------------------------------------------------------------ *
@@ -587,8 +628,9 @@ export const EFLUTE_MAILER_CATALOG: CostingCatalog = {
     [QC_PACK.id]: QC_PACK,
   },
   tooling: {
-    'mailer-die': { id: 'mailer-die', name: 'Mailer cutting die', cost: 900, amortize: true, reusable: true },
-    'cradle-die': { id: 'cradle-die', name: 'Cradle cutting die', cost: 500, amortize: true, reusable: true },
+    'mailer-die': { id: 'mailer-die', name: 'Mailer cutting die', cost: 400, amortize: true, reusable: true },
+    'cradle-die': { id: 'cradle-die', name: 'Cradle cutting die', cost: 250, amortize: true, reusable: true },
+    'sample-mailer': { id: 'sample-mailer', name: 'Pre-production sample', cost: 300, amortize: true, reusable: false },
   },
 };
 
@@ -791,9 +833,10 @@ export const EFLUTE_MAILER_TEMPLATE: ProductTemplate = {
   tooling: [
     { key: 'mailer_die', label: 'Mailer cutting die', toolingId: 'mailer-die', condition: 'make == 1' },
     { key: 'cradle_die', label: 'Cradle cutting die', toolingId: 'cradle-die', condition: 'make == 1 && cradle' },
+    { key: 'sample', label: 'Pre-production sample', toolingId: 'sample-mailer', condition: 'make == 1' },
   ],
 
-  pricing: { method: 'MARGIN', rate: 0.3, overheadPct: 0.12, minCharge: 500, roundUnitPriceTo: 0.05 },
+  pricing: LUXURY_PRICING,
 };
 
 /* ------------------------------------------------------------------ *
@@ -814,7 +857,7 @@ export const FOLDED_CARD_CATALOG: CostingCatalog = {
     [QC_PACK.id]: QC_PACK,
   },
   tooling: {
-    'card-die': { id: 'card-die', name: 'Card cutting and creasing die', cost: 300, amortize: true, reusable: true },
+    'card-die': { id: 'card-die', name: 'Card cutting and creasing die', cost: 150, amortize: true, reusable: true },
     [FOIL_BLOCK.id]: FOIL_BLOCK,
     [DEBOSS_BLOCK.id]: DEBOSS_BLOCK,
   },
@@ -910,5 +953,5 @@ export const FOLDED_CARD_TEMPLATE: ProductTemplate = {
     ...foilAndDebossTooling(' && make == 1'),
   ],
 
-  pricing: { method: 'MARGIN', rate: 0.35, overheadPct: 0.12, minCharge: 300, roundUnitPriceTo: 0.01 },
+  pricing: { ...LUXURY_PRICING, minCharge: 300 },
 };

@@ -25,6 +25,7 @@ import {
   type GuardrailViolation,
   keepStoredQuickCosts,
   type Permission,
+  quoteTermsText,
   type QuoteLineItem,
 } from '@saas/shared';
 import { carryProofsOver } from './quote-proofs.service';
@@ -43,6 +44,7 @@ import {
 import { AutomationEventBridgeService } from '../automations/services/automation-event-bridge.service';
 import { CostingService } from '../catalog/costing.service';
 import { RfqCostingService } from '../catalog/rfq-costing.service';
+import { draftQuestions, draftReviewNotes } from '../catalog/rfq-draft-notes';
 import { RbacService } from '../rbac/rbac.service';
 import { TaxService } from '../tax/tax.service';
 import { fxRateFor } from '../finance/fx';
@@ -112,6 +114,8 @@ export class QuotesService {
   ): Promise<{
     items: QuoteLineItem[];
     notes: string | null;
+    reviewNotes: string | null;
+    termsAndConditions: string | null;
     currency?: string;
     customerName?: string;
   } | null> {
@@ -125,7 +129,7 @@ export class QuotesService {
       const items = draft.lines
         .filter((line) => line.status === 'priced' && line.item)
         .map((line, index) => ({ ...line.item!, id: `ai-line-${index + 1}` }));
-      const toAsk = draft.lines.flatMap((line) => line.questions);
+      const toAsk = draftQuestions(draft.lines);
       const toCheck = [
         ...new Set(draft.lines.flatMap((line) => line.assumptions)),
       ];
@@ -142,6 +146,8 @@ export class QuotesService {
       return {
         items,
         notes: notes || null,
+        reviewNotes: draftReviewNotes(draft),
+        termsAndConditions: quoteTermsText(draft.replyTerms) || null,
         currency: draft.lines.find((line) => line.status === 'priced')
           ?.currency,
         customerName: draft.extraction.customerName ?? undefined,
@@ -359,9 +365,14 @@ export class QuotesService {
       discountAmount: totals.discountAmount,
       taxAmount: totals.taxAmount,
       totalAmount: totals.totalAmount,
-      termsAndConditions: payload.termsAndConditions || null,
+      termsAndConditions:
+        payload.termsAndConditions || drafted?.termsAndConditions || null,
       notes:
         [payload.notes, drafted?.notes].filter(Boolean).join('\n\n') || null,
+      reviewNotes:
+        [payload.reviewNotes, drafted?.reviewNotes]
+          .filter(Boolean)
+          .join('\n\n') || null,
       billingSchedule: normaliseSchedule(payload.billingSchedule),
       status: QuoteStatus.DRAFT,
       // Set below, and only once a workflow is actually running.

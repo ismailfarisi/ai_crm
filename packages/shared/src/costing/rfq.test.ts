@@ -37,9 +37,11 @@ const blank: RfqItemSpec = {
   source: null,
   supplier_unit_price: null,
   freight_per_order: null,
+  covering: null,
+  extras: null,
 };
 
-// The Beni Tsubaki request, as the model should read it.
+// The Lumen Botanicals request, as the model should read it.
 const cylinder: RfqItemSpec = {
   ...blank,
   kind: 'rigid_cylinder',
@@ -93,7 +95,7 @@ describe('reading an RFQ into a template', () => {
     expect(mapping.missing[0].question).toContain('How many');
   });
 
-  it('prices the Beni Tsubaki cylinder, mailer and card once a quantity is known', () => {
+  it('prices the Lumen Botanicals cylinder, mailer and card once a quantity is known', () => {
     for (const spec of [cylinder, mailer, card]) {
       const mapping = mapRfqItemToTemplate({ ...spec, quantity: 1000 });
       expect(mapping.missing).toEqual([]);
@@ -159,5 +161,35 @@ describe('reading an RFQ into a template', () => {
     expect([...RFQ_ITEM_JSON_SCHEMA.required].sort()).toEqual(Object.keys(blank).sort());
     expect(RFQ_EXTRACTION_JSON_SCHEMA.properties.items.items).toBe(RFQ_ITEM_JSON_SCHEMA);
     expect(rfqExtractionSchema.safeParse({ customerName: null, customerEmail: null, currency: null, items: [cylinder] }).success).toBe(true);
+  });
+
+  it('prices PU leather and short runs of rigid boxes on the handmade template', () => {
+    const leather = mapRfqItemToTemplate({
+      ...blank,
+      kind: 'rigid_box',
+      description: 'PU leather presentation box',
+      quantity: 500,
+      length_mm: 300,
+      width_mm: 220,
+      height_mm: 80,
+      covering: 'PU leather',
+      magnet: true,
+      deboss: true,
+    });
+    expect(leather.templateKey).toBe('handmade-rigid-box');
+    expect(leather.parameters).toMatchObject({ covering: 'PU leather', closure: 'magnetic', deboss: true, insert: 'none' });
+
+    const short = mapRfqItemToTemplate({ ...blank, kind: 'rigid_box', description: 'Artwork box', quantity: 3, length_mm: 600, width_mm: 400, height_mm: 300 });
+    expect(short.templateKey).toBe('handmade-rigid-box');
+    expect(short.assumptions.join(' ')).toContain('PU leather');
+
+    const long = mapRfqItemToTemplate({ ...blank, kind: 'rigid_box', description: 'Gift box', quantity: 1000, length_mm: 200, width_mm: 150, height_mm: 60 });
+    expect(long.templateKey).toBe('rigid-box');
+
+    const starter = findStarterTemplate('handmade-rigid-box')!;
+    const fitted = fitParametersToTemplate(leather.parameters, starter.template.parameters);
+    expect(fitted.assumptions).toEqual([]);
+    const result = costTemplate(starter.template, starter.catalog, fitted.parameters, 500);
+    expect(result.price.unitPrice).toBeGreaterThan(0);
   });
 });

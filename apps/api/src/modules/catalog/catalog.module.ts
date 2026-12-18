@@ -28,6 +28,9 @@ import { Supplier } from '../purchasing/entities/supplier.entity';
 import { StarterTemplatesController } from './starter-templates.controller';
 import { StarterTemplatesService } from './starter-templates.service';
 import { RfqCostingService } from './rfq-costing.service';
+import { QuotingPlaybookService } from './quoting-playbook.service';
+import { QuotingPlaybookController } from './quoting-playbook.controller';
+import { Quote } from '../quotes/entities/quote.entity';
 import { AiModule } from '../ai/ai.module';
 
 @Module({
@@ -50,6 +53,8 @@ import { AiModule } from '../ai/ai.module';
       StockItem,
       SupplierMaterial,
       Supplier,
+      // Approved quotes are the prices a new one is checked against.
+      Quote,
       // Read by the overhead rate suggestion; owned by finance.
       JournalEntry,
       LedgerAccount,
@@ -60,6 +65,7 @@ import { AiModule } from '../ai/ai.module';
     CostingReviewController,
     OverheadRateController,
     StarterTemplatesController,
+    QuotingPlaybookController,
   ],
   providers: [
     CatalogService,
@@ -69,9 +75,15 @@ import { AiModule } from '../ai/ai.module';
     OverheadRateService,
     StarterTemplatesService,
     RfqCostingService,
+    QuotingPlaybookService,
   ],
   // QuotesModule consumes CostingService to re-cost lines on save, so the
   // client can never post its own cost.
-  exports: [CatalogService, CostingService, RfqCostingService],
+  exports: [
+    CatalogService,
+    CostingService,
+    RfqCostingService,
+    QuotingPlaybookService,
+  ],
 })
 export class CatalogModule {}

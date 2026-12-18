@@ -23,6 +23,15 @@ export const RFQ_PRODUCT_KINDS = [
 ] as const;
 export type RfqProductKind = (typeof RFQ_PRODUCT_KINDS)[number];
 
+/**
+ * Short runs of a rigid box are made by hand, one at a time: below this many
+ * pieces the handmade template prices them.
+ */
+export const HANDMADE_RUN_BELOW = 100;
+
+/** The handmade template, used for leather and specialty-paper boxes and short runs. */
+export const HANDMADE_RIGID_BOX_KEY = 'handmade-rigid-box';
+
 /** Which starter template prices each kind. `other` has none. */
 export const RFQ_TEMPLATE_FOR_KIND: Record<Exclude<RfqProductKind, 'other'>, string> = {
   rigid_cylinder: 'rigid-cylinder',
@@ -62,6 +71,8 @@ export const rfqItemSpecSchema = z.object({
   source: z.enum(['make', 'buy']).nullish(),
   supplier_unit_price: z.number().nonnegative().nullish(),
   freight_per_order: z.number().nonnegative().nullish(),
+  covering: z.enum(['PU leather', 'specialty paper', 'printed paper', 'other']).nullish(),
+  extras: z.array(z.string().min(1).max(120)).max(20).nullish(),
 });
 export type RfqItemSpec = z.infer<typeof rfqItemSpecSchema>;
 
@@ -114,12 +125,21 @@ export const RFQ_ITEM_JSON_SCHEMA = {
     source: nullable('string', 'Only when the message says the item is bought from a factory or supplier ("buy") or made in house ("make").', { enum: ['make', 'buy', null] }),
     supplier_unit_price: nullable('number', 'What the factory or supplier charges for one piece, if the message says.'),
     freight_per_order: nullable('number', 'Freight or shipping cost for the whole order from the supplier, if the message says.'),
+    covering: nullable('string', 'Rigid boxes: what the box is covered in. PU, vegan or faux leather is "PU leather"; textured, linen or leather-look paper is "specialty paper".', {
+      enum: ['PU leather', 'specialty paper', 'printed paper', 'other', null],
+    }),
+    extras: {
+      type: ['array', 'null'],
+      description:
+        'Bought-in parts that go in or on the pack, in the request\u2019s words: a video screen, ribbon, stickers, cloths, a leather holder, a brush, tissue, a paper bag. null if none.',
+      items: { type: 'string' },
+    },
   },
   required: [
     'kind', 'description', 'quantity', 'length_mm', 'width_mm', 'height_mm', 'diameter_mm', 'print_colours',
     'print_both_sides', 'print_inside', 'lamination', 'foil', 'deboss', 'ribbon', 'magnet', 'collar', 'insert',
     'peel_seal', 'tear_strip', 'wax_seal', 'kraft_sleeve', 'fold', 'board_wall', 'source', 'supplier_unit_price',
-    'freight_per_order',
+    'freight_per_order', 'covering', 'extras',
   ],
   additionalProperties: false,
 } as const;
@@ -178,6 +198,7 @@ const printOption = (colours: number | null | undefined) =>
 export function mapRfqItemToTemplate(spec: RfqItemSpec): RfqTemplateMapping {
   const name = spec.description;
   const quantity = spec.quantity ?? null;
+  let templateKey: string | null = spec.kind === 'other' ? null : RFQ_TEMPLATE_FOR_KIND[spec.kind];
   const parameters: Record<string, ExprValue> = {};
   const missing: RfqMissing[] = [];
   const assumptions: string[] = [];
@@ -230,6 +251,26 @@ export function mapRfqItemToTemplate(spec: RfqItemSpec): RfqTemplateMapping {
       parameters.insert = spec.insert === 'flocked EVA' ? 'flocked EVA' : 'none';
       break;
     case 'rigid_box':
+      if (
+        spec.covering === 'PU leather' ||
+        spec.covering === 'specialty paper' ||
+        (quantity !== null && quantity < HANDMADE_RUN_BELOW)
+      ) {
+        templateKey = HANDMADE_RIGID_BOX_KEY;
+        needDims('length_mm', 'width_mm', 'height_mm');
+        set(parameters, 'length_mm', spec.length_mm);
+        set(parameters, 'width_mm', spec.width_mm);
+        set(parameters, 'height_mm', spec.height_mm);
+        if (spec.covering && spec.covering !== 'other') parameters.covering = spec.covering;
+        else assumptions.push(`"${name}" is priced in PU leather: the request does not say what it is covered in.`);
+        parameters.closure = spec.magnet ? 'magnetic' : 'none';
+        parameters.insert =
+          spec.insert === 'flocked EVA' ? 'foam' : spec.insert === 'paperboard cradle' ? 'board' : 'none';
+        parameters.foil = addOn(spec.foil);
+        parameters.deboss = addOn(spec.deboss);
+        if (spec.insert === 'flocked EVA') assumptions.push(`The foam insert for "${name}" is priced as XLPE foam.`);
+        break;
+      }
       needDims('length_mm', 'width_mm', 'height_mm');
       set(parameters, 'length_mm', spec.length_mm);
       set(parameters, 'width_mm', spec.width_mm);
@@ -294,7 +335,7 @@ export function mapRfqItemToTemplate(spec: RfqItemSpec): RfqTemplateMapping {
     set(parameters, 'freight_per_order', spec.freight_per_order ?? 0);
   }
 
-  return { templateKey: RFQ_TEMPLATE_FOR_KIND[spec.kind], quantity, parameters, missing, assumptions };
+  return { templateKey, quantity, parameters, missing, assumptions };
 }
 
 const colourCount = (option: string) => (option === 'none' ? 0 : Number.parseInt(option, 10));

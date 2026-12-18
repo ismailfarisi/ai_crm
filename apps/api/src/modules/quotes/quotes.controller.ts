@@ -532,5 +532,10 @@ function canSeeCost(user: AuthenticatedUser): boolean {
  */
 function withCostsFor(user: AuthenticatedUser, quote: Quote): Quote {
   if (canSeeCost(user)) return quote;
-  return { ...quote, items: stripLineCosts(quote.items ?? []) };
+  // Review notes name other customers' prices and internal part costs.
+  return {
+    ...quote,
+    items: stripLineCosts(quote.items ?? []),
+    reviewNotes: null,
+  };
 }

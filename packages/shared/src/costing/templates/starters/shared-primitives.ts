@@ -105,7 +105,7 @@ export const DEBOSS_BLOCK: Tooling = {
 };
 
 /**
- * A unit worth one dirham, for prices Habllen pays someone else: a factory's
+ * A unit worth one dirham, for prices a shop pays someone else: a factory's
  * unit price, or the freight and duty on an order. A template line that uses
  * it puts the supplier price in its quantity formula, so the cost lands in
  * the breakdown as materials and still gets overhead and margin on top.

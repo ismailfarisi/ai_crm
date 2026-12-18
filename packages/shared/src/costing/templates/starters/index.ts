@@ -20,9 +20,11 @@ import {
   RIGID_CYLINDER_CATALOG,
   RIGID_CYLINDER_TEMPLATE,
 } from './luxury-packaging';
+import { HANDMADE_RIGID_BOX_CATALOG, HANDMADE_RIGID_BOX_TEMPLATE } from './handmade-packaging';
 
 export * from './dto';
 export * from './fabrication';
+export * from './handmade-packaging';
 export * from './joinery';
 export * from './luxury-packaging';
 export * from './packaging';
@@ -122,6 +124,25 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     example: {
       quantity: 500,
       parameters: { folded_w_mm: 88, folded_h_mm: 124, fold: 'side', print: '1 colour', sides: 'both sides' },
+    },
+  },
+  {
+    key: 'handmade-rigid-box',
+    industry: 'PACKAGING',
+    template: HANDMADE_RIGID_BOX_TEMPLATE,
+    catalog: HANDMADE_RIGID_BOX_CATALOG,
+    example: {
+      quantity: 100,
+      parameters: {
+        length_mm: 300,
+        width_mm: 220,
+        height_mm: 80,
+        covering: 'PU leather',
+        lining: 'paper',
+        closure: 'magnetic',
+        insert: 'board',
+        deboss: true,
+      },
     },
   },
   {

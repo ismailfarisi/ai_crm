@@ -82,7 +82,7 @@ describe('starter template library', () => {
     expect(finished.totalCost).toBeGreaterThan(plain.totalCost);
   });
 
-  it('rigid cylinder: the Beni Tsubaki spec costs collar, foil, deboss, EVA and ribbon', () => {
+  it('rigid cylinder: the Lumen Botanicals spec costs collar, foil, deboss, EVA and ribbon', () => {
     const result = cost('rigid-cylinder');
     const keys = result.materials.map((m) => m.key);
     expect(keys).toEqual(expect.arrayContaining(['tube', 'collar_tube', 'collar_wrap', 'eva', 'ribbon', 'foil_used']));

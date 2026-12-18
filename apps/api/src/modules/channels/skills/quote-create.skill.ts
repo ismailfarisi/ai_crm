@@ -3,17 +3,22 @@ import {
   CHANNEL_SKILLS,
   PERMISSIONS,
   RFQ_ITEM_JSON_SCHEMA,
+  checkHouseRules,
+  quoteTermsText,
   rfqItemSpecSchema,
   type QuoteLineItem,
+  type RfqItemSpec,
   type SkillOutcome,
   type SkillResolution,
 } from '@saas/shared';
 import { QuotesService } from '../../quotes/quotes.service';
 import { ContactsService } from '../../contacts/contacts.service';
 import type {
+  RfqContext,
   RfqCostingService,
   RfqLineResult,
 } from '../../catalog/rfq-costing.service';
+import { reviewPoints } from '../../catalog/rfq-draft-notes';
 import type { ChannelSkill, SkillContext } from './skill.types';
 
 const slotSchema = z.object({
@@ -58,6 +63,15 @@ export interface ResolvedQuoteCreate {
   notes?: string[];
   /** Whether the person asking may see cost and margin. */
   showCost?: boolean;
+  /** House rules the request breaks; shown to everyone. */
+  ruleFlags?: string[];
+  /**
+   * Prices below past quotes, bought-in part costs and cheaper builds. They
+   * name other customers and costs, so only set when `showCost` is.
+   */
+  review?: string[];
+  /** The shop's standard terms, put on the quote. */
+  termsAndConditions?: string;
 }
 
 const jsonSchema = {
@@ -119,7 +133,7 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     'quote for Brightline: 100 boxes of paper',
     'draft a quote for John Doe for 3 hours consulting at 150/hr',
     'new quote for Wayne Enterprises: 2 custom servers',
-    'quote Beni Tsubaki 1000 rigid cylinders 72 x 128 mm with gold foil and an EVA insert',
+    'quote Lumen Botanicals 1000 rigid cylinders 72 x 128 mm with gold foil and an EVA insert',
   ];
   readonly requiredPermissions = [PERMISSIONS.QUOTE_CREATE];
   readonly jsonSchema = jsonSchema as unknown as Record<string, unknown>;
@@ -175,6 +189,10 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     const notes: string[] = [];
     const resolvedLines: ResolvedQuoteCreate['lines'] = [];
     let pricedCurrency: string | undefined;
+    // Loaded once for every packaging line: the playbook and past prices.
+    let rfqContext: RfqContext | undefined;
+    const specs: RfqItemSpec[] = [];
+    const costed: RfqLineResult[] = [];
 
     for (const l of rawLines) {
       const description = l.itemQuery!.trim();
@@ -197,11 +215,19 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
       }
 
       if (spec.success && spec.data.kind !== 'other' && this.rfq) {
-        const result = await this.rfq.costItem(ctx.organizationId, {
+        rfqContext ??= await this.rfq.context(ctx.organizationId);
+        const itemSpec: RfqItemSpec = {
           ...spec.data,
           description: spec.data.description || description,
           quantity: quantity ?? spec.data.quantity ?? null,
-        });
+        };
+        specs.push(itemSpec);
+        const result = await this.rfq.costItem(
+          ctx.organizationId,
+          itemSpec,
+          rfqContext,
+        );
+        costed.push(result);
         if (result.status === 'priced' && result.item) {
           const item = result.item;
           pricedCurrency = pricedCurrency ?? result.currency;
@@ -218,6 +244,11 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
             unitCost: item.cost?.unitCost,
           });
           notes.push(...result.assumptions);
+          questions.push(
+            ...result.extras.flatMap((extra) =>
+              extra.question ? [extra.question] : [],
+            ),
+          );
           continue;
         }
         questions.push(...this.questionsFor(result));
@@ -257,6 +288,21 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     }
     const title = parsed.data.title || `Quote for ${customerQuery}`;
     const showCost = ctx.permissions.includes(PERMISSIONS.QUOTE_VIEW_COST);
+    const jobFlags = rfqContext
+      ? checkHouseRules(
+          specs.map((item) => ({
+            kind: item.kind,
+            description: [item.description, ...(item.extras ?? [])].join(', '),
+            insert: item.insert && item.insert !== 'none' ? item.insert : null,
+            covering: item.covering ?? null,
+          })),
+          rfqContext.playbook.houseRules,
+        ).filter((flag) => flag.itemIndex === undefined)
+      : [];
+    const points = reviewPoints(costed, jobFlags);
+    const review = showCost
+      ? [...points.prices, ...points.parts, ...points.cheaper]
+      : [];
 
     return {
       kind: 'resolved',
@@ -268,6 +314,15 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
         totalAmount,
         ...(notes.length ? { notes: [...new Set(notes)] } : {}),
         ...(resolvedLines.some((l) => l.templateId) ? { showCost } : {}),
+        ...(points.rules.length ? { ruleFlags: points.rules } : {}),
+        ...(review.length ? { review } : {}),
+        ...(rfqContext
+          ? {
+              termsAndConditions: quoteTermsText(
+                rfqContext.playbook.replyTerms,
+              ),
+            }
+          : {}),
       },
     };
   }
@@ -303,12 +358,20 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     const notesText = resolved.notes?.length
       ? `Check: ${resolved.notes.join(' ')}\n\n`
       : '';
+    const rulesText = resolved.ruleFlags?.length
+      ? `House rules:\n${resolved.ruleFlags.map((r) => `• ${r}`).join('\n')}\n\n`
+      : '';
+    const reviewText = resolved.review?.length
+      ? `Before you send:\n${resolved.review.map((r) => `• ${r}`).join('\n')}\n\n`
+      : '';
 
     return (
       `Draft Quote for ${resolved.customerName} (${resolved.lines.length} item${resolved.lines.length === 1 ? '' : 's'})\n\n` +
       `${linesText}\n\n` +
       `Total: ${resolved.totalAmount.toFixed(2)} ${resolved.currency}\n` +
       notesText +
+      rulesText +
+      reviewText +
       `Status: DRAFT (awaiting approval)\n\n` +
       `Reply YES to create this quote in the CRM, or NO to cancel.`
     );
@@ -340,6 +403,19 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
             }
           : {}),
       })),
+      ...(resolved.termsAndConditions
+        ? { termsAndConditions: resolved.termsAndConditions }
+        : {}),
+      ...(resolved.ruleFlags?.length || resolved.review?.length
+        ? {
+            reviewNotes: [
+              ...(resolved.ruleFlags ?? []),
+              ...(resolved.review ?? []),
+            ]
+              .map((r) => `- ${r}`)
+              .join('\n'),
+          }
+        : {}),
       createdBy: 'HUMAN',
     });
 

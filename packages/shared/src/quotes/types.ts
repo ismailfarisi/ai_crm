@@ -307,6 +307,8 @@ export interface CreateQuotePayload {
   totalAmount?: number;
   termsAndConditions?: string | null;
   notes?: string | null;
+  /** For whoever checks the draft; never printed. See `Quote.reviewNotes`. */
+  reviewNotes?: string | null;
   prompt?: string | null;
   createdBy?: QuoteCreatedBy;
   /** Null or absent: invoice everything when the customer accepts. See `orders/billing.ts`. */
@@ -474,6 +476,8 @@ export interface QuoteDto {
   totalAmount: number;
   termsAndConditions?: string | null;
   notes?: string | null;
+  /** Internal notes on an AI draft: rule flags, past-price warnings, cheaper builds. Never printed; null without cost rights. */
+  reviewNotes?: string | null;
   prompt?: string | null;
   workflowId?: string | null;
   billingSchedule?: BillingStage[] | null;

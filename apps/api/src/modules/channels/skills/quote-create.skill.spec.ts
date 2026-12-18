@@ -1,4 +1,8 @@
-import { CHANNEL_SKILLS, PERMISSIONS } from '@saas/shared';
+import {
+  CHANNEL_SKILLS,
+  DEFAULT_QUOTING_PLAYBOOK,
+  PERMISSIONS,
+} from '@saas/shared';
 import { QuoteCreateSkill } from './quote-create.skill';
 import type { QuotesService } from '../../quotes/quotes.service';
 import type { ContactsService } from '../../contacts/contacts.service';
@@ -15,7 +19,8 @@ describe('QuoteCreateSkill', () => {
     provider: 'TELEGRAM' as any,
     senderIdentifier: '1489789983',
     permissions: [PERMISSIONS.QUOTE_CREATE],
-    message: 'create a quote for Acme Corp: 5 Laptops at 1200 and 10 Mice at 25',
+    message:
+      'create a quote for Acme Corp: 5 Laptops at 1200 and 10 Mice at 25',
   };
 
   beforeEach(() => {
@@ -104,7 +109,12 @@ describe('QuoteCreateSkill', () => {
         title: 'Office Hardware',
         currency: 'USD',
         lines: [
-          { description: 'Laptop', quantity: 5, unitPrice: 1200, subtotal: 6000 },
+          {
+            description: 'Laptop',
+            quantity: 5,
+            unitPrice: 1200,
+            subtotal: 6000,
+          },
           { description: 'Mouse', quantity: 10, unitPrice: 25, subtotal: 250 },
         ],
         totalAmount: 6250,
@@ -134,7 +144,12 @@ describe('QuoteCreateSkill', () => {
         title: 'Office Hardware',
         currency: 'USD',
         lines: [
-          { description: 'Laptop', quantity: 5, unitPrice: 1200, subtotal: 6000 },
+          {
+            description: 'Laptop',
+            quantity: 5,
+            unitPrice: 1200,
+            subtotal: 6000,
+          },
           { description: 'Mouse', quantity: 10, unitPrice: 25, subtotal: 250 },
         ],
         totalAmount: 6250,
@@ -148,8 +163,16 @@ describe('QuoteCreateSkill', () => {
         customerName: 'Acme Corp',
         title: 'Office Hardware',
         items: expect.arrayContaining([
-          expect.objectContaining({ description: 'Laptop', quantity: 5, unitPrice: 1200 }),
-          expect.objectContaining({ description: 'Mouse', quantity: 10, unitPrice: 25 }),
+          expect.objectContaining({
+            description: 'Laptop',
+            quantity: 5,
+            unitPrice: 1200,
+          }),
+          expect.objectContaining({
+            description: 'Mouse',
+            quantity: 10,
+            unitPrice: 25,
+          }),
         ]),
       }),
     );
@@ -168,7 +191,19 @@ describe('QuoteCreateSkill', () => {
       height_mm: 128,
       foil: true,
     };
-    const rfq = { costItem: jest.fn() };
+    const rfq = {
+      costItem: jest.fn(),
+      context: jest.fn().mockResolvedValue({
+        playbook: {
+          ...DEFAULT_QUOTING_PLAYBOOK,
+          houseRules: {
+            ...DEFAULT_QUOTING_PLAYBOOK.houseRules,
+            noStandaloneMailer: true,
+          },
+        },
+        benchmarks: [],
+      }),
+    };
     const withRfq = () =>
       new QuoteCreateSkill(
         quotesService as unknown as QuotesService,
@@ -176,11 +211,17 @@ describe('QuoteCreateSkill', () => {
         rfq as any,
       );
 
-    beforeEach(() => rfq.costItem.mockReset());
+    beforeEach(() => {
+      rfq.costItem.mockReset();
+      rfq.context.mockClear();
+    });
 
     it('asks for a price instead of quoting a plain item at zero', async () => {
       const res = await skill.resolve(
-        { customerQuery: 'Acme', lines: [{ itemQuery: 'Gift bags', qty: 200 }] },
+        {
+          customerQuery: 'Acme',
+          lines: [{ itemQuery: 'Gift bags', qty: 200 }],
+        },
         ctx,
       );
       expect(res.kind).toBe('question');
@@ -189,7 +230,10 @@ describe('QuoteCreateSkill', () => {
 
     it('asks how many instead of assuming one', async () => {
       const res = await skill.resolve(
-        { customerQuery: 'Acme', lines: [{ itemQuery: 'Gift bags', unitPrice: 4 }] },
+        {
+          customerQuery: 'Acme',
+          lines: [{ itemQuery: 'Gift bags', unitPrice: 4 }],
+        },
         ctx,
       );
       expect(res.kind).toBe('question');
@@ -198,10 +242,32 @@ describe('QuoteCreateSkill', () => {
 
     it('costs a packaging line with the cost engine', async () => {
       rfq.costItem.mockResolvedValue({
+        spec: { description: 'Rigid cylinder' },
         status: 'priced',
         currency: 'AED',
         questions: [],
         assumptions: ['Print priced as "4 colour" (asked for "2 colour").'],
+        warnings: [
+          'AED 9.50 at 1,000 is below a past quote: Cylinder set (Earlier client, Nov 2026) works out at AED 12 at 1,000.',
+        ],
+        ruleFlags: [],
+        extras: [],
+        cheaperOptions: {
+          baseUnitPrice: 9.5,
+          options: [
+            {
+              id: 'no-foil',
+              label: 'No foil',
+              changes: { foil: false },
+              unitPrice: 7.5,
+              saving: 2,
+              savingPct: 21.05,
+              leavesCoreMaterial: false,
+              removesPlastic: false,
+            },
+          ],
+          combined: null,
+        },
         item: {
           id: 'line_1',
           type: 'product',
@@ -219,32 +285,46 @@ describe('QuoteCreateSkill', () => {
       });
       const res = await withRfq().resolve(
         {
-          customerQuery: 'Beni Tsubaki',
+          customerQuery: 'Lumen Botanicals',
           currency: 'USD',
-          lines: [{ itemQuery: 'Rigid cylinder', qty: 1000, packaging: cylinderSpec }],
+          lines: [
+            { itemQuery: 'Rigid cylinder', qty: 1000, packaging: cylinderSpec },
+          ],
         },
-        { ...ctx, permissions: [PERMISSIONS.QUOTE_CREATE, PERMISSIONS.QUOTE_VIEW_COST] },
+        {
+          ...ctx,
+          permissions: [PERMISSIONS.QUOTE_CREATE, PERMISSIONS.QUOTE_VIEW_COST],
+        },
       );
 
       expect(rfq.costItem).toHaveBeenCalledWith(
         'org-uuid-1',
         expect.objectContaining({ kind: 'rigid_cylinder', quantity: 1000 }),
+        expect.objectContaining({ benchmarks: [] }),
       );
+      expect(rfq.context).toHaveBeenCalledTimes(1);
       expect(res.kind).toBe('resolved');
       if (res.kind !== 'resolved') return;
       expect(res.value.currency).toBe('AED');
       expect(res.value.totalAmount).toBe(9500);
-      expect(res.value.lines[0]).toMatchObject({ templateId: 'tmpl-cyl', unitPrice: 9.5, unitCost: 6.2 });
+      expect(res.value.lines[0]).toMatchObject({
+        templateId: 'tmpl-cyl',
+        unitPrice: 9.5,
+        unitCost: 6.2,
+      });
       expect(res.value.notes?.join(' ')).toContain('Costed in AED');
 
       const preview = await skill.preview(res.value, ctx);
       expect(preview).toContain('cost 6.20 each, margin 35%');
       expect(preview).toContain('4 colour');
+      expect(preview).toContain('Before you send:');
+      expect(preview).toContain('below a past quote');
+      expect(preview).toContain('No foil, AED 7.50 each');
 
       quotesService.createQuote = jest.fn().mockResolvedValue({
         id: 'q1',
         quoteNumber: 'QT-1',
-        customerName: 'Beni Tsubaki',
+        customerName: 'Lumen Botanicals',
         totalAmount: 9500,
         currency: 'AED',
       } as any);
@@ -260,8 +340,59 @@ describe('QuoteCreateSkill', () => {
               parameters: { diameter_mm: 72, height_mm: 128, foil: true },
             }),
           ],
+          termsAndConditions: expect.stringContaining('50% advance'),
+          reviewNotes: expect.stringContaining('below a past quote'),
         }),
       );
+    });
+
+    it('keeps past prices and cheaper builds from someone who may not see cost', async () => {
+      rfq.costItem.mockResolvedValue({
+        spec: { description: 'Mailer box' },
+        status: 'priced',
+        currency: 'AED',
+        questions: [],
+        assumptions: [],
+        warnings: ['AED 3 at 1,000 is below a past quote.'],
+        ruleFlags: [],
+        extras: [],
+        item: {
+          id: 'line_1',
+          type: 'product',
+          description: 'Mailer box',
+          quantity: 1000,
+          unitPrice: 3,
+          subtotal: 3000,
+          templateId: 'tmpl-mailer',
+        },
+      });
+      const res = await withRfq().resolve(
+        {
+          customerQuery: 'Acme',
+          lines: [
+            {
+              itemQuery: 'Mailer box',
+              qty: 1000,
+              packaging: {
+                kind: 'shipping_mailer',
+                description: 'Mailer box',
+                length_mm: 200,
+                width_mm: 150,
+                height_mm: 80,
+              },
+            },
+          ],
+        },
+        ctx,
+      );
+      expect(res.kind).toBe('resolved');
+      if (res.kind !== 'resolved') return;
+      expect(res.value.review).toBeUndefined();
+      // The house rule is for everyone who quotes.
+      expect(res.value.ruleFlags?.join(' ')).toMatch(/mailer/i);
+      const preview = await skill.preview(res.value);
+      expect(preview).toContain('House rules:');
+      expect(preview).not.toContain('past quote');
     });
 
     it('hides cost from someone who may not see it', async () => {
@@ -270,7 +401,16 @@ describe('QuoteCreateSkill', () => {
           customerName: 'X',
           title: 'T',
           currency: 'AED',
-          lines: [{ description: 'Cyl', quantity: 10, unitPrice: 9, subtotal: 90, templateId: 't', unitCost: 6 }],
+          lines: [
+            {
+              description: 'Cyl',
+              quantity: 10,
+              unitPrice: 9,
+              subtotal: 90,
+              templateId: 't',
+              unitCost: 6,
+            },
+          ],
           totalAmount: 90,
           showCost: false,
         },
@@ -281,23 +421,44 @@ describe('QuoteCreateSkill', () => {
 
     it('asks how many when the request has no quantity, with prices for common runs', async () => {
       rfq.costItem.mockResolvedValue({
+        spec: { description: 'Rigid cylinder' },
+        warnings: [],
+        ruleFlags: [],
+        extras: [],
         status: 'needs_info',
         currency: 'AED',
         questions: ['How many "Rigid cylinder" does the customer need?'],
         assumptions: [],
         indicative: [
-          { quantity: 500, unitPrice: 12.4, totalPrice: 6200, unitCost: 8, marginPct: 35 },
-          { quantity: 1000, unitPrice: 9.5, totalPrice: 9500, unitCost: 6.2, marginPct: 35 },
+          {
+            quantity: 500,
+            unitPrice: 12.4,
+            totalPrice: 6200,
+            unitCost: 8,
+            marginPct: 35,
+          },
+          {
+            quantity: 1000,
+            unitPrice: 9.5,
+            totalPrice: 9500,
+            unitCost: 6.2,
+            marginPct: 35,
+          },
         ],
       });
       const res = await withRfq().resolve(
-        { customerQuery: 'Beni Tsubaki', lines: [{ itemQuery: 'Rigid cylinder', packaging: cylinderSpec }] },
+        {
+          customerQuery: 'Lumen Botanicals',
+          lines: [{ itemQuery: 'Rigid cylinder', packaging: cylinderSpec }],
+        },
         ctx,
       );
       expect(res.kind).toBe('question');
       if (res.kind !== 'question') return;
       expect(res.question).toContain('How many');
-      expect(res.question).toContain('500 at 12.40 each, 1,000 at 9.50 each AED');
+      expect(res.question).toContain(
+        '500 at 12.40 each, 1,000 at 9.50 each AED',
+      );
     });
   });
 });

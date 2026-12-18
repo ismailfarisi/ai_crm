@@ -1,9 +1,16 @@
 import type { Repository } from 'typeorm';
-import type { RfqItemSpec } from '@saas/shared';
+import {
+  DEFAULT_QUOTING_PLAYBOOK,
+  type PriceBenchmark,
+  type QuotingPlaybook,
+  type RfqItemSpec,
+} from '@saas/shared';
 import { RfqCostingService } from './rfq-costing.service';
 import type { CostingService } from './costing.service';
 import type { AiService } from '../ai/ai.service';
 import type { ProductTemplate } from './entities/product-template.entity';
+import type { QuotingPlaybookService } from './quoting-playbook.service';
+import { draftQuestions, draftReviewNotes } from './rfq-draft-notes';
 
 const spec = (overrides: Partial<RfqItemSpec> = {}): RfqItemSpec => ({
   kind: 'rigid_cylinder',
@@ -32,6 +39,8 @@ const spec = (overrides: Partial<RfqItemSpec> = {}): RfqItemSpec => ({
   source: null,
   supplier_unit_price: null,
   freight_per_order: null,
+  covering: null,
+  extras: null,
   ...overrides,
 });
 
@@ -72,6 +81,9 @@ describe('RfqCostingService', () => {
   let costing: { resolveLines: jest.Mock; priceBreaks: jest.Mock };
   let ai: { generateStructured: jest.Mock };
   let templates: { find: jest.Mock };
+  let playbooks: { get: jest.Mock; benchmarks: jest.Mock };
+  let playbook: QuotingPlaybook;
+  let benchmarks: PriceBenchmark[];
   let service: RfqCostingService;
 
   beforeEach(() => {
@@ -112,10 +124,17 @@ describe('RfqCostingService', () => {
           template('rigid-cylinder-2', 'tmpl-2'),
         ]),
     };
+    playbook = structuredClone(DEFAULT_QUOTING_PLAYBOOK);
+    benchmarks = [];
+    playbooks = {
+      get: jest.fn(() => Promise.resolve(playbook)),
+      benchmarks: jest.fn(() => Promise.resolve(benchmarks)),
+    };
     service = new RfqCostingService(
       costing as unknown as CostingService,
       ai as unknown as AiService,
       templates as unknown as Repository<ProductTemplate>,
+      playbooks as unknown as QuotingPlaybookService,
     );
   });
 
@@ -179,7 +198,7 @@ describe('RfqCostingService', () => {
   it('reads a request with the model and costs each item', async () => {
     ai.generateStructured.mockResolvedValue({
       data: {
-        customerName: 'Beni Tsubaki',
+        customerName: 'Lumen Botanicals',
         customerEmail: null,
         currency: null,
         items: [spec()],
@@ -195,7 +214,7 @@ describe('RfqCostingService', () => {
       expect.objectContaining({ schemaName: 'read_rfq' }),
       { organizationId: 't1', userId: 'u1' },
     );
-    expect(draft.extraction.customerName).toBe('Beni Tsubaki');
+    expect(draft.extraction.customerName).toBe('Lumen Botanicals');
     expect(draft.lines.map((l) => l.status)).toEqual(['priced']);
   });
 
@@ -205,5 +224,107 @@ describe('RfqCostingService', () => {
     });
     const draft = await service.draftFromText('t1', 'gibberish');
     expect(draft.lines).toEqual([]);
+  });
+
+  it('warns when the price is below a past quote for the same kind', async () => {
+    benchmarks = [
+      {
+        id: 'past-1',
+        label: 'Cylinder set',
+        kind: 'rigid_cylinder',
+        customer: 'Earlier client',
+        date: '2026-11',
+        currency: 'AED',
+        points: [{ quantity: 1000, unitPrice: 12 }],
+        comparable: true,
+        source: 'Sent quote',
+      },
+    ];
+    const result = await service.costItem('t1', spec());
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('below a past quote');
+  });
+
+  it('flags plastic parts under the house rules, but not PU leather', async () => {
+    playbook.houseRules = {
+      ...playbook.houseRules,
+      flagPlastics: true,
+      coreMaterials: ['PU leather'],
+    };
+    const result = await service.costItem(
+      't1',
+      spec({ extras: ['clear window film'], covering: 'PU leather' }),
+    );
+    const plastic = result.ruleFlags.find((f) => f.code === 'PLASTIC_PART');
+    expect(plastic?.found.join(' ')).toContain('film');
+    expect(plastic?.found.join(' ')).not.toMatch(/leather/i);
+    expect(result.ruleFlags.map((f) => f.code)).toContain('CORE_MATERIAL');
+  });
+
+  it('prices bought-in extras from the parts list and asks about the rest', async () => {
+    const result = await service.costItem(
+      't1',
+      spec({ extras: ['satin ribbon', 'enamel lapel pin'] }),
+    );
+    const [ribbon, hinge] = result.extras;
+    expect(ribbon.part?.quantity).toBe(1000);
+    expect(ribbon.part?.unitCostWithSetup).toBeGreaterThan(0);
+    expect(hinge.part).toBeUndefined();
+    expect(hinge.question).toContain('enamel lapel pin');
+    expect(draftQuestions([result])).toContain(hinge.question);
+  });
+
+  it('offers cheaper builds priced by the cost engine', async () => {
+    costing.resolveLines.mockImplementation(
+      (
+        _t: string,
+        input: { lines: { parameters: Record<string, unknown> }[] },
+      ) => {
+        const p = input.lines[0].parameters;
+        const unitPrice = 6 + (p.foil ? 2 : 0) + (p.deboss ? 1.5 : 0);
+        return Promise.resolve({
+          lines: [
+            {
+              id: 'line_1',
+              type: 'product',
+              description: 'Rigid cylinder',
+              quantity: 1000,
+              unitPrice,
+              subtotal: unitPrice * 1000,
+              templateId: 'tmpl-2',
+            },
+          ],
+          warnings: [],
+        });
+      },
+    );
+    const result = await service.costItem('t1', spec());
+    const labels = result.cheaperOptions?.options.map((o) => o.label) ?? [];
+    expect(labels[0]).toMatch(/foil/i);
+    expect(result.cheaperOptions?.baseUnitPrice).toBe(9.5);
+  });
+
+  it('carries the house terms and job-level rules on a draft, with review notes', async () => {
+    playbook.houseRules = { ...playbook.houseRules, noStandaloneMailer: true };
+    ai.generateStructured.mockResolvedValue({
+      data: {
+        customerName: null,
+        customerEmail: null,
+        currency: null,
+        items: [
+          spec({
+            kind: 'shipping_mailer',
+            description: 'Mailer box',
+            length_mm: 192,
+            width_mm: 146,
+            height_mm: 79,
+          }),
+        ],
+      },
+    });
+    const draft = await service.draftFromText('t1', 'mailers please');
+    expect(draft.replyTerms).toEqual(playbook.replyTerms);
+    expect(draft.ruleFlags.map((f) => f.code)).toEqual(['MAILER_ONLY']);
+    expect(draftReviewNotes(draft)).toContain('House rules to check:');
   });
 });
