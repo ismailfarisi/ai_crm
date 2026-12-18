@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   Archive,
@@ -61,6 +61,13 @@ export function EmailWorkspace() {
   const [folder, setFolder] = useState<EmailFolder>('INBOX');
   const [accountId, setAccountId] = useState<string | undefined>(undefined);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  // Opens the thread a link names (?thread=…), such as one from the RFQ follow-ups page.
+  // Read after mount so the server render and the first client render agree.
+  useEffect(() => {
+    const linked = new URLSearchParams(window.location.search).get('thread');
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (linked) setSelectedThreadId(linked);
+  }, []);
   const [composeOpen, setComposeOpen] = useState(false);
   const [page, setPage] = useState(1);
 
