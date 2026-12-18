@@ -27,9 +27,13 @@ import { SupplierMaterial } from '../purchasing/entities/supplier-material.entit
 import { Supplier } from '../purchasing/entities/supplier.entity';
 import { StarterTemplatesController } from './starter-templates.controller';
 import { StarterTemplatesService } from './starter-templates.service';
+import { RfqCostingService } from './rfq-costing.service';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
   imports: [
+    // Reads requests for quotation; AiModule depends on nothing here.
+    AiModule,
     TypeOrmModule.forFeature([
       Material,
       WorkCenter,
@@ -64,9 +68,10 @@ import { StarterTemplatesService } from './starter-templates.service';
     MaterialCostsService,
     OverheadRateService,
     StarterTemplatesService,
+    RfqCostingService,
   ],
   // QuotesModule consumes CostingService to re-cost lines on save, so the
   // client can never post its own cost.
-  exports: [CatalogService, CostingService],
+  exports: [CatalogService, CostingService, RfqCostingService],
 })
 export class CatalogModule {}

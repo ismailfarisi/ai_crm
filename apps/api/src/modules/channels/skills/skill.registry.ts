@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { ChannelSkillName, Permission } from '@saas/shared';
 import { QuotesService } from '../../quotes/quotes.service';
 import { InvoicesService } from '../../quotes/invoices.service';
@@ -16,6 +16,7 @@ import { SalesOrderFromDocumentSkill } from './sales-order-from-document.skill';
 import { WorkOrderManageSkill } from './work-order-manage.skill';
 import { WorkOrderQuerySkill } from './work-order-query.skill';
 import { ContactsService } from '../../contacts/contacts.service';
+import { RfqCostingService } from '../../catalog/rfq-costing.service';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
@@ -61,6 +62,7 @@ export class SkillRegistry {
     attachments: AttachmentsService,
     expenses: ExpensesService,
     expenseReceipts: ExpenseReceiptsService,
+    @Optional() rfqCosting?: RfqCostingService,
   ) {
     // ChannelsService depends (via ChannelCommandService) on this registry, so
     // it is looked up when a send executes, never at construction.
@@ -68,7 +70,11 @@ export class SkillRegistry {
       moduleRef.get<ChannelsService>(CHANNEL_SENDER, { strict: false });
     this.skills = [
       new QuoteApproveSkill(quotes, invoices) as unknown as ChannelSkill<never>,
-      new QuoteCreateSkill(quotes, contacts) as unknown as ChannelSkill<never>,
+      new QuoteCreateSkill(
+        quotes,
+        contacts,
+        rfqCosting,
+      ) as unknown as ChannelSkill<never>,
       new PurchaseOrderCreateSkill(
         purchasing,
       ) as unknown as ChannelSkill<never>,

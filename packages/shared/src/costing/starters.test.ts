@@ -64,7 +64,71 @@ describe('starter template library', () => {
   it('rigid box keeps the demo model and re-rates it in AED', () => {
     const { catalog } = starter('rigid-box');
     expect(catalog.materials['greyboard-2mm'].costPerUom).toBe(6.79); // 1.85 USD × 3.6725
-    expect(starter('rigid-box').template.operations).toEqual(RIGID_BOX_TEMPLATE.operations);
+    const ops = starter('rigid-box').template.operations;
+    // The demo operations stay as they are; foil and deboss are added on top, off by default.
+    expect(ops.slice(0, RIGID_BOX_TEMPLATE.operations.length)).toEqual(RIGID_BOX_TEMPLATE.operations);
+    expect(ops.slice(RIGID_BOX_TEMPLATE.operations.length).map((o) => o.key)).toEqual(['foil_stamp', 'deboss_press']);
+  });
+
+  it('rigid box: foil and deboss are off by default and add a block, film and press time when on', () => {
+    const plain = cost('rigid-box');
+    expect(plain.operations.some((o) => o.key === 'foil_stamp' || o.key === 'deboss_press')).toBe(false);
+    expect(plain.tooling.some((t) => t.toolingId === 'foil-block' || t.toolingId === 'deboss-block')).toBe(false);
+
+    const finished = cost('rigid-box', { foil: true, deboss: true });
+    expect(finished.operations.map((o) => o.key)).toEqual(expect.arrayContaining(['foil_stamp', 'deboss_press']));
+    expect(finished.tooling.map((t) => t.toolingId)).toEqual(expect.arrayContaining(['foil-block', 'deboss-block']));
+    expect(finished.materials.find((m) => m.key === 'foil_used')!.cost).toBeGreaterThan(0);
+    expect(finished.totalCost).toBeGreaterThan(plain.totalCost);
+  });
+
+  it('rigid cylinder: the Beni Tsubaki spec costs collar, foil, deboss, EVA and ribbon', () => {
+    const result = cost('rigid-cylinder');
+    const keys = result.materials.map((m) => m.key);
+    expect(keys).toEqual(expect.arrayContaining(['tube', 'collar_tube', 'collar_wrap', 'eva', 'ribbon', 'foil_used']));
+    expect(result.tooling.map((t) => t.toolingId)).toEqual(
+      expect.arrayContaining(['foil-block', 'deboss-block', 'insert-die']),
+    );
+    expect(result.price.unitPrice).toBeGreaterThan(result.unitCost);
+
+    const bare = cost('rigid-cylinder', { collar: false, foil: false, deboss: false, insert: 'none', ribbon: false });
+    expect(bare.materials.some((m) => ['collar_tube', 'collar_wrap', 'eva', 'ribbon', 'foil_used'].includes(m.key))).toBe(
+      false,
+    );
+    expect(bare.totalCost).toBeLessThan(result.totalCost);
+  });
+
+  it('bought from a factory: supplier price and freight replace making it, and still carry margin', () => {
+    const bought = cost('rigid-cylinder', { source: 'buy from factory', supplier_unit_price: 6, freight_per_order: 900 }, 500);
+    const keys = bought.materials.map((m) => m.key);
+    expect(keys).toEqual(['bought_in', 'freight']);
+    // Only the inspection on arrival is left of the in-house operations.
+    expect(bought.operations.map((o) => o.key)).toEqual(['qc_pack']);
+    expect(bought.tooling).toHaveLength(0);
+    // 500 × 6 + 900 freight.
+    expect(bought.materialCost).toBeCloseTo(3900, 2);
+    expect(bought.price.unitPrice).toBeGreaterThan(3900 / 500);
+  });
+
+  it('mailer: E-flute blank, peel-and-seal and tear strip tapes, cradle and wax seal', () => {
+    const result = cost('eflute-mailer');
+    const keys = result.materials.map((m) => m.key);
+    expect(keys).toEqual(
+      expect.arrayContaining(['board', 'liner', 'peel_seal_tape', 'tear_tape', 'cradle_board', 'wax_seal_sticker']),
+    );
+    expect(keys).not.toContain('sleeve');
+    const sleeved = cost('eflute-mailer', { kraft_sleeve: true });
+    expect(sleeved.materials.map((m) => m.key)).toContain('sleeve');
+    const noTapes = cost('eflute-mailer', { peel_seal: false, tear_strip: false });
+    expect(noTapes.materials.some((m) => m.key === 'peel_seal_tape' || m.key === 'tear_tape')).toBe(false);
+    expect(noTapes.totalCost).toBeLessThan(result.totalCost);
+  });
+
+  it('folded card: printing both sides costs more than one side', () => {
+    const both = cost('folded-card');
+    const one = cost('folded-card', { sides: 'one side' });
+    expect(both.totalCost).toBeGreaterThan(one.totalCost);
+    expect(both.materials.find((m) => m.key === 'card')!.perSheet).toBeGreaterThan(1);
   });
 
   it('RSC carton: two blanks a sheet, whole sheets plus waste, cutter time from sheets', () => {

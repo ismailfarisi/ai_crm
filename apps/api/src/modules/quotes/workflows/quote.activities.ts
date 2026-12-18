@@ -33,19 +33,11 @@ export async function draftQuoteAIActivity(input: QuoteWorkflowInput): Promise<{
   items: QuoteLineItem[];
   totalAmount: number;
 }> {
-  const items: QuoteLineItem[] =
-    input.items && input.items.length > 0
-      ? input.items
-      : [
-          {
-            id: 'ai-line-1',
-            type: 'product',
-            description: `AI Drafted Service for: ${input.title}`,
-            quantity: 1,
-            unitPrice: input.totalAmount || 500,
-            subtotal: input.totalAmount || 500,
-          },
-        ];
+  // QuotesService.createQuote already read the customer's request and costed
+  // what it could with the cost engine before saving the quote. Lines it could
+  // not price are listed in the quote's notes as questions. Nothing is made up
+  // here: a quote with no priced lines stays at zero for a person to fill in.
+  const items: QuoteLineItem[] = input.items ?? [];
   const totalAmount = items.reduce(
     (acc, item) =>
       acc +

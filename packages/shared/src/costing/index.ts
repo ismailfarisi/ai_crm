@@ -9,3 +9,4 @@ export * from './templates/rigid-box';
 export * from './templates/starters';
 export * from './material-costs';
 export * from './quick';
+export * from './rfq';

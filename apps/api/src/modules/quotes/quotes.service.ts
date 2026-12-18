@@ -42,6 +42,7 @@ import {
 } from './workflows/interfaces';
 import { AutomationEventBridgeService } from '../automations/services/automation-event-bridge.service';
 import { CostingService } from '../catalog/costing.service';
+import { RfqCostingService } from '../catalog/rfq-costing.service';
 import { RbacService } from '../rbac/rbac.service';
 import { TaxService } from '../tax/tax.service';
 import { fxRateFor } from '../finance/fx';
@@ -94,7 +95,64 @@ export class QuotesService {
     private readonly approvalNotifier?: ApprovalNotifierService,
     @Optional()
     private readonly documentLocalization?: DocumentLocalizationService,
+    @Optional()
+    private readonly rfqCosting?: RfqCostingService,
   ) {}
+
+  /**
+   * An AI quote with no lines yet: read the customer's request and cost what
+   * it asks for. Lines that cannot be priced are left off, and what is needed
+   * to price them goes in the notes, so nothing is quoted at a made-up price.
+   * Returns null when there is nothing to draft from or no AI provider.
+   */
+  private async draftFromRequest(
+    tenantId: string,
+    prompt: string,
+    userId?: string,
+  ): Promise<{
+    items: QuoteLineItem[];
+    notes: string | null;
+    currency?: string;
+    customerName?: string;
+  } | null> {
+    if (!this.rfqCosting) return null;
+    try {
+      const draft = await this.rfqCosting.draftFromText(
+        tenantId,
+        prompt,
+        userId,
+      );
+      const items = draft.lines
+        .filter((line) => line.status === 'priced' && line.item)
+        .map((line, index) => ({ ...line.item!, id: `ai-line-${index + 1}` }));
+      const toAsk = draft.lines.flatMap((line) => line.questions);
+      const toCheck = [
+        ...new Set(draft.lines.flatMap((line) => line.assumptions)),
+      ];
+      const notes = [
+        toAsk.length
+          ? `Ask the customer before sending:\n${toAsk.map((q) => `- ${q}`).join('\n')}`
+          : '',
+        toCheck.length
+          ? `Check:\n${toCheck.map((q) => `- ${q}`).join('\n')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      return {
+        items,
+        notes: notes || null,
+        currency: draft.lines.find((line) => line.status === 'priced')
+          ?.currency,
+        customerName: draft.extraction.customerName ?? undefined,
+      };
+    } catch (err) {
+      this.logger.warn(
+        `Could not draft quote lines from the request: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
 
   /**
    * Who may approve this quote: `quote:approve`, plus the margin override
@@ -262,26 +320,39 @@ export class QuotesService {
     payload: CreateQuotePayload,
     options: CostVisibility = {},
   ): Promise<Quote> {
+    const mode = payload.createdBy || QuoteCreatedBy.HUMAN;
+    const drafted =
+      (mode as string) === 'AI' &&
+      !(payload.items && payload.items.length) &&
+      payload.prompt
+        ? await this.draftFromRequest(
+            tenantId,
+            payload.prompt,
+            (payload as { actorUserId?: string }).actorUserId,
+          )
+        : null;
     const { items } = await this.recost(
       tenantId,
-      options.canSeeCost === false
-        ? keepStoredQuickCosts(payload.items || [], [])
-        : payload.items || [],
+      drafted
+        ? drafted.items
+        : options.canSeeCost === false
+          ? keepStoredQuickCosts(payload.items || [], [])
+          : payload.items || [],
       payload.customerId || null,
     );
     const totals = calculateQuoteTotals(items);
-    const mode = payload.createdBy || QuoteCreatedBy.HUMAN;
 
     const fields = {
       tenantId,
       customerId: payload.customerId || null,
-      customerName: payload.customerName || 'General Customer',
+      customerName:
+        payload.customerName || drafted?.customerName || 'General Customer',
       customerEmail: payload.customerEmail || null,
       createdBy: mode as QuoteCreatedBy,
       title: payload.title || 'Untitled Quote',
       validUntil: payload.validUntil ? new Date(payload.validUntil) : null,
       paymentTerms: payload.paymentTerms || 'immediate',
-      currency: payload.currency || 'USD',
+      currency: payload.currency || drafted?.currency || 'USD',
       prompt: payload.prompt || null,
       items,
       subtotalAmount: totals.subtotalAmount,
@@ -289,7 +360,8 @@ export class QuotesService {
       taxAmount: totals.taxAmount,
       totalAmount: totals.totalAmount,
       termsAndConditions: payload.termsAndConditions || null,
-      notes: payload.notes || null,
+      notes:
+        [payload.notes, drafted?.notes].filter(Boolean).join('\n\n') || null,
       billingSchedule: normaliseSchedule(payload.billingSchedule),
       status: QuoteStatus.DRAFT,
       // Set below, and only once a workflow is actually running.

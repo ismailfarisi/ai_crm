@@ -12,10 +12,19 @@ import {
   RSC_CARTON_TEMPLATE,
 } from './packaging';
 import { SHEET_METAL_CATALOG, SHEET_METAL_TEMPLATE } from './fabrication';
+import {
+  EFLUTE_MAILER_CATALOG,
+  EFLUTE_MAILER_TEMPLATE,
+  FOLDED_CARD_CATALOG,
+  FOLDED_CARD_TEMPLATE,
+  RIGID_CYLINDER_CATALOG,
+  RIGID_CYLINDER_TEMPLATE,
+} from './luxury-packaging';
 
 export * from './dto';
 export * from './fabrication';
 export * from './joinery';
+export * from './luxury-packaging';
 export * from './packaging';
 export * from './print';
 export * from './shared-primitives';
@@ -24,7 +33,7 @@ export * from './signage';
 export type StarterIndustry = 'PACKAGING' | 'PRINT' | 'SIGNAGE' | 'FABRICATION' | 'JOINERY';
 
 export const STARTER_INDUSTRIES: { id: StarterIndustry; label: string; description: string }[] = [
-  { id: 'PACKAGING', label: 'Packaging', description: 'Rigid boxes and corrugated cartons.' },
+  { id: 'PACKAGING', label: 'Packaging', description: 'Rigid boxes and cylinders, mailers, cartons and insert cards.' },
   { id: 'PRINT', label: 'Print', description: 'Labels and short digital runs.' },
   { id: 'SIGNAGE', label: 'Signage', description: 'Acrylic panels and 3D letters.' },
   { id: 'FABRICATION', label: 'Fabrication', description: 'Laser-cut and bent sheet metal.' },
@@ -64,6 +73,55 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     example: {
       quantity: 1000,
       parameters: { length_mm: 400, width_mm: 300, height_mm: 300, board: 'single wall', print: '1 colour' },
+    },
+  },
+  {
+    key: 'rigid-cylinder',
+    industry: 'PACKAGING',
+    template: RIGID_CYLINDER_TEMPLATE,
+    catalog: RIGID_CYLINDER_CATALOG,
+    example: {
+      quantity: 500,
+      parameters: {
+        diameter_mm: 72,
+        height_mm: 128,
+        collar: true,
+        print: '1 colour',
+        foil: true,
+        deboss: true,
+        insert: 'flocked EVA',
+        ribbon: true,
+      },
+    },
+  },
+  {
+    key: 'eflute-mailer',
+    industry: 'PACKAGING',
+    template: EFLUTE_MAILER_TEMPLATE,
+    catalog: EFLUTE_MAILER_CATALOG,
+    example: {
+      quantity: 500,
+      parameters: {
+        length_mm: 192,
+        width_mm: 146,
+        height_mm: 79,
+        print: '1 colour',
+        inside_print: 'solid colour',
+        peel_seal: true,
+        tear_strip: true,
+        cradle: true,
+        wax_seal: true,
+      },
+    },
+  },
+  {
+    key: 'folded-card',
+    industry: 'PACKAGING',
+    template: FOLDED_CARD_TEMPLATE,
+    catalog: FOLDED_CARD_CATALOG,
+    example: {
+      quantity: 500,
+      parameters: { folded_w_mm: 88, folded_h_mm: 124, fold: 'side', print: '1 colour', sides: 'both sides' },
     },
   },
   {
