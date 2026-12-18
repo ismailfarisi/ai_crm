@@ -216,6 +216,114 @@ describe('QuoteCreateSkill', () => {
       rfq.context.mockClear();
     });
 
+    const pricedAs = (
+      description: string,
+      currency: string,
+      unitPrice: number,
+    ) => ({
+      spec: { description },
+      status: 'priced',
+      currency,
+      questions: [],
+      assumptions: [],
+      warnings: [],
+      ruleFlags: [],
+      extras: [],
+      item: {
+        id: 'line_1',
+        type: 'product',
+        description,
+        quantity: 500,
+        unitPrice,
+        subtotal: 500 * unitPrice,
+        templateId: `tmpl-${currency}`,
+      },
+    });
+    const mailerSpec = {
+      kind: 'shipping_mailer',
+      description: 'E-flute mailer',
+      quantity: 500,
+      length_mm: 200,
+      width_mm: 150,
+      height_mm: 60,
+    };
+    const boxSpec = {
+      kind: 'rigid_box',
+      description: 'Rigid box',
+      quantity: 500,
+      length_mm: 200,
+      width_mm: 150,
+      height_mm: 50,
+    };
+
+    it('treats a quantity under one piece as not given', async () => {
+      rfq.costItem.mockResolvedValue({
+        spec: { description: 'Rigid cylinder' },
+        status: 'needs_info',
+        questions: ['How many "Rigid cylinder" does the customer need?'],
+        assumptions: [],
+        warnings: [],
+        ruleFlags: [],
+        extras: [],
+      });
+      await withRfq().resolve(
+        {
+          customerQuery: 'Acme',
+          lines: [
+            { itemQuery: 'Rigid cylinder', qty: 0.4, packaging: cylinderSpec },
+          ],
+        },
+        ctx,
+      );
+      expect(rfq.costItem.mock.calls[0][1].quantity).toBeNull();
+    });
+
+    it('counts a box the user priced when it checks the mailer rule', async () => {
+      rfq.costItem.mockResolvedValue(pricedAs('E-flute mailer', 'AED', 3));
+      const res = await withRfq().resolve(
+        {
+          customerQuery: 'Lumen',
+          lines: [
+            {
+              itemQuery: 'Rigid box',
+              qty: 500,
+              unitPrice: 12,
+              packaging: boxSpec,
+            },
+            { itemQuery: 'E-flute mailer', qty: 500, packaging: mailerSpec },
+          ],
+        },
+        ctx,
+      );
+      expect(res.kind).toBe('resolved');
+      if (res.kind === 'resolved') {
+        expect(res.value.ruleFlags ?? []).toEqual([]);
+        expect(res.value.currency).toBe('AED');
+        expect(res.value.notes).toContain('Prices you gave are taken as AED.');
+      }
+    });
+
+    it('asks for a price instead of mixing two currencies on one quote', async () => {
+      rfq.costItem
+        .mockResolvedValueOnce(pricedAs('Rigid box', 'AED', 12))
+        .mockResolvedValueOnce(pricedAs('E-flute mailer', 'USD', 1));
+      const res = await withRfq().resolve(
+        {
+          customerQuery: 'Lumen',
+          lines: [
+            { itemQuery: 'Rigid box', qty: 500, packaging: boxSpec },
+            { itemQuery: 'E-flute mailer', qty: 500, packaging: mailerSpec },
+          ],
+        },
+        ctx,
+      );
+      expect(res.kind).toBe('question');
+      if (res.kind === 'question') {
+        expect(res.question).toContain('costed in USD');
+        expect(res.question).toContain('unit price in AED');
+      }
+    });
+
     it('asks for a price instead of quoting a plain item at zero', async () => {
       const res = await skill.resolve(
         {

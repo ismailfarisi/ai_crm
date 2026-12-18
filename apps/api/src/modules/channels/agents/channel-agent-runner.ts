@@ -375,6 +375,7 @@ export class ChannelAgentRunner {
               const created = await quotes.createQuote(
                 input.organizationId,
                 payload,
+                { draftFromPrompt: true },
               );
               return { id: created.id };
             });

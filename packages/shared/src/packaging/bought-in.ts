@@ -6,6 +6,9 @@
  * stay estimates until a supplier quotes, so each carries `estimate: true`; a
  * shop replaces them with its own supplier prices in its quoting playbook.
  */
+/** The parts list is kept in this currency, whatever the templates are in. */
+export const BOUGHT_IN_CURRENCY = 'AED';
+
 export interface BoughtInTier {
   /** The price applies from this many pieces up. */
   minQty: number;
@@ -243,8 +246,17 @@ const normalise = (text: string) =>
     .join(' ');
 
 const ALIASES: Record<string, string[]> = {
-  'screen-10in': ['10 inch screen', '10 1 screen', '10 screen', 'video screen 10'],
-  'screen-7in': ['7 inch screen', '7 screen', 'video screen 7', 'video screen'],
+  'screen-10in': [
+    '10 inch screen',
+    '10 1 screen',
+    '10 screen',
+    'video screen 10',
+    '10 inch video screen',
+    '10 1 inch screen',
+    '10 1 inch video screen',
+    '10 video screen',
+  ],
+  'screen-7in': ['7 inch screen', '7 screen', 'video screen 7', '7 inch video screen', '7 video screen', 'video screen'],
   'logo-ribbon-roll': ['ribbon', 'satin ribbon', 'logo ribbon'],
   'foil-sticker': ['foil sticker', 'gold sticker', 'foiled sticker'],
   'logo-sticker-40': ['sticker', 'logo sticker', 'label'],
@@ -254,7 +266,7 @@ const ALIASES: Record<string, string[]> = {
   'microfibre-pouch': ['pouch', 'microfibre pouch', 'microfiber pouch'],
   'leather-holder': ['leather holder', 'mulkiya holder', 'document holder', 'card holder'],
   'folder-leather-a4': ['leather folder', 'pu folder'],
-  'closure-magnetic': ['magnet', 'magnetic closure'],
+  'closure-magnetic': ['magnet', 'magnetic closure', 'magnetic lock', 'magnetic catch'],
   'closure-push-lock': ['push lock', 'lock'],
   'qr-card-brass': ['brass card', 'metal card', 'brass qr'],
   'qr-card-foil': ['qr card'],

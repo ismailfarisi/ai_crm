@@ -191,6 +191,7 @@ export class QuotesController {
       user,
       await this.quotesService.createQuote(user.organizationId, dto, {
         canSeeCost: canSeeCost(user),
+        draftFromPrompt: true,
       }),
     );
   }

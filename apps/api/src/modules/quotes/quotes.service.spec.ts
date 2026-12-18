@@ -532,12 +532,16 @@ describe('QuotesService', () => {
           ruleFlags: [],
           replyTerms: QUOTE_REPLY_TERMS,
         });
-        await withRfq(draftFromText).createQuote(tenantId, {
-          title: 'Packaging RFQ',
-          customerEmail: 'buyer@example.com',
-          prompt: 'Please quote 1000 cylinders and some mailers',
-          createdBy: 'AI',
-        } as CreateQuotePayload);
+        await withRfq(draftFromText).createQuote(
+          tenantId,
+          {
+            title: 'Packaging RFQ',
+            customerEmail: 'buyer@example.com',
+            prompt: 'Please quote 1000 cylinders and some mailers',
+            createdBy: 'AI',
+          },
+          { draftFromPrompt: true },
+        );
 
         expect(draftFromText).toHaveBeenCalledWith(
           tenantId,
@@ -553,11 +557,12 @@ describe('QuotesService', () => {
         expect(saved.totalAmount).toBe(9500);
         expect(saved.currency).toBe('AED');
         expect(saved.customerName).toBe('Lumen Botanicals');
-        expect(saved.notes).toContain('How many "E-flute mailer"');
-        expect(saved.notes).toContain('4 colour');
-        expect(saved.notes).toContain('enamel pin');
-        // Past prices name other customers: never on the customer's PDF.
-        expect(saved.notes).not.toContain('past quote');
+        // Notes print on the quote and carry to the order and invoice:
+        // questions, assumptions and past prices are for the reviewer only.
+        expect(saved.notes).toBeNull();
+        expect(saved.reviewNotes).toContain('How many "E-flute mailer"');
+        expect(saved.reviewNotes).toContain('4 colour');
+        expect(saved.reviewNotes).toContain('enamel pin');
         expect(saved.reviewNotes).toContain('below a past quote');
         expect(saved.termsAndConditions).toContain('50% advance');
       });
@@ -566,11 +571,15 @@ describe('QuotesService', () => {
         const draftFromText = jest
           .fn()
           .mockRejectedValue(new Error('AI not configured'));
-        await withRfq(draftFromText).createQuote(tenantId, {
-          title: 'Packaging RFQ',
-          prompt: 'Quote me boxes',
-          createdBy: 'AI',
-        } as CreateQuotePayload);
+        await withRfq(draftFromText).createQuote(
+          tenantId,
+          {
+            title: 'Packaging RFQ',
+            prompt: 'Quote me boxes',
+            createdBy: 'AI',
+          },
+          { draftFromPrompt: true },
+        );
         const saved = quoteRepo.create.mock.calls.at(-1)[0];
         expect(saved.items).toEqual([]);
         expect(saved.totalAmount).toBe(0);
@@ -578,13 +587,72 @@ describe('QuotesService', () => {
 
       it('leaves lines a person typed alone', async () => {
         const draftFromText = jest.fn();
-        await withRfq(draftFromText).createQuote(tenantId, {
-          title: 'Typed',
-          prompt: 'whatever',
-          createdBy: 'AI',
-          items: sampleItems,
-        } as CreateQuotePayload);
+        await withRfq(draftFromText).createQuote(
+          tenantId,
+          {
+            title: 'Typed',
+            prompt: 'whatever',
+            createdBy: 'AI',
+            items: sampleItems,
+          },
+          { draftFromPrompt: true },
+        );
         expect(draftFromText).not.toHaveBeenCalled();
+      });
+
+      it('keeps an order-led quote as the caller gave it', async () => {
+        // A quote made from a customer's priced order must not be re-costed.
+        const draftFromText = jest.fn();
+        await withRfq(draftFromText).createQuote(tenantId, {
+          title: 'Order: 500 rigid boxes',
+          prompt: 'Order: 500 rigid boxes. Amount: 4000',
+          createdBy: 'AI',
+        });
+        expect(draftFromText).not.toHaveBeenCalled();
+      });
+
+      it('leaves a line costed in another currency for a person to price', async () => {
+        const line = (
+          description: string,
+          currency: string,
+          unitPrice: number,
+        ) => ({
+          spec: { description },
+          status: 'priced',
+          currency,
+          item: {
+            id: description,
+            description,
+            quantity: 100,
+            unitPrice,
+            subtotal: 100 * unitPrice,
+            templateId: `tmpl-${currency}`,
+          },
+          questions: [],
+          assumptions: [],
+          warnings: [],
+          ruleFlags: [],
+          extras: [],
+        });
+        const draftFromText = jest.fn().mockResolvedValue({
+          extraction: { customerName: null, items: [] },
+          lines: [line('Cylinder', 'AED', 9), line('Tray', 'USD', 3)],
+          ruleFlags: [],
+          replyTerms: QUOTE_REPLY_TERMS,
+        });
+        await withRfq(draftFromText).createQuote(
+          tenantId,
+          {
+            title: 'Mixed',
+            prompt: 'cylinders and trays',
+            createdBy: 'AI',
+          },
+          { draftFromPrompt: true },
+        );
+        const saved = quoteRepo.create.mock.calls.at(-1)[0];
+        expect(saved.currency).toBe('AED');
+        expect(saved.items).toHaveLength(1);
+        expect(saved.reviewNotes).toContain('"Tray" is costed in USD');
       });
     });
   });

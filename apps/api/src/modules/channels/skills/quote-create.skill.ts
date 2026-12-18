@@ -189,6 +189,7 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     const notes: string[] = [];
     const resolvedLines: ResolvedQuoteCreate['lines'] = [];
     let pricedCurrency: string | undefined;
+    let statedPrices = false;
     // Loaded once for every packaging line: the playbook and past prices.
     let rfqContext: RfqContext | undefined;
     const specs: RfqItemSpec[] = [];
@@ -196,11 +197,25 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
 
     for (const l of rawLines) {
       const description = l.itemQuery!.trim();
-      const quantity = l.qty && l.qty > 0 ? Math.round(l.qty) : undefined;
+      // Under one piece after rounding counts as not given, so it is asked for.
+      const rounded = l.qty ? Math.round(l.qty) : 0;
+      const quantity = rounded >= 1 ? rounded : undefined;
       const spec = rfqItemSpecSchema.safeParse(l.packaging);
+      const rfq =
+        spec.success && spec.data.kind !== 'other' ? this.rfq : undefined;
 
       // A stated price is the user's own and always wins.
       if (l.unitPrice != null && l.unitPrice >= 0) {
+        if (spec.success && rfq) {
+          // Not costed, but still part of the job the house rules look at.
+          rfqContext ??= await rfq.context(ctx.organizationId);
+          specs.push({
+            ...spec.data,
+            description: spec.data.description || description,
+            quantity: quantity ?? spec.data.quantity ?? null,
+          });
+        }
+        statedPrices = true;
         if (!quantity) {
           questions.push(`How many "${description}"?`);
           continue;
@@ -214,20 +229,33 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
         continue;
       }
 
-      if (spec.success && spec.data.kind !== 'other' && this.rfq) {
-        rfqContext ??= await this.rfq.context(ctx.organizationId);
+      if (spec.success && rfq) {
+        rfqContext ??= await rfq.context(ctx.organizationId);
         const itemSpec: RfqItemSpec = {
           ...spec.data,
           description: spec.data.description || description,
           quantity: quantity ?? spec.data.quantity ?? null,
         };
         specs.push(itemSpec);
-        const result = await this.rfq.costItem(
+        const result = await rfq.costItem(
           ctx.organizationId,
           itemSpec,
           rfqContext,
         );
         costed.push(result);
+        if (
+          result.status === 'priced' &&
+          result.item &&
+          pricedCurrency &&
+          result.currency &&
+          result.currency !== pricedCurrency
+        ) {
+          // A quote has one currency: re-labelling these amounts would misprice the line.
+          questions.push(
+            `"${description}" is costed in ${result.currency}, and the other lines in ${pricedCurrency}. What unit price in ${pricedCurrency} should I use for it?`,
+          );
+          continue;
+        }
         if (result.status === 'priced' && result.item) {
           const item = result.item;
           pricedCurrency = pricedCurrency ?? result.currency;
@@ -283,8 +311,10 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     const currency = pricedCurrency ?? asked ?? 'USD';
     if (pricedCurrency && asked && asked !== pricedCurrency) {
       notes.push(
-        `Costed in ${pricedCurrency}, the currency of the costing templates, not ${asked}.`,
+        `Costed in ${pricedCurrency}, the currency of the costing templates, not ${asked}. Prices you gave are taken as ${pricedCurrency}.`,
       );
+    } else if (pricedCurrency && statedPrices && !asked) {
+      notes.push(`Prices you gave are taken as ${pricedCurrency}.`);
     }
     const title = parsed.data.title || `Quote for ${customerQuery}`;
     const showCost = ctx.permissions.includes(PERMISSIONS.QUOTE_VIEW_COST);

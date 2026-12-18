@@ -3,6 +3,7 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import {
+  BOUGHT_IN_CURRENCY,
   PERMISSIONS,
   RFQ_PRODUCT_KINDS,
   houseRulesSchema,
@@ -661,10 +662,10 @@ function BoughtInSection({
                       </span>
                     </td>
                     <td className="py-2 pr-3 text-ink">
-                      {price ? formatMoney(price.unitCostWithSetup, 'AED') : '…'}
+                      {price ? formatMoney(price.unitCostWithSetup, BOUGHT_IN_CURRENCY) : '…'}
                     </td>
                     <td className="py-2 pr-3 text-ink-muted">
-                      {part.setupCost > 0 ? formatMoney(part.setupCost, 'AED') : 'None'}
+                      {part.setupCost > 0 ? formatMoney(part.setupCost, BOUGHT_IN_CURRENCY) : 'None'}
                     </td>
                     <td className="py-2 text-right">
                       {canEdit && (

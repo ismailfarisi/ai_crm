@@ -71,6 +71,15 @@ export interface CostVisibility {
   canSeeCost?: boolean;
 }
 
+export interface CreateQuoteOptions extends CostVisibility {
+  /**
+   * Draft lines from the prompt when an AI quote comes with none. Only for
+   * a customer's request that a person will review; a quote made from an
+   * order the customer already priced must keep the caller's lines.
+   */
+  draftFromPrompt?: boolean;
+}
+
 @Injectable()
 export class QuotesService {
   private readonly logger = new Logger(QuotesService.name);
@@ -126,30 +135,46 @@ export class QuotesService {
         prompt,
         userId,
       );
-      const items = draft.lines
-        .filter((line) => line.status === 'priced' && line.item)
+      const priced = draft.lines.filter(
+        (line) => line.status === 'priced' && line.item,
+      );
+      // A quote has one currency: lines costed in another are left for a person to price.
+      const currency = priced[0]?.currency;
+      const otherCurrency = priced.filter(
+        (line) => currency && line.currency && line.currency !== currency,
+      );
+      const items = priced
+        .filter((line) => !otherCurrency.includes(line))
         .map((line, index) => ({ ...line.item!, id: `ai-line-${index + 1}` }));
-      const toAsk = draftQuestions(draft.lines);
+      const toAsk = [
+        ...draftQuestions(draft.lines),
+        ...otherCurrency.map(
+          (line) =>
+            `"${line.spec.description}" is costed in ${line.currency}, not ${currency}: price it in ${currency} by hand.`,
+        ),
+      ];
       const toCheck = [
         ...new Set(draft.lines.flatMap((line) => line.assumptions)),
       ];
-      const notes = [
+      // All of this is for whoever checks the draft. `notes` prints on the
+      // quote and is copied to the order and invoice, so none of it goes there.
+      const reviewNotes = [
         toAsk.length
           ? `Ask the customer before sending:\n${toAsk.map((q) => `- ${q}`).join('\n')}`
           : '',
         toCheck.length
           ? `Check:\n${toCheck.map((q) => `- ${q}`).join('\n')}`
           : '',
+        draftReviewNotes(draft) ?? '',
       ]
         .filter(Boolean)
         .join('\n\n');
       return {
         items,
-        notes: notes || null,
-        reviewNotes: draftReviewNotes(draft),
+        notes: null,
+        reviewNotes: reviewNotes || null,
         termsAndConditions: quoteTermsText(draft.replyTerms) || null,
-        currency: draft.lines.find((line) => line.status === 'priced')
-          ?.currency,
+        currency,
         customerName: draft.extraction.customerName ?? undefined,
       };
     } catch (err) {
@@ -324,10 +349,11 @@ export class QuotesService {
   async createQuote(
     tenantId: string,
     payload: CreateQuotePayload,
-    options: CostVisibility = {},
+    options: CreateQuoteOptions = {},
   ): Promise<Quote> {
     const mode = payload.createdBy || QuoteCreatedBy.HUMAN;
     const drafted =
+      options.draftFromPrompt &&
       (mode as string) === 'AI' &&
       !(payload.items && payload.items.length) &&
       payload.prompt

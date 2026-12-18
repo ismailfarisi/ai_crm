@@ -121,6 +121,11 @@ describe('bought-in parts', () => {
   it('finds the part a request means, the most specific name first', () => {
     expect(findBoughtInPart('2 clear stickers per box')?.key).toBe('clear-sticker');
     expect(findBoughtInPart('logo sticker on the lid')?.key).toBe('logo-sticker-40');
+    expect(findBoughtInPart('10 inch video screen')?.key).toBe('screen-10in');
+    expect(findBoughtInPart('10.1 inch screen')?.key).toBe('screen-10in');
+    expect(findBoughtInPart('video screen')?.key).toBe('screen-7in');
+    expect(findBoughtInPart('magnetic lock')?.key).toBe('closure-magnetic');
+    expect(findBoughtInPart('push lock')?.key).toBe('closure-push-lock');
     expect(findBoughtInPart('a 7 inch screen playing the video')?.key).toBe('screen-7in');
     expect(findBoughtInPart('satin ribbon')?.key).toBe('logo-ribbon-roll');
     expect(findBoughtInPart('a surprise')).toBeNull();

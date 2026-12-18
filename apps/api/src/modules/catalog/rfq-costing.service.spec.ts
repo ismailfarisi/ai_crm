@@ -161,6 +161,17 @@ describe('RfqCostingService', () => {
     expect(result.item?.description).toContain('Rigid cylinder');
   });
 
+  it('asks for a price when the cost engine cannot cost the line, without failing', async () => {
+    costing.resolveLines.mockRejectedValueOnce(
+      new Error('Material "board" is missing'),
+    );
+    const result = await service.costItem('t1', spec());
+    expect(result.status).toBe('needs_info');
+    expect(result.item).toBeUndefined();
+    expect(result.questions[0]).toContain('could not be costed');
+    expect(result.questions[0]).toContain('What unit price');
+  });
+
   it('asks how many and shows prices for common runs, without pricing the line', async () => {
     const result = await service.costItem('t1', spec({ quantity: null }));
     expect(result.status).toBe('needs_info');

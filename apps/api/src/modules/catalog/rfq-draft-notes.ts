@@ -1,4 +1,4 @@
-import type { HouseRuleFlag } from '@saas/shared';
+import { BOUGHT_IN_CURRENCY, type HouseRuleFlag } from '@saas/shared';
 import type { RfqDraft, RfqLineResult } from './rfq-costing.service';
 
 const amount = (currency: string, value: number) =>
@@ -82,7 +82,11 @@ export function reviewPoints(
       const estimate = p.estimate ? ', an estimate' : '';
       const plastic = p.plastic ? ', plastic' : '';
       return [
-        `${name(line)}: ${p.name} for "${extra.asked}" costs about ${amount(line.currency ?? 'AED', p.unitCostWithSetup)} each at ${p.quantity.toLocaleString('en-US')} (${amount(line.currency ?? 'AED', p.totalCost)} in all${estimate}${plastic}). Add it to the price.`,
+        `${name(line)}: ${p.name} for "${extra.asked}" costs about ${amount(BOUGHT_IN_CURRENCY, p.unitCostWithSetup)} each at ${p.quantity.toLocaleString('en-US')} (${amount(BOUGHT_IN_CURRENCY, p.totalCost)} in all${estimate}${plastic}). ${
+          line.currency && line.currency !== BOUGHT_IN_CURRENCY
+            ? `Convert it to ${line.currency} and add it to the price.`
+            : 'Add it to the price.'
+        }`,
       ];
     }),
   );

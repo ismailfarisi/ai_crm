@@ -249,18 +249,31 @@ export class RfqCostingService {
       };
     }
 
-    const resolved = await this.costing.resolveLines(tenantId, {
-      lines: [
-        {
-          kind: 'TEMPLATE',
-          templateId: template.id,
-          quantity: mapping.quantity,
-          parameters: fitted.parameters,
-          toolingAlreadyOwned: [],
-          discount: 0,
-        },
-      ],
-    });
+    // One line that cannot be costed must not lose the rest of the request.
+    let resolved: Awaited<ReturnType<CostingService['resolveLines']>>;
+    try {
+      resolved = await this.costing.resolveLines(tenantId, {
+        lines: [
+          {
+            kind: 'TEMPLATE',
+            templateId: template.id,
+            quantity: mapping.quantity,
+            parameters: fitted.parameters,
+            toolingAlreadyOwned: [],
+            discount: 0,
+          },
+        ],
+      });
+    } catch (err) {
+      return {
+        ...base,
+        status: 'needs_info',
+        ...found,
+        questions: [
+          `"${spec.description}" could not be costed from the "${mapping.templateKey}" template (${err instanceof Error ? err.message : 'costing failed'}). What unit price should I use?`,
+        ],
+      };
+    }
     const item = resolved.lines[0];
     base.assumptions.push(...resolved.warnings);
     const warning = this.belowPastPrice(
