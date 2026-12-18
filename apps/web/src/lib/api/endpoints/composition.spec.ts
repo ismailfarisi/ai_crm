@@ -85,6 +85,7 @@ const QUERY_KEYS = [
   'quoteCostChanges',
   'quoteCostCheck', 'catalogWorkCenters', 'catalogTooling',
   'catalogTemplates', 'catalogTemplate', 'catalogStarterTemplates', 'costingPolicy', 'quickCostOptions', 'quoteGuardrails',
+  'quotingPlaybook', 'boughtInParts',
   'channels', 'aiConfigs', 'channelIdentities', 'channelMessages',
   'automations', 'automationSettings', 'automationAgentOptions', 'automation', 'automationExecutions', 'automationExecution', 'automationApprovals', 'automationApprovalCount',
   'financeOverview', 'financeAccounts', 'financeBudgets', 'financeSubscriptions',
@@ -109,7 +110,7 @@ const QUERY_KEYS = [
   'settlements', 'settlement', 'settlementStatement',
   'timesheets', 'crewTimesheets', 'timesheetEmployees', 'timesheetOperations',
   'periodLock', 'journals', 'ledgerAccounts', 'trialBalance', 'reconciliation', 'vatReturn',
-  'emailAccounts', 'emailThreads', 'emailThread',
+  'emailAccounts', 'emailThreads', 'emailThread', 'emailEnquiries',
 ];
 
 describe('api surface composition', () => {

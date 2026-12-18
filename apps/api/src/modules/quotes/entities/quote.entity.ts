@@ -145,6 +145,13 @@ export class Quote {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  /**
+   * For the person who checks an AI draft: rule flags, prices below past
+   * quotes, cheaper builds. Never printed, and hidden without cost rights.
+   */
+  @Column({ name: 'review_notes', type: 'text', nullable: true })
+  reviewNotes: string | null;
+
   @Column({ name: 'workflow_id', type: 'varchar', nullable: true })
   workflowId: string | null;
 

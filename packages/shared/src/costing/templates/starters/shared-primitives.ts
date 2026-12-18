@@ -1,4 +1,4 @@
-import type { Material, WorkCenter } from '../../types';
+import type { Material, Tooling, WorkCenter } from '../../types';
 
 /**
  * Primitives more than one starter uses. They are defined once so that two
@@ -56,4 +56,64 @@ export const SITE_INSTALL: WorkCenter = {
   laborCostPerHour: 70,
   minChargeMinutes: 120,
   dailyCapacityMinutes: 480,
+};
+
+/* ------------------------------------------------------------------ *
+ * Finishing and bought-in primitives, shared by the rigid box and the
+ * luxury packaging starters. Every rate is an AED placeholder.
+ * ------------------------------------------------------------------ */
+
+/** One platen press does both hot-foil stamping and blind debossing. */
+export const FOIL_PRESS: WorkCenter = {
+  id: 'foil-press',
+  name: 'Foil and deboss platen',
+  setupMinutes: 30,
+  machineCostPerHour: 70,
+  laborCostPerHour: 20,
+  scrapPct: 0.02,
+  minChargeMinutes: 30,
+  dailyCapacityMinutes: 480,
+};
+
+/**
+ * Bought by the metre of a 640 mm roll. A template works out how much of
+ * the roll's width one hit uses, so a small logo costs a strip, not a metre.
+ */
+export const HOT_FOIL_GOLD: Material = {
+  id: 'hot-foil-gold',
+  sku: 'FOIL-GOLD-640',
+  name: 'Hot-stamping foil, gold, 640 mm roll',
+  uom: 'METRE',
+  costPerUom: 4.5,
+  wastePct: 0.1,
+};
+
+export const FOIL_BLOCK: Tooling = {
+  id: 'foil-block',
+  name: 'Foil stamping block',
+  cost: 350,
+  amortize: true,
+  reusable: true,
+};
+
+export const DEBOSS_BLOCK: Tooling = {
+  id: 'deboss-block',
+  name: 'Deboss block',
+  cost: 450,
+  amortize: true,
+  reusable: true,
+};
+
+/**
+ * A unit worth one dirham, for prices a shop pays someone else: a factory's
+ * unit price, or the freight and duty on an order. A template line that uses
+ * it puts the supplier price in its quantity formula, so the cost lands in
+ * the breakdown as materials and still gets overhead and margin on top.
+ */
+export const BOUGHT_IN_AED: Material = {
+  id: 'bought-in-aed',
+  sku: 'BOUGHT-IN-AED',
+  name: 'Bought-in cost (AED 1 a unit)',
+  uom: 'EACH',
+  costPerUom: 1,
 };

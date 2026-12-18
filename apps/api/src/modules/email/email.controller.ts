@@ -34,6 +34,7 @@ import {
 import { zodBody, zodQuery } from '@/common/pipes/zod-validation.pipe';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
 import { EmailService } from './email.service';
+import { EnquiryTrackerService } from './enquiry-tracker.service';
 
 @ApiTags('email')
 @Controller('email')
@@ -41,6 +42,7 @@ export class EmailController {
   constructor(
     private readonly email: EmailService,
     private readonly config: ConfigService,
+    private readonly enquiries: EnquiryTrackerService,
   ) {}
 
   /* --------------------------------------------------- OAuth connect flow */
@@ -145,6 +147,23 @@ export class EmailController {
     @Query(zodQuery(emailThreadQuerySchema)) query: EmailThreadQuery,
   ) {
     return this.email.listThreads(user, query);
+  }
+
+  @Get('enquiries')
+  @RequirePermissions(PERMISSIONS.EMAIL_READ)
+  @ApiOperation({
+    summary: 'Requests for quotation that still need a reply',
+    description:
+      'Reads mail already synced into the CRM from the accounts this person may read. Lists unanswered RFQs, overdue ones, ones only forwarded inside the company, and customer follow-ups with no reply.',
+  })
+  listEnquiries(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('days') days?: string,
+  ) {
+    const parsed = days ? Number.parseInt(days, 10) : undefined;
+    return this.enquiries.report(user, {
+      days: parsed && Number.isFinite(parsed) ? parsed : undefined,
+    });
   }
 
   @Get('threads/:id')

@@ -28,6 +28,9 @@ import type {
   UpdateProductTemplatePayload,
   ProductTemplateDto,
   CostingPolicy,
+  QuotingPlaybook,
+  UpdateQuotingPlaybookPayload,
+  BoughtInPrice,
   CostingReviewDto,
   MaterialCostBasis,
   MaterialCostReview,
@@ -194,6 +197,14 @@ export const salesEndpoints = {
         method: 'POST',
         body: payload,
       }),
+    /** House rules, past prices, reply terms, bought-in parts and own inbox addresses. */
+    getQuotingPlaybook: () => apiFetch<QuotingPlaybook>('/catalog/quoting-playbook'),
+    /** Each section sent replaces that section whole. */
+    updateQuotingPlaybook: (payload: UpdateQuotingPlaybookPayload) =>
+      apiFetch<QuotingPlaybook>('/catalog/quoting-playbook', { method: 'PATCH', body: payload }),
+    /** The bought-in parts list priced at a quantity. Needs permission to see costs. */
+    boughtInParts: (quantity: number) =>
+      apiFetch<BoughtInPrice[]>('/catalog/bought-in-parts', { query: { quantity } }),
   },
   invoices: {
     list: () => apiFetch<InvoiceDto[]>('/invoices'),
@@ -224,4 +235,7 @@ export const salesKeys = {
   quoteCostCheck: (id: string) => ['quotes', id, 'cost-check'] as const,
   catalogWorkCenters: ['catalog', 'work-centers'] as const,
   catalogTooling: ['catalog', 'tooling'] as const,
-  catalogTemplates: ['catalog', 'templates'] as const,  catalogTemplate: (id: string) => ['catalog', 'templates', id] as const,  catalogStarterTemplates: ['catalog', 'starter-templates'] as const,  costingPolicy: ['catalog', 'policy'] as const,  quickCostOptions: ['catalog', 'quick-cost', 'options'] as const,  quoteGuardrails: (id: string) => ['quotes', id, 'guardrails'] as const,};
+  catalogTemplates: ['catalog', 'templates'] as const,  catalogTemplate: (id: string) => ['catalog', 'templates', id] as const,  catalogStarterTemplates: ['catalog', 'starter-templates'] as const,  costingPolicy: ['catalog', 'policy'] as const,  quickCostOptions: ['catalog', 'quick-cost', 'options'] as const,  quoteGuardrails: (id: string) => ['quotes', id, 'guardrails'] as const,
+  quotingPlaybook: ['catalog', 'quoting-playbook'] as const,
+  boughtInParts: (quantity: number) => ['catalog', 'bought-in-parts', quantity] as const,
+};

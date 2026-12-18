@@ -214,6 +214,7 @@ describe('ChannelAgentRunner', () => {
     expect(quotesService.createQuote).toHaveBeenCalledWith(
       'org',
       expect.objectContaining({ prompt: '500 rigid boxes', createdBy: 'AI' }),
+      { draftFromPrompt: true },
     );
     const offered = aiService.generateWithTools.mock.calls[0][1].tools.map(
       (tool: { name: string }) => tool.name,

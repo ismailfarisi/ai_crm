@@ -55,6 +55,7 @@ import { QuotePrintModal } from './quote-print-modal';
 import { AddLineFlow } from './add-line-flow';
 import { MarginBadge, QuoteMarginCard } from './quote-margin-card';
 import { QuoteCostChangeBanner } from './quote-cost-change-banner';
+import { QuoteReviewNotes } from './quote-review-notes';
 import { QuoteBillingCard } from './quote-billing-card';
 import { QuoteActionMenu, type QuoteMenuAction } from './quote-action-menu';
 import { lineMargin, linesWithoutCost, marginStatus } from './margin-status';
@@ -194,6 +195,8 @@ export function QuoteEditorPage({
       '1. Prices are for the quantity quoted. Overs and unders of up to 10% are charged at the unit price.\n2. Lead time runs from artwork approval.\n3. This quote is valid for 30 days from the issue date.',
   );
   const [notes, setNotes] = useState<string | null>(initialQuote?.notes || null);
+  // Written by the AI when it drafted the quote, for whoever checks it. Never printed.
+  const [reviewNotes, setReviewNotes] = useState<string | null>(initialQuote?.reviewNotes ?? null);
   const [billingSchedule, setBillingSchedule] = useState<BillingStage[] | null>(
     initialQuote?.billingSchedule ?? null,
   );
@@ -269,6 +272,7 @@ export function QuoteEditorPage({
             setItems(loaded.items);
             setTermsAndConditions(loaded.termsAndConditions);
             setNotes(loaded.notes);
+            setReviewNotes(q.reviewNotes ?? null);
             setBillingSchedule(loaded.billingSchedule);
             setBaseline(editableSnapshot(loaded));
             setAcceptance({
@@ -960,6 +964,8 @@ export function QuoteEditorPage({
           }}
         />
       )}
+
+      {canSeeCost && reviewNotes && <QuoteReviewNotes notes={reviewNotes} />}
 
       {/* Section 3: Totals, with margin and policy checks alongside */}
       <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">

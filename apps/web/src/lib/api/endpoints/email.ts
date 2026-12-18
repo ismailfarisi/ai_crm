@@ -5,6 +5,7 @@ import type {
   EmailFolder,
   EmailThreadDetailDto,
   EmailThreadDto,
+  EnquiryReport,
   GoogleOAuthStartDto,
   PaginatedResult,
   SendEmailPayload,
@@ -59,6 +60,9 @@ export const emailEndpoints = {
           body: input,
         }),
     },
+    /** Requests for quotation in synced mail that still need a reply. Reads only. */
+    enquiries: (days?: number) =>
+      apiFetch<EnquiryReport>('/email/enquiries', { query: { days } }),
     send: (input: SendEmailPayload) =>
       apiFetch<{ threadId: string; message: unknown }>(
         '/email/messages/send',
@@ -75,4 +79,5 @@ export const emailKeys = {
   emailThreads: (params: EmailThreadListParams = {}) =>
     ['email', 'threads', params] as const,
   emailThread: (id: string) => ['email', 'threads', id] as const,
+  emailEnquiries: (days: number) => ['email', 'enquiries', days] as const,
 };

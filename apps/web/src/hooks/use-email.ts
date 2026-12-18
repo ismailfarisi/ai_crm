@@ -138,3 +138,12 @@ export function useSendEmail() {
     onError: (error) => toast.error(describe(error, 'Could not send email')),
   });
 }
+
+/** RFQs in synced mail that still need a reply, over the last `days` days. */
+export function useEnquiries(days: number) {
+  return useQuery({
+    queryKey: queryKeys.emailEnquiries(days),
+    queryFn: () => api.email.enquiries(days),
+    staleTime: 60_000,
+  });
+}

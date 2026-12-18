@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type {
   UpdateCostingPolicyPayload,
+  UpdateQuotingPlaybookPayload,
   CatalogItemDto,
   PriceBreaksPayload,
   ProductTemplateDto,
@@ -96,6 +97,41 @@ export function useUpdateCostingPolicy() {
     },
     onError: (error) =>
       toast.error(error instanceof Error ? error.message : 'Could not save the costing rules'),
+  });
+}
+
+export function useQuotingPlaybook() {
+  const { data, isLoading, error } = useQuery({
+    queryKey: queryKeys.quotingPlaybook,
+    queryFn: api.catalog.getQuotingPlaybook,
+    staleTime: 5 * 60_000,
+  });
+
+  return { playbook: data, isLoading, error };
+}
+
+export function useUpdateQuotingPlaybook() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateQuotingPlaybookPayload) =>
+      api.catalog.updateQuotingPlaybook(payload),
+    onSuccess: (playbook) => {
+      queryClient.setQueryData(queryKeys.quotingPlaybook, playbook);
+      void queryClient.invalidateQueries({ queryKey: ['catalog', 'bought-in-parts'] });
+      toast.success('Quoting playbook saved');
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : 'Could not save the quoting playbook'),
+  });
+}
+
+/** The bought-in parts priced at a quantity; only for people who can see costs. */
+export function useBoughtInParts(quantity: number, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.boughtInParts(quantity),
+    queryFn: () => api.catalog.boughtInParts(quantity),
+    enabled: enabled && quantity > 0,
+    staleTime: 60_000,
   });
 }
 

@@ -89,6 +89,12 @@ export const AUDIT_SUBJECTS: Record<string, AuditSubject> = {
     entity: CostingPolicy,
     singleton: true,
   },
+  // Part costs and past prices sit on the same row as the costing policy.
+  'catalog/quoting-playbook': {
+    subject: 'COSTING_POLICY',
+    entity: CostingPolicy,
+    singleton: true,
+  },
   'catalog/starter-templates': {
     subject: 'PRODUCT_TEMPLATE',
     entity: ProductTemplate,

@@ -1,0 +1,341 @@
+import type { Repository } from 'typeorm';
+import {
+  DEFAULT_QUOTING_PLAYBOOK,
+  type PriceBenchmark,
+  type QuotingPlaybook,
+  type RfqItemSpec,
+} from '@saas/shared';
+import { RfqCostingService } from './rfq-costing.service';
+import type { CostingService } from './costing.service';
+import type { AiService } from '../ai/ai.service';
+import type { ProductTemplate } from './entities/product-template.entity';
+import type { QuotingPlaybookService } from './quoting-playbook.service';
+import { draftQuestions, draftReviewNotes } from './rfq-draft-notes';
+
+const spec = (overrides: Partial<RfqItemSpec> = {}): RfqItemSpec => ({
+  kind: 'rigid_cylinder',
+  description: 'Rigid cylinder',
+  quantity: 1000,
+  length_mm: null,
+  width_mm: null,
+  height_mm: 128,
+  diameter_mm: 72,
+  print_colours: 2,
+  print_both_sides: null,
+  print_inside: null,
+  lamination: null,
+  foil: true,
+  deboss: true,
+  ribbon: true,
+  magnet: null,
+  collar: true,
+  insert: 'flocked EVA',
+  peel_seal: null,
+  tear_strip: null,
+  wax_seal: null,
+  kraft_sleeve: null,
+  fold: null,
+  board_wall: null,
+  source: null,
+  supplier_unit_price: null,
+  freight_per_order: null,
+  covering: null,
+  extras: null,
+  ...overrides,
+});
+
+const template = (templateKey: string, id: string) =>
+  ({
+    id,
+    templateKey,
+    currency: 'AED',
+    parameters: [
+      {
+        key: 'diameter_mm',
+        label: 'Diameter',
+        type: 'NUMBER',
+        min: 30,
+        max: 200,
+      },
+      { key: 'height_mm', label: 'Height', type: 'NUMBER' },
+      { key: 'collar', label: 'Collar', type: 'BOOLEAN' },
+      {
+        key: 'print',
+        label: 'Print',
+        type: 'ENUM',
+        options: ['none', '1 colour', '4 colour'],
+      },
+      { key: 'foil', label: 'Foil', type: 'BOOLEAN' },
+      { key: 'deboss', label: 'Deboss', type: 'BOOLEAN' },
+      { key: 'ribbon', label: 'Ribbon', type: 'BOOLEAN' },
+      {
+        key: 'insert',
+        label: 'Insert',
+        type: 'ENUM',
+        options: ['none', 'flocked EVA'],
+      },
+    ],
+  }) as unknown as ProductTemplate;
+
+describe('RfqCostingService', () => {
+  let costing: { resolveLines: jest.Mock; priceBreaks: jest.Mock };
+  let ai: { generateStructured: jest.Mock };
+  let templates: { find: jest.Mock };
+  let playbooks: { get: jest.Mock; benchmarks: jest.Mock };
+  let playbook: QuotingPlaybook;
+  let benchmarks: PriceBenchmark[];
+  let service: RfqCostingService;
+
+  beforeEach(() => {
+    costing = {
+      resolveLines: jest.fn().mockResolvedValue({
+        lines: [
+          {
+            id: 'line_1',
+            type: 'product',
+            description: 'Rigid cylinder (72 × 128mm)',
+            quantity: 1000,
+            unitPrice: 9.5,
+            subtotal: 9500,
+            templateId: 'tmpl-2',
+            cost: { unitCost: 6.2, totalCost: 6200, source: 'COMPUTED' },
+          },
+        ],
+        warnings: [],
+      }),
+      priceBreaks: jest.fn().mockResolvedValue({
+        breaks: [
+          {
+            quantity: 500,
+            unitPrice: 12,
+            totalPrice: 6000,
+            unitCost: 8,
+            marginPct: 33,
+          },
+        ],
+      }),
+    };
+    ai = { generateStructured: jest.fn() };
+    templates = {
+      find: jest
+        .fn()
+        .mockResolvedValue([
+          template('rsc-carton', 'tmpl-1'),
+          template('rigid-cylinder-2', 'tmpl-2'),
+        ]),
+    };
+    playbook = structuredClone(DEFAULT_QUOTING_PLAYBOOK);
+    benchmarks = [];
+    playbooks = {
+      get: jest.fn(() => Promise.resolve(playbook)),
+      benchmarks: jest.fn(() => Promise.resolve(benchmarks)),
+    };
+    service = new RfqCostingService(
+      costing as unknown as CostingService,
+      ai as unknown as AiService,
+      templates as unknown as Repository<ProductTemplate>,
+      playbooks as unknown as QuotingPlaybookService,
+    );
+  });
+
+  it('prices a line with the tenant template, fitting options it does not offer', async () => {
+    const result = await service.costItem('t1', spec());
+    expect(result.status).toBe('priced');
+    expect(result.currency).toBe('AED');
+    // A starter installed twice is found under its numbered key.
+    expect(costing.resolveLines).toHaveBeenCalledWith('t1', {
+      lines: [
+        expect.objectContaining({
+          kind: 'TEMPLATE',
+          templateId: 'tmpl-2',
+          quantity: 1000,
+          parameters: expect.objectContaining({
+            print: '4 colour',
+            insert: 'flocked EVA',
+            foil: true,
+          }),
+        }),
+      ],
+    });
+    expect(result.assumptions.join(' ')).toContain('4 colour');
+    expect(result.item?.description).toContain('Rigid cylinder');
+  });
+
+  it('asks for a price when the cost engine cannot cost the line, without failing', async () => {
+    costing.resolveLines.mockRejectedValueOnce(
+      new Error('Material "board" is missing'),
+    );
+    const result = await service.costItem('t1', spec());
+    expect(result.status).toBe('needs_info');
+    expect(result.item).toBeUndefined();
+    expect(result.questions[0]).toContain('could not be costed');
+    expect(result.questions[0]).toContain('What unit price');
+  });
+
+  it('asks how many and shows prices for common runs, without pricing the line', async () => {
+    const result = await service.costItem('t1', spec({ quantity: null }));
+    expect(result.status).toBe('needs_info');
+    expect(costing.resolveLines).not.toHaveBeenCalled();
+    expect(result.questions[0]).toContain('How many');
+    expect(result.indicative).toHaveLength(1);
+    expect(costing.priceBreaks).toHaveBeenCalledWith(
+      't1',
+      'tmpl-2',
+      expect.objectContaining({ quantities: [500, 1000, 2000] }),
+    );
+  });
+
+  it('asks for the size and gives no indicative prices when it is missing', async () => {
+    const result = await service.costItem('t1', spec({ diameter_mm: null }));
+    expect(result.status).toBe('needs_info');
+    expect(result.indicative).toBeUndefined();
+    expect(costing.priceBreaks).not.toHaveBeenCalled();
+  });
+
+  it('says when the template is not set up yet', async () => {
+    const result = await service.costItem(
+      't1',
+      spec({
+        kind: 'shipping_mailer',
+        length_mm: 192,
+        width_mm: 146,
+        height_mm: 79,
+      }),
+    );
+    expect(result.status).toBe('no_template');
+    expect(result.questions[0]).toContain('eflute-mailer');
+  });
+
+  it('reads a request with the model and costs each item', async () => {
+    ai.generateStructured.mockResolvedValue({
+      data: {
+        customerName: 'Lumen Botanicals',
+        customerEmail: null,
+        currency: null,
+        items: [spec()],
+      },
+    });
+    const draft = await service.draftFromText(
+      't1',
+      'Please quote 1000 cylinders',
+      'u1',
+    );
+    expect(ai.generateStructured).toHaveBeenCalledWith(
+      'quote.rfq_extract',
+      expect.objectContaining({ schemaName: 'read_rfq' }),
+      { organizationId: 't1', userId: 'u1' },
+    );
+    expect(draft.extraction.customerName).toBe('Lumen Botanicals');
+    expect(draft.lines.map((l) => l.status)).toEqual(['priced']);
+  });
+
+  it('drafts nothing from a malformed reading', async () => {
+    ai.generateStructured.mockResolvedValue({
+      data: { items: [{ kind: 'spaceship' }] },
+    });
+    const draft = await service.draftFromText('t1', 'gibberish');
+    expect(draft.lines).toEqual([]);
+  });
+
+  it('warns when the price is below a past quote for the same kind', async () => {
+    benchmarks = [
+      {
+        id: 'past-1',
+        label: 'Cylinder set',
+        kind: 'rigid_cylinder',
+        customer: 'Earlier client',
+        date: '2026-11',
+        currency: 'AED',
+        points: [{ quantity: 1000, unitPrice: 12 }],
+        comparable: true,
+        source: 'Sent quote',
+      },
+    ];
+    const result = await service.costItem('t1', spec());
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('below a past quote');
+  });
+
+  it('flags plastic parts under the house rules, but not PU leather', async () => {
+    playbook.houseRules = {
+      ...playbook.houseRules,
+      flagPlastics: true,
+      coreMaterials: ['PU leather'],
+    };
+    const result = await service.costItem(
+      't1',
+      spec({ extras: ['clear window film'], covering: 'PU leather' }),
+    );
+    const plastic = result.ruleFlags.find((f) => f.code === 'PLASTIC_PART');
+    expect(plastic?.found.join(' ')).toContain('film');
+    expect(plastic?.found.join(' ')).not.toMatch(/leather/i);
+    expect(result.ruleFlags.map((f) => f.code)).toContain('CORE_MATERIAL');
+  });
+
+  it('prices bought-in extras from the parts list and asks about the rest', async () => {
+    const result = await service.costItem(
+      't1',
+      spec({ extras: ['satin ribbon', 'enamel lapel pin'] }),
+    );
+    const [ribbon, hinge] = result.extras;
+    expect(ribbon.part?.quantity).toBe(1000);
+    expect(ribbon.part?.unitCostWithSetup).toBeGreaterThan(0);
+    expect(hinge.part).toBeUndefined();
+    expect(hinge.question).toContain('enamel lapel pin');
+    expect(draftQuestions([result])).toContain(hinge.question);
+  });
+
+  it('offers cheaper builds priced by the cost engine', async () => {
+    costing.resolveLines.mockImplementation(
+      (
+        _t: string,
+        input: { lines: { parameters: Record<string, unknown> }[] },
+      ) => {
+        const p = input.lines[0].parameters;
+        const unitPrice = 6 + (p.foil ? 2 : 0) + (p.deboss ? 1.5 : 0);
+        return Promise.resolve({
+          lines: [
+            {
+              id: 'line_1',
+              type: 'product',
+              description: 'Rigid cylinder',
+              quantity: 1000,
+              unitPrice,
+              subtotal: unitPrice * 1000,
+              templateId: 'tmpl-2',
+            },
+          ],
+          warnings: [],
+        });
+      },
+    );
+    const result = await service.costItem('t1', spec());
+    const labels = result.cheaperOptions?.options.map((o) => o.label) ?? [];
+    expect(labels[0]).toMatch(/foil/i);
+    expect(result.cheaperOptions?.baseUnitPrice).toBe(9.5);
+  });
+
+  it('carries the house terms and job-level rules on a draft, with review notes', async () => {
+    playbook.houseRules = { ...playbook.houseRules, noStandaloneMailer: true };
+    ai.generateStructured.mockResolvedValue({
+      data: {
+        customerName: null,
+        customerEmail: null,
+        currency: null,
+        items: [
+          spec({
+            kind: 'shipping_mailer',
+            description: 'Mailer box',
+            length_mm: 192,
+            width_mm: 146,
+            height_mm: 79,
+          }),
+        ],
+      },
+    });
+    const draft = await service.draftFromText('t1', 'mailers please');
+    expect(draft.replyTerms).toEqual(playbook.replyTerms);
+    expect(draft.ruleFlags.map((f) => f.code)).toEqual(['MAILER_ONLY']);
+    expect(draftReviewNotes(draft)).toContain('House rules to check:');
+  });
+});

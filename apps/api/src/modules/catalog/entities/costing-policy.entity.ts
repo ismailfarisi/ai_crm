@@ -1,6 +1,6 @@
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from '@/common/entities/base.entity';
-import type { OverheadRateBasis } from '@saas/shared';
+import type { OverheadRateBasis, QuotingPlaybook } from '@saas/shared';
 import { numericTransformer } from '../../finance/entities/finance-account.entity';
 
 /**
@@ -99,4 +99,12 @@ export class CostingPolicy extends BaseEntity {
     default: false,
   })
   overheadSuggestionHidden: boolean;
+
+  /**
+   * House rules, past prices, reply terms, bought-in parts and inbox
+   * addresses, as `QuotingPlaybook`. Null until set; read through
+   * `resolveQuotingPlaybook`, which fills in the defaults.
+   */
+  @Column({ name: 'quoting_playbook', type: 'jsonb', nullable: true })
+  quotingPlaybook: Partial<QuotingPlaybook> | null;
 }

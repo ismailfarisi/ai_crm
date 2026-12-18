@@ -4,6 +4,7 @@ import {
   Bell,
   Boxes,
   ClipboardList,
+  BookOpenCheck,
   CreditCard,
   Database,
   History,
@@ -16,6 +17,7 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   Mail,
+  MailQuestion,
   MessageSquare,
   Package,
   PackageCheck,
@@ -224,6 +226,13 @@ export const NAV_SECTIONS: NavSection[] = [
         rule: { permission: PERMISSIONS.EMAIL_READ },
         hint: 'Your connected mailboxes: read and send email',
       },
+      {
+        href: '/email/enquiries',
+        label: 'RFQ follow-ups',
+        icon: MailQuestion,
+        rule: { permission: PERMISSIONS.EMAIL_READ },
+        hint: 'Requests for quotation still waiting on a reply',
+      },
     ],
   },
   {
@@ -273,6 +282,13 @@ export const SETTINGS_SECTIONS: NavSection[] = [
         icon: Calculator,
         rule: { permission: PERMISSIONS.CATALOG_READ },
         hint: 'Margin floor, discount cap and over-budget warning',
+      },
+      {
+        href: '/settings/quoting',
+        label: 'Quoting playbook',
+        icon: BookOpenCheck,
+        rule: { permission: PERMISSIONS.CATALOG_READ },
+        hint: 'House rules, reply terms, past prices and bought-in parts',
       },
       {
         href: '/settings/branches',

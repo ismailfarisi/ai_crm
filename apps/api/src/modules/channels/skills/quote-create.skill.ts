@@ -2,11 +2,23 @@ import { z } from 'zod';
 import {
   CHANNEL_SKILLS,
   PERMISSIONS,
+  RFQ_ITEM_JSON_SCHEMA,
+  checkHouseRules,
+  quoteTermsText,
+  rfqItemSpecSchema,
+  type QuoteLineItem,
+  type RfqItemSpec,
   type SkillOutcome,
   type SkillResolution,
 } from '@saas/shared';
 import { QuotesService } from '../../quotes/quotes.service';
 import { ContactsService } from '../../contacts/contacts.service';
+import type {
+  RfqContext,
+  RfqCostingService,
+  RfqLineResult,
+} from '../../catalog/rfq-costing.service';
+import { reviewPoints } from '../../catalog/rfq-draft-notes';
 import type { ChannelSkill, SkillContext } from './skill.types';
 
 const slotSchema = z.object({
@@ -19,6 +31,9 @@ const slotSchema = z.object({
         itemQuery: z.string().optional(),
         qty: z.number().positive().optional(),
         unitPrice: z.number().nonnegative().optional(),
+        // Checked line by line in resolve, so one odd field does not throw
+        // away the whole extraction.
+        packaging: z.unknown().optional(),
       }),
     )
     .optional(),
@@ -35,8 +50,28 @@ export interface ResolvedQuoteCreate {
     quantity: number;
     unitPrice: number;
     subtotal: number;
+    /** Set on lines the cost engine priced from a product template. */
+    templateId?: string | null;
+    templateVersion?: number | null;
+    sku?: string | null;
+    parameters?: QuoteLineItem['parameters'];
+    uom?: string;
+    unitCost?: number;
   }[];
   totalAmount: number;
+  /** Shown in the preview: choices made for the customer, and cost notes. */
+  notes?: string[];
+  /** Whether the person asking may see cost and margin. */
+  showCost?: boolean;
+  /** House rules the request breaks; shown to everyone. */
+  ruleFlags?: string[];
+  /**
+   * Prices below past quotes, bought-in part costs and cheaper builds. They
+   * name other customers and costs, so only set when `showCost` is.
+   */
+  review?: string[];
+  /** The shop's standard terms, put on the quote. */
+  termsAndConditions?: string;
 }
 
 const jsonSchema = {
@@ -73,7 +108,14 @@ const jsonSchema = {
           },
           unitPrice: {
             type: 'number',
-            description: 'Unit price as a number, if stated.',
+            description:
+              'Unit price as a number, only if the message states one. Never estimate it.',
+          },
+          packaging: {
+            ...RFQ_ITEM_JSON_SCHEMA,
+            type: ['object', 'null'],
+            description:
+              'For boxes, cylinders, mailers, cartons and printed cards: the product spec, so it can be costed. null for anything else.',
           },
         },
       },
@@ -91,15 +133,18 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     'quote for Brightline: 100 boxes of paper',
     'draft a quote for John Doe for 3 hours consulting at 150/hr',
     'new quote for Wayne Enterprises: 2 custom servers',
+    'quote Lumen Botanicals 1000 rigid cylinders 72 x 128 mm with gold foil and an EVA insert',
   ];
   readonly requiredPermissions = [PERMISSIONS.QUOTE_CREATE];
   readonly jsonSchema = jsonSchema as unknown as Record<string, unknown>;
   readonly slotSchema = slotSchema;
-  readonly promptVersion = 'quote-create/1';
+  readonly promptVersion = 'quote-create/2';
 
   constructor(
     private readonly quotes: QuotesService,
     private readonly contacts: ContactsService,
+    /** Prices packaging lines with the cost engine. Absent, those lines ask for a price. */
+    private readonly rfq?: RfqCostingService | null,
   ) {}
 
   async resolve(
@@ -140,24 +185,154 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
       };
     }
 
-    const resolvedLines = rawLines.map((l) => {
-      const quantity = l.qty && l.qty > 0 ? l.qty : 1;
-      const unitPrice =
-        l.unitPrice != null && l.unitPrice >= 0 ? l.unitPrice : 0;
+    const questions: string[] = [];
+    const notes: string[] = [];
+    const resolvedLines: ResolvedQuoteCreate['lines'] = [];
+    let pricedCurrency: string | undefined;
+    let statedPrices = false;
+    // Loaded once for every packaging line: the playbook and past prices.
+    let rfqContext: RfqContext | undefined;
+    const specs: RfqItemSpec[] = [];
+    const costed: RfqLineResult[] = [];
+
+    for (const l of rawLines) {
+      const description = l.itemQuery!.trim();
+      // Under one piece after rounding counts as not given, so it is asked for.
+      const rounded = l.qty ? Math.round(l.qty) : 0;
+      const quantity = rounded >= 1 ? rounded : undefined;
+      const spec = rfqItemSpecSchema.safeParse(l.packaging);
+      const rfq =
+        spec.success && spec.data.kind !== 'other' ? this.rfq : undefined;
+
+      // A stated price is the user's own and always wins.
+      if (l.unitPrice != null && l.unitPrice >= 0) {
+        if (spec.success && rfq) {
+          // Not costed, but still part of the job the house rules look at.
+          rfqContext ??= await rfq.context(ctx.organizationId);
+          specs.push({
+            ...spec.data,
+            description: spec.data.description || description,
+            quantity: quantity ?? spec.data.quantity ?? null,
+          });
+        }
+        statedPrices = true;
+        if (!quantity) {
+          questions.push(`How many "${description}"?`);
+          continue;
+        }
+        resolvedLines.push({
+          description,
+          quantity,
+          unitPrice: l.unitPrice,
+          subtotal: quantity * l.unitPrice,
+        });
+        continue;
+      }
+
+      if (spec.success && rfq) {
+        rfqContext ??= await rfq.context(ctx.organizationId);
+        const itemSpec: RfqItemSpec = {
+          ...spec.data,
+          description: spec.data.description || description,
+          quantity: quantity ?? spec.data.quantity ?? null,
+        };
+        specs.push(itemSpec);
+        const result = await rfq.costItem(
+          ctx.organizationId,
+          itemSpec,
+          rfqContext,
+        );
+        costed.push(result);
+        if (
+          result.status === 'priced' &&
+          result.item &&
+          pricedCurrency &&
+          result.currency &&
+          result.currency !== pricedCurrency
+        ) {
+          // A quote has one currency: re-labelling these amounts would misprice the line.
+          questions.push(
+            `"${description}" is costed in ${result.currency}, and the other lines in ${pricedCurrency}. What unit price in ${pricedCurrency} should I use for it?`,
+          );
+          continue;
+        }
+        if (result.status === 'priced' && result.item) {
+          const item = result.item;
+          pricedCurrency = pricedCurrency ?? result.currency;
+          resolvedLines.push({
+            description: item.description,
+            quantity: Number(item.quantity),
+            unitPrice: Number(item.unitPrice),
+            subtotal: Number(item.subtotal),
+            templateId: item.templateId,
+            templateVersion: item.templateVersion,
+            sku: item.sku,
+            parameters: item.parameters,
+            uom: item.uom,
+            unitCost: item.cost?.unitCost,
+          });
+          notes.push(...result.assumptions);
+          questions.push(
+            ...result.extras.flatMap((extra) =>
+              extra.question ? [extra.question] : [],
+            ),
+          );
+          continue;
+        }
+        questions.push(...this.questionsFor(result));
+        continue;
+      }
+
+      // Nothing to cost it from: ask rather than quote it at zero.
+      questions.push(
+        quantity
+          ? `What unit price should I use for "${description}"?`
+          : `How many "${description}", and at what unit price?`,
+      );
+    }
+
+    if (questions.length > 0) {
       return {
-        description: l.itemQuery!.trim(),
-        quantity,
-        unitPrice,
-        subtotal: quantity * unitPrice,
+        kind: 'question',
+        question:
+          questions.length === 1
+            ? questions[0]
+            : `To finish the quote for ${customerQuery} I need:\n${questions.map((q) => `• ${q}`).join('\n')}`,
+        slots: working,
       };
-    });
+    }
 
     const totalAmount = resolvedLines.reduce(
       (sum, line) => sum + line.subtotal,
       0,
     );
-    const currency = (parsed.data.currency || 'USD').toUpperCase();
+    const asked = parsed.data.currency?.toUpperCase();
+    // Costed lines are in the template's currency; a quote cannot mix two.
+    const currency = pricedCurrency ?? asked ?? 'USD';
+    if (pricedCurrency && asked && asked !== pricedCurrency) {
+      notes.push(
+        `Costed in ${pricedCurrency}, the currency of the costing templates, not ${asked}. Prices you gave are taken as ${pricedCurrency}.`,
+      );
+    } else if (pricedCurrency && statedPrices && !asked) {
+      notes.push(`Prices you gave are taken as ${pricedCurrency}.`);
+    }
     const title = parsed.data.title || `Quote for ${customerQuery}`;
+    const showCost = ctx.permissions.includes(PERMISSIONS.QUOTE_VIEW_COST);
+    const jobFlags = rfqContext
+      ? checkHouseRules(
+          specs.map((item) => ({
+            kind: item.kind,
+            description: [item.description, ...(item.extras ?? [])].join(', '),
+            insert: item.insert && item.insert !== 'none' ? item.insert : null,
+            covering: item.covering ?? null,
+          })),
+          rfqContext.playbook.houseRules,
+        ).filter((flag) => flag.itemIndex === undefined)
+      : [];
+    const points = reviewPoints(costed, jobFlags);
+    const review = showCost
+      ? [...points.prices, ...points.parts, ...points.cheaper]
+      : [];
 
     return {
       kind: 'resolved',
@@ -167,23 +342,66 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
         currency,
         lines: resolvedLines,
         totalAmount,
+        ...(notes.length ? { notes: [...new Set(notes)] } : {}),
+        ...(resolvedLines.some((l) => l.templateId) ? { showCost } : {}),
+        ...(points.rules.length ? { ruleFlags: points.rules } : {}),
+        ...(review.length ? { review } : {}),
+        ...(rfqContext
+          ? {
+              termsAndConditions: quoteTermsText(
+                rfqContext.playbook.replyTerms,
+              ),
+            }
+          : {}),
       },
     };
+  }
+
+  /** What to ask so a packaging line can be priced, with prices per run when only the quantity is missing. */
+  private questionsFor(result: RfqLineResult): string[] {
+    if (!result.indicative?.length) return result.questions;
+    const tiers = result.indicative
+      .map(
+        (b) =>
+          `${b.quantity.toLocaleString('en-US')} at ${b.unitPrice.toFixed(2)} each`,
+      )
+      .join(', ');
+    return result.questions.map(
+      (q) =>
+        `${q} For reference: ${tiers}${result.currency ? ` ${result.currency}` : ''}.`,
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await
   async preview(resolved: ResolvedQuoteCreate): Promise<string> {
     const linesText = resolved.lines
-      .map(
-        (l) =>
-          `• ${l.quantity} × ${l.description} @ ${l.unitPrice.toFixed(2)} → ${l.subtotal.toFixed(2)}`,
-      )
+      .map((l) => {
+        const line = `• ${l.quantity} × ${l.description} @ ${l.unitPrice.toFixed(2)} → ${l.subtotal.toFixed(2)}`;
+        if (!resolved.showCost || l.unitCost === undefined) return line;
+        const margin =
+          l.unitPrice > 0
+            ? ((l.unitPrice - l.unitCost) / l.unitPrice) * 100
+            : 0;
+        return `${line}\n  cost ${l.unitCost.toFixed(2)} each, margin ${margin.toFixed(0)}%`;
+      })
       .join('\n');
+    const notesText = resolved.notes?.length
+      ? `Check: ${resolved.notes.join(' ')}\n\n`
+      : '';
+    const rulesText = resolved.ruleFlags?.length
+      ? `House rules:\n${resolved.ruleFlags.map((r) => `• ${r}`).join('\n')}\n\n`
+      : '';
+    const reviewText = resolved.review?.length
+      ? `Before you send:\n${resolved.review.map((r) => `• ${r}`).join('\n')}\n\n`
+      : '';
 
     return (
       `Draft Quote for ${resolved.customerName} (${resolved.lines.length} item${resolved.lines.length === 1 ? '' : 's'})\n\n` +
       `${linesText}\n\n` +
       `Total: ${resolved.totalAmount.toFixed(2)} ${resolved.currency}\n` +
+      notesText +
+      rulesText +
+      reviewText +
       `Status: DRAFT (awaiting approval)\n\n` +
       `Reply YES to create this quote in the CRM, or NO to cancel.`
     );
@@ -204,7 +422,30 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
         unitPrice: l.unitPrice,
         subtotal: l.subtotal,
         type: 'product',
+        // The template and its inputs, so the server re-costs the line itself.
+        ...(l.templateId
+          ? {
+              templateId: l.templateId,
+              templateVersion: l.templateVersion ?? null,
+              sku: l.sku ?? null,
+              parameters: l.parameters ?? null,
+              uom: l.uom,
+            }
+          : {}),
       })),
+      ...(resolved.termsAndConditions
+        ? { termsAndConditions: resolved.termsAndConditions }
+        : {}),
+      ...(resolved.ruleFlags?.length || resolved.review?.length
+        ? {
+            reviewNotes: [
+              ...(resolved.ruleFlags ?? []),
+              ...(resolved.review ?? []),
+            ]
+              .map((r) => `- ${r}`)
+              .join('\n'),
+          }
+        : {}),
       createdBy: 'HUMAN',
     });
 

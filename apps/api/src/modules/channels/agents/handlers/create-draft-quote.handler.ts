@@ -42,6 +42,7 @@ export class CreateDraftQuoteActionHandler implements ActionHandler {
       const created = await this.quotesService.createQuote(
         ctx.organizationId,
         payload,
+        { draftFromPrompt: true },
       );
       return { id: created.id };
     });
