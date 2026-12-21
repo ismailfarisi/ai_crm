@@ -102,6 +102,18 @@ function makeService(
 const tokenFrom = (url: string) => url.split('/q/')[1];
 
 describe('QuoteAcceptanceService', () => {
+  it('binds the send time to the delivered token and resets it on link rotation', async () => {
+    const { service, quote, quotes } = makeService();
+    const link = await service.createLink(tenantId, 'q1');
+    await service.recordSent(tenantId, 'q1', 'customer', link.url);
+    expect(quotes.update).toHaveBeenLastCalledWith(
+      { tenantId, id: 'q1', acceptanceTokenHash: quote.acceptanceTokenHash },
+      { lastSentAt: expect.any(Date) },
+    );
+    await service.createLink(tenantId, 'q1');
+    expect(quote.lastSentAt).toBeNull();
+  });
+
   it('will not accept while the proof rule is unmet, and says why', async () => {
     const proofs = {
       isRequired: jest.fn(async () => true),

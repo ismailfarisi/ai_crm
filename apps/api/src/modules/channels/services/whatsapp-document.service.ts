@@ -108,6 +108,7 @@ export class WhatsAppDocumentService {
         `Hi ${quote.customerName},`,
         `Here is ${reference}${quote.title ? ` (${quote.title})` : ''} from ${sender}. You can view and accept it here: ${url}`,
       ].join('\n\n');
+    let sentUrl = "";
     const result = await this.deliver(user, to, {
       customerId: quote.customerId,
       customerName: quote.customerName,
@@ -116,12 +117,13 @@ export class WhatsAppDocumentService {
       documentId: quote.id,
       build: async () => {
         const link = await this.acceptance.createLink(tenantId, quoteId);
+        sentUrl = link.url;
         return { text: text(link.url), url: link.url, expiresAt: link.expiresAt };
       },
       issuesLink: { preview: text(LINK_PLACEHOLDER), openChat: !!input.openChat },
     });
     if (result.method === 'CHANNEL') {
-      await this.acceptance.recordSent(tenantId, quoteId, `WhatsApp +${to}`);
+      await this.acceptance.recordSent(tenantId, quoteId, `WhatsApp +${to}`, sentUrl);
     }
     return result;
   }

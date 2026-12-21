@@ -12,6 +12,7 @@ import {
   type ContactStatsDto,
   type OrganizationProfileDto,
   type SessionDto,
+  type SalesAlert,
   DOCUMENT_TIME_ZONE,
 } from '@saas/shared';
 import { serverFetchOrNull } from '@/lib/api/server';
@@ -19,6 +20,7 @@ import { can } from '@/lib/access';
 import { cn, formatDate, formatMoney } from '@/lib/utils';
 import { requireSession } from '@/lib/get-session';
 import { Badge, Card, CardBody, CardHeader, CardTitle } from '@/components/ui/primitives';
+import { SalesAlerts } from '@/components/dashboard/sales-alerts';
 import { DashboardKpiChart } from '@/components/dashboard/dashboard-kpi-chart';
 import { DashboardScheduleCards, type ScheduleGroup } from '@/components/dashboard/dashboard-schedule-cards';
 import { SetupChecklist, type SetupStep } from '@/components/dashboard/setup-checklist';
@@ -163,6 +165,8 @@ export default async function DashboardPage() {
   const now = new Date();
   const formattedDate = getFormattedDate(now);
   const canApprove = can(session, { permission: PERMISSIONS.QUOTE_APPROVE });
+  const showAlerts = [PERMISSIONS.QUOTE_READ, PERMISSIONS.INVOICE_READ, PERMISSIONS.SALES_ORDER_READ]
+    .some(permission => can(session, { permission }));
   const canCreateQuote = can(session, { permission: PERMISSIONS.QUOTE_CREATE });
 
   // Each returns null rather than throwing when the user lacks the permission.
@@ -177,6 +181,7 @@ export default async function DashboardPage() {
     customers,
     floor,
     stock,
+    alerts,
   ] = await Promise.all([
     serverFetchOrNull<ContactStatsDto>('/contacts/stats'),
     serverFetchOrNull<QuoteSummary>('/quotes/dashboard'),
@@ -190,6 +195,7 @@ export default async function DashboardPage() {
     }),
     serverFetchOrNull<{ count: number; overdue: number; dueToday: number }>('/work-orders/dashboard'),
     serverFetchOrNull<{ count: number; empty: number }>('/inventory/dashboard'),
+    showAlerts ? serverFetchOrNull<SalesAlert[]>('/sales-alerts').catch(() => null) : null,
   ]);
 
   const baseCurrency = invoices?.currency ?? quotes?.currency ?? organization?.baseCurrency;
@@ -307,6 +313,8 @@ export default async function DashboardPage() {
           ))}
         </div>
       )}
+
+      {showAlerts && <SalesAlerts alerts={alerts} />}
 
       {(invoices || quotes) && (
         // grid-cols-1 caps the phone column at the screen width: truncated
