@@ -1,3 +1,4 @@
+import { TemporalService } from '../src/modules/temporal/temporal.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
@@ -172,6 +173,34 @@ describe('Public links (e2e)', () => {
     } finally {
       attempt.mockRestore();
     }
+  }, TIMEOUT);
+
+  it('reuses only staff-selected corrections from an approved AI quote', async () => {
+    const temporal = jest.spyOn(app.get(TemporalService), "getClient").mockRejectedValue(new Error("offline"));
+    try {
+      const create = async (email: string) => (await post('/quotes', {
+        title: 'Correction test', customerEmail: email, createdBy: 'AI',
+        items: [{ id: 'line', type: 'product', description: 'Presentation sleeve', quantity: 10, unitPrice: 50 }],
+      }).expect(201)).body;
+      const source = await create('reorder@example.com');
+      const target = await create('reorder@example.com');
+      const unrelated = await create('elsewhere@example.com');
+      const edit = { lineId: 'line', field: 'quantity', from: 10, to: 20 };
+      const patch = (from: number) => request(app.getHttpServer())
+        .patch(api + '/quotes/' + source.id).set('Cookie', [cookie])
+        .send({ items: [{ ...source.items[0], quantity: 20 }], corrections: [{ ...edit, from }] });
+      await patch(11).expect(400);
+      expect((await get('/quotes/' + source.id)).body.items[0].quantity).toBe(10);
+      const updated = await patch(10).expect(200);
+      expect(updated.body).not.toHaveProperty('aiCorrections');
+      const path = '/quotes/' + target.id + '/corrections';
+      await get(path).expect(200, []);
+      await post('/quotes/' + source.id + '/signal', { action: 'APPROVE' }).expect(201);
+      await get('/quotes/' + unrelated.id + '/corrections').expect(200, []);
+      const result = await get(path).expect(200);
+      expect(result.body).toEqual([{ ...edit, quoteId: source.id, quoteNumber: source.quoteNumber, support: 1 }]);
+      expect((await get('/quotes/' + target.id)).body.items[0].quantity).toBe(10);
+    } finally { temporal.mockRestore(); }
   }, TIMEOUT);
 
   it(

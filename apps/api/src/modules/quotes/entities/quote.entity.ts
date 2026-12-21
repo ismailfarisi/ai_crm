@@ -36,6 +36,9 @@ export enum QuoteStatus {
   where: '"acceptance_token_hash" IS NOT NULL',
 })
 export class Quote {
+  @Column({ name: "ai_corrections", type: "jsonb", nullable: true, select: false })
+  aiCorrections?: unknown;
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

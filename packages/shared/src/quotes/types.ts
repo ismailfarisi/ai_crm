@@ -316,6 +316,7 @@ export interface CreateQuotePayload {
 }
 
 export interface UpdateQuotePayload extends Partial<CreateQuotePayload> {
+  corrections?: import('./corrections').QuoteCorrection[];
   status?: QuoteStatus;
 }
 
