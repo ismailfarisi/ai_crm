@@ -1,3 +1,4 @@
+import { validateCorrections } from './quote-corrections';
 import type { UploadedFileLike } from '../storage/storage.types';
 import { quoteSummary, invoiceSummary } from './dashboard-summary';
 import {
@@ -623,7 +624,24 @@ export class QuotesService {
 
         // Safe as a whole-entity save: `quote` was read under the lock in
         // this transaction, so every column it writes back is current.
+        const edits = payload.corrections === undefined ? null : validateCorrections(
+          beforeSnapshot, quote, payload.items, payload.corrections, actorUserId,
+        );
         const saved = await repo.save(quote);
+        if (edits) {
+          // Keep feedback off event snapshots and public documents. Replace
+          // earlier votes on the same line and field under the quote lock.
+          await manager.query(`
+            UPDATE quotes SET ai_corrections = COALESCE((
+              SELECT jsonb_agg(prior) FROM jsonb_array_elements(ai_corrections) prior
+              WHERE NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements($3::jsonb) incoming
+                WHERE prior->>'lineId' = incoming->>'lineId' AND prior->>'field' = incoming->>'field'
+              )
+            ), '[]'::jsonb) || $3::jsonb WHERE tenant_id=$1 AND id=$2`,
+            [tenantId, id, JSON.stringify(edits)],
+          );
+        }
 
         // Written in this transaction: the event commits with the change.
         if (this.eventBus) {

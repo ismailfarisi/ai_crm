@@ -27,6 +27,7 @@ import type {
 } from '@saas/shared';
 import {
   calculateQuoteTotals,
+  quoteCorrections,
   DEFAULT_UNIT,
   depositSchedule,
   evaluateGuardrails,
@@ -46,6 +47,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
 import { QuoteStatusPipeline } from '../quote-status-pipeline';
+import { QuoteCorrections, correctionKey } from './quote-corrections';
 import { QuoteHistory } from './quote-history';
 import { CustomerMemoryPanel } from './customer-memory-panel';
 import { QuoteHeaderForm, type QuoteHeaderFormData } from './quote-header-form';
@@ -238,6 +240,22 @@ export function QuoteEditorPage({
   const markSaved = (saved: Partial<EditableParts> = {}) =>
     setBaseline(editableSnapshot({ ...current, ...saved }));
   const hasUnsavedChanges = baseline !== null && snapshot !== baseline;
+
+  const [selection, setSelection] = useState<string[]>([]);
+  const [feedbackVersion, setFeedbackVersion] = useState(0);
+  const savedParts = useMemo(() => baseline && createdBy === 'AI'
+    ? JSON.parse(baseline) as { header: QuoteHeaderFormData; items: QuoteLineItem[] }
+    : null, [baseline, createdBy]);
+  const eligible = id && status === 'DRAFT' && canUpdate && check({ permission: PERMISSIONS.QUOTE_READ }) &&
+    savedParts && (headerData.customerId || headerData.customerEmail?.trim()) &&
+    savedParts.header.customerId === headerData.customerId &&
+    savedParts.header.customerEmail === headerData.customerEmail && savedParts.header.currency === headerData.currency;
+  const edits = eligible && savedParts ? quoteCorrections(savedParts.items, items).filter(edit =>
+    edit.field === 'quantity' || items.find(i => i.id === edit.lineId)?.quantity ===
+      savedParts.items.find(i => i.id === edit.lineId)?.quantity) : [];
+  const selected = edits.map(correctionKey).filter(key => selection.includes(key));
+  const corrections = edits.filter(edit => selected.includes(correctionKey(edit)));
+  const feedback = corrections.length ? { corrections } : {};
 
   // Fetch initial quote or next quote number on mount
   useEffect(() => {
@@ -525,8 +543,10 @@ export function QuoteEditorPage({
     setIsSaving(true);
     try {
       if (id) {
-        const payload: UpdateQuotePayload = { ...basePayload(), createdBy };
+        const payload: UpdateQuotePayload = { ...basePayload(), createdBy, ...feedback };
         const updated = await api.quotes.update(id, payload);
+        setSelection([]);
+        setFeedbackVersion(n => n + 1);
         setId(updated.id);
         // The server re-prices and re-taxes lines from the customer's address;
         // show what was stored, not what was typed.
@@ -579,7 +599,9 @@ export function QuoteEditorPage({
         setId(created.id);
         setCreatedAt(created.createdAt ?? null);
       } else {
-        await api.quotes.update(id, { ...basePayload(), status: 'AWAITING_APPROVAL' });
+        await api.quotes.update(id, { ...basePayload(), ...feedback, status: 'AWAITING_APPROVAL' });
+        setSelection([]);
+        setFeedbackVersion(n => n + 1);
       }
 
       // Update status locally
@@ -947,6 +969,20 @@ export function QuoteEditorPage({
             {sectionCount > 0 && ` · ${sectionCount} ${sectionCount === 1 ? 'section' : 'sections'}`}
           </span>
         </div>
+
+        {!isReadOnly && eligible && id && savedParts && (
+          <QuoteCorrections
+            key={id + ':' + feedbackVersion}
+            id={id}
+            currency={currency}
+            original={savedParts.items}
+            items={items}
+            edits={edits}
+            selected={selected}
+            select={setSelection}
+            onChange={handleLinesChange}
+          />
+        )}
 
         <QuoteLinesTable
           items={items}

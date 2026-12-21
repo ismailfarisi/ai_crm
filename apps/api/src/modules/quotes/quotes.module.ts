@@ -1,3 +1,4 @@
+import { QuoteCorrectionsController } from './quote-corrections.controller';
 import { QuoteHistoryController } from './quote-history.controller';
 import { AiModule } from '../ai/ai.module';
 import { QuoteOrderRecoveryService } from './quote-order-recovery.service';
@@ -71,6 +72,7 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
     StorageModule,
   ],
   controllers: [
+    QuoteCorrectionsController,
     QuoteHistoryController,
     QuotesController,
     PublicQuotesController,

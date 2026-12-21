@@ -2,6 +2,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { UploadedFileLike } from '../storage/storage.types';
 import {
   Body,
+  ForbiddenException,
   UploadedFile,
   UseInterceptors,
   Controller,
@@ -69,6 +70,7 @@ export class CreateQuoteDto implements CreateQuotePayload {
 }
 
 export class UpdateQuoteDto implements UpdateQuotePayload {
+  corrections?: UpdateQuotePayload['corrections'];
   title?: string;
   quoteNumber?: string;
   customerId?: string | null;
@@ -260,6 +262,9 @@ export class QuotesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateQuoteDto,
   ): Promise<Quote> {
+    if (dto.corrections !== undefined && !user.permissions.includes(PERMISSIONS.QUOTE_READ)) {
+      throw new ForbiddenException();
+    }
     return withCostsFor(
       user,
       await this.quotesService.updateQuote(
@@ -562,6 +567,10 @@ function canSeeCost(user: AuthenticatedUser): boolean {
  * their cost, cost breakdown and quick costing before they leave the server.
  */
 function withCostsFor(user: AuthenticatedUser, quote: Quote): Quote {
+  if (Object.hasOwn(quote, "aiCorrections")) {
+    quote = { ...quote };
+    delete quote.aiCorrections;
+  }
   if (canSeeCost(user)) return quote;
   // Review notes name other customers' prices and internal part costs.
   return {
