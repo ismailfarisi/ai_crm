@@ -704,7 +704,7 @@ export class ChannelsService {
           provider,
           parsed.senderIdentifier,
           parsed.media ? (parsed.media.caption ?? '') : parsed.body,
-          parsed.media,
+          parsed.voiceId ? { voiceId: parsed.voiceId } : parsed.media,
         );
       } catch (err) {
         // Nothing was done for this message: release the claim so the

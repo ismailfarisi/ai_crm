@@ -82,6 +82,8 @@ export interface AiGenerateOptions {
 }
 
 export interface AiUsage {
+  /** Duration for audio billed by time instead of tokens. */
+  audioSeconds?: number;
   /** Input tokens billed at the full rate — cache reads and writes are counted separately. */
   inputTokens: number;
   outputTokens: number;

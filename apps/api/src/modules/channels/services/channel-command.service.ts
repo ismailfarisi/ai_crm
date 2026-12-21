@@ -28,6 +28,9 @@ import { ModuleRef } from '@nestjs/core';
 import { BILL_CAPTURE_MAX_BYTES } from '@saas/shared';
 import type { ChannelsService } from '../channels.service';
 import { CHANNEL_SENDER } from '../skills/channel-sender.token';
+import { AiNotConfiguredException } from '../../ai/interfaces/ai-provider.interface';
+import { AiBudgetExceededException } from '../../ai/exceptions/ai-budget-exceeded.exception';
+import { VOICE_MAX_BYTES } from '../../ai/providers/voice-transcription';
 import { AiService } from '../../ai/ai.service';
 import { ChannelAgentRunner } from '../agents/channel-agent-runner';
 import type { ChannelAgent } from '../entities/channel-agent.entity';
@@ -164,11 +167,12 @@ export class ChannelCommandService {
     provider: ChannelProviderType,
     senderIdentifier: string,
     body: string,
-    attachment?: InboundMedia,
+    input?: InboundMedia | { voiceId: string },
   ): Promise<ChannelCommandResult> {
     const message = (body || '').trim();
 
-    const linked = attachment
+    const attachment = input && !('voiceId' in input) ? input : undefined;
+    const linked = input
       ? null
       : await this.tryConsumeLinkCode(
           organizationId,
@@ -208,6 +212,10 @@ export class ChannelCommandService {
       senderIdentifier,
     );
 
+    if (input && 'voiceId' in input) {
+      return this.handleVoice(ctx, input.voiceId, live);
+    }
+
     const approval = live ? approvalSlotOf(live) : null;
     if (live && approval && this.approvalReplies) {
       // An approval notice waits a day, so it must not swallow the person's
@@ -242,6 +250,71 @@ export class ChannelCommandService {
     }
 
     return this.startFresh(ctx);
+  }
+
+  private async handleVoice(
+    ctx: SkillContext,
+    voiceId: string,
+    live: ChannelConversation | null,
+  ): Promise<ChannelCommandResult> {
+    const { organizationId, provider, userId } = ctx;
+    // Never turn transcribed speech into a link code or an approval.
+    if (live?.status === 'AWAITING_CONFIRM' || (live && approvalSlotOf(live))) {
+      return this.reply(
+        ctx,
+        'Please type YES or NO to answer the pending request before sending another voice note.',
+      );
+    }
+    if (
+      !this.ai ||
+      !this.moduleRef ||
+      !this.registry
+        .permittedFor(ctx.permissions, 'channel')
+        .some((skill) => skill.attachment !== 'required')
+    ) {
+      return this.reply(ctx, this.helpMessage(ctx));
+    }
+    try {
+      const channels = this.moduleRef.get<ChannelsService>(CHANNEL_SENDER, {
+        strict: false,
+      });
+      const file = await channels.downloadMedia(
+        organizationId,
+        provider,
+        voiceId,
+        VOICE_MAX_BYTES,
+      );
+      ctx.message = await this.ai.transcribeVoice(file.buffer, {
+        organizationId,
+        userId,
+      });
+    } catch (error) {
+      if (error instanceof AiNotConfiguredException) {
+        return this.reply(
+          ctx,
+          'Voice notes need OpenAI enabled in Settings → AI. You can still type your request.',
+        );
+      }
+      if (error instanceof AiBudgetExceededException) {
+        return this.reply(
+          ctx,
+          'The AI budget has been reached. Your voice note was not processed.',
+        );
+      }
+      return this.reply(
+        ctx,
+        'I couldn’t read that voice note. Record a new note under 3 minutes or type your request.',
+      );
+    }
+    if (!ctx.message || ctx.message.length > 4000) {
+      return this.reply(
+        ctx,
+        'Please send a shorter, clear voice note or type your request.',
+      );
+    }
+    return live?.status === 'COLLECTING'
+      ? this.continueCollecting(live, ctx)
+      : this.startFresh(ctx);
   }
 
   /** Answers a confirmation that has no live conversation behind it. */
@@ -564,13 +637,7 @@ export class ChannelCommandService {
 
     let extracted;
     try {
-      extracted = await this.router.extract(
-        ctx.message,
-        skill,
-        {},
-        ctx,
-        agent,
-      );
+      extracted = await this.router.extract(ctx.message, skill, {}, ctx, agent);
     } catch (err) {
       if (!(err instanceof AiUnavailableError)) throw err;
       return this.reply(ctx, this.degradedMessage());
@@ -674,7 +741,10 @@ export class ChannelCommandService {
   private async scopeToAgent(
     ctx: SkillContext,
     candidates: ChannelSkill<never>[],
-  ): Promise<{ candidates: ChannelSkill<never>[]; agent: ChannelAgent | null }> {
+  ): Promise<{
+    candidates: ChannelSkill<never>[];
+    agent: ChannelAgent | null;
+  }> {
     const all = { candidates, agent: null };
     if (!this.agents || !this.ai) return all;
     const agents = (

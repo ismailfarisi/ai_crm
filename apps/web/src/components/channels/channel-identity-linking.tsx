@@ -82,6 +82,13 @@ export function ChannelIdentityLinking() {
           was read and nothing is saved until you reply YES.
         </p>
 
+        <p className="text-sm text-ink-muted">
+          Once linked, record a voice note under 3 minutes in a private WhatsApp or Telegram chat.
+          Try “Create a quote for 100 gift boxes.” With OpenAI enabled in Settings → AI,
+          the recording goes to OpenAI for transcription. You’ll get a text reply.
+          Type YES or NO to confirm or cancel.
+        </p>
+
         {generatedCode && countdown !== 'Expired' ? (
           <div className="rounded-xl border border-border/40 bg-surface-muted/40 p-4 space-y-2">
             <p className="text-xs font-semibold text-ink-muted">

@@ -116,8 +116,7 @@ export class MetaWhatsAppDriver implements ChannelDriver {
           }
         : undefined;
     // Only a picture or a document can be a receipt or an invoice.
-    const media =
-      kind === 'image' || kind === 'document' ? kept : undefined;
+    const media = kind === 'image' || kind === 'document' ? kept : undefined;
     return {
       senderIdentifier: String(msg.from),
       body:
@@ -131,6 +130,12 @@ export class MetaWhatsAppDriver implements ChannelDriver {
       externalMessageId: String(msg.id),
       rawPayload: body,
       ...(media ? { media } : {}),
+      ...(kept &&
+      kind === 'audio' &&
+      file.voice !== false &&
+      kept?.mimeType === 'audio/ogg'
+        ? { voiceId: kept.id }
+        : {}),
       ...(kept ? { files: [kept] } : {}),
     };
   }

@@ -701,6 +701,27 @@ describe('ChannelsService', () => {
       expect(messages[0].contactId).toBe('contact-uuid-789');
     });
 
+    it('delivers a private voice note once to the command handler across retries', async () => {
+      const channelCommandService = {
+        handleInboundMessage: jest.fn().mockResolvedValue({ handled: true, userId: 'staff-user-1' }),
+      };
+      const { service, messages } = makeService({ channelCommandService });
+      const channel = ChannelProviderType.TELEGRAM;
+      await service.saveConfig(orgId, channel, true, { botToken: 'token' });
+      const message = {
+        voice: { file_id: 'note-1', mime_type: 'audio/ogg' },
+        chat: { id: '998877', type: 'private' },
+        message_id: 423,
+      };
+      await service.processInboundWebhook(orgId, channel, {}, { message });
+      await service.processInboundWebhook(orgId, channel, {}, { message });
+      expect(channelCommandService.handleInboundMessage).toHaveBeenCalledTimes(1);
+      expect(channelCommandService.handleInboundMessage).toHaveBeenCalledWith(
+        orgId, channel, '998877', '[Voice message]', { voiceId: 'note-1' },
+      );
+      expect(messages[0].metadata.staffUserId).toBe('staff-user-1');
+    });
+
     it('records both inbound and outbound messages with contactId when a staff command handled the message', async () => {
       const channelCommandService = {
         handleInboundMessage: jest.fn().mockResolvedValue({

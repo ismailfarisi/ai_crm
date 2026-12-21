@@ -124,6 +124,12 @@ export class TelegramDriver implements ChannelDriver {
       ...(kept && file?.actionable ? { media: kept } : {}),
       // An album arrives as one message per file, each with its own id, so
       // one file here is the whole of it.
+      ...(kept &&
+      msg.voice &&
+      msg.chat.type === 'private' &&
+      file?.label === 'Voice message'
+        ? { voiceId: kept.id }
+        : {}),
       ...(kept ? { files: [kept] } : {}),
     };
   }
