@@ -105,3 +105,49 @@ it('keeps local results when AI fails or returns malformed suggestions', async (
     expect(result.matches.map((m) => m.quoteId)).toEqual(['1']);
   }
 });
+
+it.each([
+  ['الصُّنْدُوق الصُّلْب', 'Rigid box'],
+  ['coffee cups', 'Qahwa finjan'],
+  ['زجاجة عطر', 'Perfume bottle'],
+  ['shipping', 'Postal'],
+])('finds %s without lexical overlap', (query, description) => {
+  const matches = rankHistory(
+    [row('noise', 'Ribbon'), row('target', description)],
+    query,
+    [],
+  );
+  expect(matches.map((m) => [m.quoteId, m.reason])).toEqual([
+    ['target', 'semantic'],
+  ]);
+});
+
+it('ranks a close bilingual match over a generic match, behind an exact SKU', () => {
+  const matches = rankHistory(
+    [
+      row('generic', 'Box'),
+      row('best', 'Rigid box'),
+      row('sku', 'Ribbon', 'صندوق صلب'),
+    ],
+    'صندوق صلب',
+    [],
+  );
+  expect(matches.map((m) => m.quoteId)).toEqual(['sku', 'best', 'generic']);
+});
+
+it('learns shared product contexts only within the current shortlist', () => {
+  const other = row('two', 'Orion velvet black');
+  const matches = rankHistory(
+    [row('one', 'Aurora velvet black'), other],
+    'aurora',
+    [],
+  );
+  expect(matches.map((m) => m.quoteId)).toEqual(['one', 'two']);
+  expect(rankHistory([other], 'aurora', [])).toEqual([]);
+});
+
+it('returns no semantic hits for unknown identifiers or punctuation', () => {
+  const docs = [row('a', 'Rigid box'), row('b', 'Luxury gifts')];
+  expect(rankHistory(docs, 'XYZZY-8181', [])).toEqual([]);
+  expect(rankHistory(docs, '%%', [])).toEqual([]);
+});

@@ -194,6 +194,8 @@ describe('Public links (e2e)', () => {
       expect(found.body.matches[0]).not.toHaveProperty('unitCost');
       const similar = await post(history, { query: 'cartons' }).expect(200);
       expect(similar.body.matches).toContainEqual(expect.objectContaining({ quoteId, reason: 'related' }));
+      const translated = await post(history, { query: 'صندوق صلب' }).expect(200);
+      expect(translated.body.matches[0]).toMatchObject({ quoteId, reason: 'semantic' });
       const excluded = await post(history, { query: 'LNK-1', excludeQuoteId: quoteId }).expect(200);
       expect(excluded.body.matches).toEqual([]);
       const other = await request(app.getHttpServer()).post(api + '/auth/register').send({
@@ -203,7 +205,7 @@ describe('Public links (e2e)', () => {
       const cookies = other.headers['set-cookie'] as unknown as string[];
       const otherCookie = cookies.find(c => c.startsWith('crm_access_token='))!.split(';')[0];
       const isolated = await request(app.getHttpServer()).post(api + history)
-        .set('Cookie', [otherCookie]).send({ query: 'LNK-1' }).expect(200);
+        .set('Cookie', [otherCookie]).send({ query: 'صندوق صلب' }).expect(200);
       expect(isolated.body.matches).toEqual([]);
       // Accepting is what turns the approved quote into an order.
       const order = await get(`/quotes/${quoteId}/sales-order`).expect(200);
