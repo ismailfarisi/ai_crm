@@ -103,24 +103,21 @@ describe('QuoteCreateSkill', () => {
   });
 
   it('generates a detailed preview stating lines, total, and confirmation prompt', async () => {
-    const previewText = await skill.preview(
-      {
-        customerName: 'Acme Corp',
-        title: 'Office Hardware',
-        currency: 'USD',
-        lines: [
-          {
-            description: 'Laptop',
-            quantity: 5,
-            unitPrice: 1200,
-            subtotal: 6000,
-          },
-          { description: 'Mouse', quantity: 10, unitPrice: 25, subtotal: 250 },
-        ],
-        totalAmount: 6250,
-      },
-      ctx,
-    );
+    const previewText = await skill.preview({
+      customerName: 'Acme Corp',
+      title: 'Office Hardware',
+      currency: 'USD',
+      lines: [
+        {
+          description: 'Laptop',
+          quantity: 5,
+          unitPrice: 1200,
+          subtotal: 6000,
+        },
+        { description: 'Mouse', quantity: 10, unitPrice: 25, subtotal: 250 },
+      ],
+      totalAmount: 6250,
+    });
 
     expect(previewText).toContain('Acme Corp');
     expect(previewText).toContain('Laptop');
@@ -256,26 +253,57 @@ describe('QuoteCreateSkill', () => {
       height_mm: 50,
     };
 
-    it('treats a quantity under one piece as not given', async () => {
-      rfq.costItem.mockResolvedValue({
-        spec: { description: 'Rigid cylinder' },
-        status: 'needs_info',
-        questions: ['How many "Rigid cylinder" does the customer need?'],
-        assumptions: [],
-        warnings: [],
-        ruleFlags: [],
-        extras: [],
-      });
-      await withRfq().resolve(
+    it.each([0.4, 1.5])(
+      'asks for whole packaging pieces at %s',
+      async (qty) => {
+        const res = await withRfq().resolve(
+          {
+            customerQuery: 'Acme',
+            lines: [
+              { itemQuery: 'Rigid cylinder', qty, packaging: cylinderSpec },
+            ],
+          },
+          ctx,
+        );
+        expect(res).toMatchObject({
+          kind: 'question',
+          question: expect.stringContaining('whole pieces'),
+        });
+        expect(rfq.costItem).not.toHaveBeenCalled();
+      },
+    );
+
+    it('preserves fractional service quantities and totals', async () => {
+      const res = await skill.resolve(
         {
           customerQuery: 'Acme',
+          lines: [{ itemQuery: 'Consulting hours', qty: 1.5, unitPrice: 100 }],
+        },
+        ctx,
+      );
+      expect(res).toMatchObject({
+        kind: 'resolved',
+        value: { totalAmount: 150, lines: [{ quantity: 1.5, subtotal: 150 }] },
+      });
+    });
+
+    it('asks before combining explicit USD prices with AED costing', async () => {
+      rfq.costItem.mockResolvedValue(pricedAs('Rigid box', 'AED', 12));
+      const res = await withRfq().resolve(
+        {
+          customerQuery: 'Acme',
+          currency: 'usd',
           lines: [
-            { itemQuery: 'Rigid cylinder', qty: 0.4, packaging: cylinderSpec },
+            { itemQuery: 'Design', qty: 1, unitPrice: 100 },
+            { itemQuery: 'Rigid box', qty: 500, packaging: boxSpec },
           ],
         },
         ctx,
       );
-      expect(rfq.costItem.mock.calls[0][1].quantity).toBeNull();
+      expect(res).toMatchObject({
+        kind: 'question',
+        question: expect.stringMatching(/AED.*USD/),
+      });
     });
 
     it('counts a box the user priced when it checks the mailer rule', async () => {
@@ -422,7 +450,7 @@ describe('QuoteCreateSkill', () => {
       });
       expect(res.value.notes?.join(' ')).toContain('Costed in AED');
 
-      const preview = await skill.preview(res.value, ctx);
+      const preview = await skill.preview(res.value);
       expect(preview).toContain('cost 6.20 each, margin 35%');
       expect(preview).toContain('4 colour');
       expect(preview).toContain('Before you send:');
@@ -504,26 +532,23 @@ describe('QuoteCreateSkill', () => {
     });
 
     it('hides cost from someone who may not see it', async () => {
-      const preview = await skill.preview(
-        {
-          customerName: 'X',
-          title: 'T',
-          currency: 'AED',
-          lines: [
-            {
-              description: 'Cyl',
-              quantity: 10,
-              unitPrice: 9,
-              subtotal: 90,
-              templateId: 't',
-              unitCost: 6,
-            },
-          ],
-          totalAmount: 90,
-          showCost: false,
-        },
-        ctx,
-      );
+      const preview = await skill.preview({
+        customerName: 'X',
+        title: 'T',
+        currency: 'AED',
+        lines: [
+          {
+            description: 'Cyl',
+            quantity: 10,
+            unitPrice: 9,
+            subtotal: 90,
+            templateId: 't',
+            unitCost: 6,
+          },
+        ],
+        totalAmount: 90,
+        showCost: false,
+      });
       expect(preview).not.toContain('cost 6');
     });
 

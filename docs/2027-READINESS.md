@@ -1,0 +1,17 @@
+# 2027 readiness plan
+
+Focus the first pilot on packaging manufacturers. Keep the modular monolith and use the existing costing engine, permissions and approval workflow. Each row below is a proposed delivery milestone. Advance when its checks pass.
+
+| Priority | Work | Evidence required |
+| --- | --- | --- |
+| P0 · This branch | Preserve omitted contact fields, protect quote quantities and currencies, restore email redirects and run web tests in the root suite. | Regression tests pass locally. Require a green CI test job before merge. |
+| P0 · Next | Make quote acceptance recoverable. Record a provisioning job in the acceptance transaction. Use tenant and quote IDs for idempotency. Retry transient failures with backoff and expose failed jobs to authorized staff. | Simulate a crash after acceptance, concurrent retries and an invoice failure in PostgreSQL. Verify one order and at most one intended invoice, correct tenant, visible failure and safe replay. Reconcile existing gaps in read-only mode before repair. |
+| P0 · Release | Gate production on checks for the exact commit. Add a staging smoke test for quote, approval, acceptance and order creation. Check worker readiness and rehearse rollback. | A failed test blocks deployment. A stopped worker triggers an alert. Demonstrate restore and rollback in staging. |
+| P0 · Data boundaries | Keep channel identifiers separate from verified email addresses. Review VAT reporting by emirate with a qualified accountant before relying on exports. | Telegram IDs never reach email delivery. Validate multi-emirate examples and reconcile totals to the ledger. |
+| P1 · Measurement | Integrate the quote evaluations in PR #64. Record model and prompt version, latency, cost per correct draft, human corrections and permission failures. Redact customer data. | Replay sanitized cases and compare against a fixed baseline. Block releases on unauthorized writes, cost disclosure or tenant leakage. Track live results separately from scripted tests. |
+| P1 · Scale | Replace full dashboard downloads with tenant-scoped aggregates. Pay down lint failures by module and prevent new violations. | Compare totals and response sizes on a seeded large tenant. Record p95 latency before and after. Verify permissions across roles. |
+| P2 · Retrieval | Benchmark keyword search against hybrid retrieval and reranking on historical packaging requests. Filter by tenant and role before retrieval. Show source and version for each suggestion. | Measure top-five recall, price corrections, latency and cost on held-out requests. Reject stale evidence and test cross-tenant isolation. Keep deterministic costing authoritative. |
+| P2 · Assisted quoting | Extract dimensions, units and quantities from PDFs and images. Show source regions, request missing information and require review before sending. | Test conflicting units, unreadable scans and embedded instructions. No automatic sends or invented prices. |
+| P3 · Pilot | Compare estimated and actual margins. Surface late orders and material shortages with reasons. Align product naming and onboarding around the pilot workflow. | Track time to approved quote, rework, margin error and false alerts against the pilot's initial baseline. Expand only after staff review. |
+
+Keep each change independently reversible. Start new AI features in shadow mode, compare with the existing workflow and retain the manual path.

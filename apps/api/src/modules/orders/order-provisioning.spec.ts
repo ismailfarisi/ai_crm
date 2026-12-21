@@ -117,6 +117,7 @@ function makeWorld(quoteOverrides: Record<string, unknown> = {}) {
   const manager: any = {
     getRepository: (entity: { name: string }) => repo(entity.name),
     query: async (_sql: string, [, name]: [string, string]) => {
+      if (_sql.includes('SELECT "number_pattern"')) return [];
       sequences[name] = (sequences[name] ?? 0) + 1;
       return [{ current_value: sequences[name] }];
     },

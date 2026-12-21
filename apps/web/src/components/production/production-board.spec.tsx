@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { WorkOrderDto } from '@saas/shared';
@@ -287,7 +287,14 @@ function renderBoard() {
 }
 
 describe('ProductionBoard', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
+    // Only the January work order is overdue at this point in the fixture.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-01T12:00:00Z'));
     vi.clearAllMocks();
     vi.mocked(useCan).mockReturnValue(true);
     vi.mocked(useWorkOrders).mockReturnValue({
