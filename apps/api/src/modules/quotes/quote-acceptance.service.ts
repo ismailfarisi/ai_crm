@@ -44,6 +44,11 @@ import { QuoteProofsService } from './quote-proofs.service';
 import { QuotesService } from './quotes.service';
 import { ShopEventsService } from '@/common/events';
 
+function acceptanceTimes() {
+  const acceptedAt = new Date();
+  return { acceptedAt, orderRetryAt: new Date(acceptedAt.getTime() + 60_000) };
+}
+
 export const hashToken = (token: string) =>
   createHash('sha256').update(token).digest('hex');
 
@@ -389,12 +394,13 @@ export class QuoteAcceptanceService {
 
     // Conditional, so two clicks (or two people with the link) cannot both
     // record an acceptance: the second update matches no row.
-    const acceptedAt = new Date();
+    const { acceptedAt, orderRetryAt } = acceptanceTimes();
     const result = await this.quotes
       .createQueryBuilder()
       .update(Quote)
       .set({
         acceptedAt,
+        orderRetryAt,
         acceptedByName: name,
         acceptedIp: ipAddress?.slice(0, 64) ?? null,
       })
@@ -406,6 +412,7 @@ export class QuoteAcceptanceService {
       .execute();
     if (!result.affected) this.refuse('ALREADY_ACCEPTED');
 
+    quote!.orderRetryAt = orderRetryAt;
     quote!.acceptedAt = acceptedAt;
     quote!.acceptedByName = name;
     await this.audit?.record({
@@ -421,20 +428,7 @@ export class QuoteAcceptanceService {
     });
 
     await this.afterAcceptance(quote!, name);
-    // The customer has said yes; a failure here must not tell them otherwise.
-    // The order can still be raised from the quote, by re-approving it.
-    try {
-      await this.quotesService?.provisionAcceptedQuote(
-        quote!.tenantId,
-        quote!.id,
-      );
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.error(
-        `Quote ${quote!.id} was accepted but its order was not created: ${msg}`,
-      );
-    }
-
+    await this.tryProvision(quote!);
     return this.toPublic(quote!);
   }
 
@@ -471,11 +465,16 @@ export class QuoteAcceptanceService {
       );
     }
 
-    const acceptedAt = new Date();
+    const { acceptedAt, orderRetryAt } = acceptanceTimes();
     const result = await this.quotes
       .createQueryBuilder()
       .update(Quote)
-      .set({ acceptedAt, acceptedByName: name, acceptedIp: null })
+      .set({
+        acceptedAt,
+        orderRetryAt,
+        acceptedByName: name,
+        acceptedIp: null,
+      })
       .where('id = :id', { id: quote.id })
       .andWhere('tenant_id = :tenantId', { tenantId })
       .andWhere('accepted_at IS NULL')
@@ -484,12 +483,27 @@ export class QuoteAcceptanceService {
     if (!result.affected) {
       throw new BadRequestException(`${label} has already been accepted`);
     }
+    quote.orderRetryAt = orderRetryAt;
     quote.acceptedAt = acceptedAt;
     quote.acceptedByName = name;
 
     await this.afterAcceptance(quote, name);
-    await this.quotesService?.provisionAcceptedQuote(tenantId, quote.id);
+    await this.tryProvision(quote);
     return quote;
+  }
+
+  // Both acceptance paths have already committed. A retry never replays the
+  // acceptance, audit entry or customer notification.
+  private async tryProvision(quote: Quote): Promise<void> {
+    try {
+      if (await this.quotesService?.provisionAcceptedQuote(quote.tenantId, quote.id)) {
+        quote.orderRetryAt = null;
+      }
+    } catch {
+      this.logger.error(
+        `Quote ${quote.id} was accepted but its order was not created. Retry scheduled.`,
+      );
+    }
   }
 
   private async afterAcceptance(quote: Quote, name: string): Promise<void> {

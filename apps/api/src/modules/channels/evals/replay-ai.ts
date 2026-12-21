@@ -21,9 +21,13 @@ export interface RecordedAnswer {
 export const EVAL_MODEL = 'recorded';
 
 export function isLiveEval(): boolean {
-  return (
-    process.env.EVAL_LIVE === 'true' && !!process.env.EVAL_ANTHROPIC_API_KEY
-  );
+  if (process.env.EVAL_LIVE !== 'true') return false;
+  if (!process.env.EVAL_ANTHROPIC_API_KEY) {
+    throw new Error(
+      'EVAL_LIVE=true requires EVAL_ANTHROPIC_API_KEY; refusing a misleading replay run',
+    );
+  }
+  return true;
 }
 
 export function replayAiService(

@@ -179,7 +179,18 @@ function matching<T extends CatalogItem | Material>(
       ),
     );
   });
-  return qb.orderBy(`${alias}.name`, 'ASC').take(MAX_MATCHES);
+  // Rank before limiting so an exact SKU cannot disappear behind five
+  // alphabetically earlier partial matches. All existing visibility filters apply.
+  return qb
+    .setParameter('exact', query.toLowerCase())
+    .orderBy(
+      `CASE WHEN LOWER(${alias}.sku) = :exact THEN 0
+            WHEN LOWER(${alias}.name) = :exact THEN 1 ELSE 2 END`,
+      'ASC',
+    )
+    .addOrderBy(`${alias}.name`, 'ASC')
+    .addOrderBy(`${alias}.id`, 'ASC')
+    .take(MAX_MATCHES);
 }
 
 function available(shelves: StockItem[]): number {

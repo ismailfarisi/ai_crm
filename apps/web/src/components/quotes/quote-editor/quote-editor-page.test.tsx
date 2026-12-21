@@ -288,6 +288,7 @@ describe('QuoteEditorPage - approve, then send', () => {
       ...approved,
       acceptedAt: '2026-10-30T09:00:00Z',
       acceptedByName: 'Fatima, PO 4471',
+      orderRetryAt: '2026-10-30T09:01:00Z',
     });
     renderWithClient(<QuoteEditorPage initialQuote={approved} />);
 
@@ -299,6 +300,7 @@ describe('QuoteEditorPage - approve, then send', () => {
       expect(api.quoteAcceptance.markAccepted).toHaveBeenCalledWith('quote-123', { name: 'Fatima, PO 4471' }),
     );
     await waitFor(() => expect(screen.getByText(/Accepted by/)).toBeDefined());
+    expect(screen.getByText(/retry automatically/)).toBeDefined();
   });
 });
 

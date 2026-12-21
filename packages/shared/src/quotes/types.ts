@@ -483,6 +483,8 @@ export interface QuoteDto {
   billingSchedule?: BillingStage[] | null;
   acceptanceExpiresAt?: string | null;
   acceptedAt?: string | null;
+  orderRetryAt?: string | null;
+  orderRetryCount?: number;
   acceptedByName?: string | null;
   version?: number;
   parentQuoteId?: string | null;

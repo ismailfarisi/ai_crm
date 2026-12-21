@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { createServer } from 'node:http';
 import { Worker, NativeConnection } from '@temporalio/worker';
 import { NestFactory } from '@nestjs/core';
 import * as expenseActivities from './modules/finance/workflows/activities/expense.activities';
@@ -185,7 +186,25 @@ async function run(): Promise<void> {
       'Temporal worker(s) started: finance-queue, quotes-queue, automations-queue, channel-ai-queue, assistant-queue',
     );
 
-    await Promise.all(workers.map((w) => w.run()));
+    // Container-local only. A running process alone does not prove that the
+    // workflow and activity pollers have started on every queue.
+    const readiness = createServer((_request, response) => {
+      const ready = workers.every((worker) => {
+        const status = worker.getStatus();
+        return (
+          status.runState === 'RUNNING' &&
+          status.workflowPollerState === 'POLLING' &&
+          status.activityPollerState === 'POLLING'
+        );
+      });
+      response.writeHead(ready ? 200 : 503).end();
+    });
+    readiness.listen(9465, '127.0.0.1');
+    try {
+      await Promise.all(workers.map((w) => w.run()));
+    } finally {
+      readiness.close();
+    }
   } finally {
     await appContext.close();
     await connection.close();

@@ -1,3 +1,4 @@
+import { senderEmail } from '../sender-email';
 import type { CreateQuotePayload } from '@saas/shared';
 import { ChannelsService } from '../../channels.service';
 import { QuotesService } from '../../../quotes/quotes.service';
@@ -28,7 +29,7 @@ export class CreateDraftQuoteActionHandler implements ActionHandler {
   ): Promise<ChannelAgentResult> {
     const payload: CreateQuotePayload = {
       title: ctx.classification.summary || 'Quote request',
-      customerEmail: ctx.senderIdentifier,
+      customerEmail: senderEmail(ctx.provider, ctx.senderIdentifier),
       prompt: ctx.messageBody,
       createdBy: 'AI',
     };

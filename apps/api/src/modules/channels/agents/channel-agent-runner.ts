@@ -1,3 +1,4 @@
+import { senderEmail } from './sender-email';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import type { ChannelHandoverReason, CreateQuotePayload } from '@saas/shared';
@@ -364,7 +365,7 @@ export class ChannelAgentRunner {
             const quotes = this.deps.quotesService;
             const payload: CreateQuotePayload = {
               title: asText(call.input.title) ?? 'Quote request',
-              customerEmail: input.senderIdentifier,
+              customerEmail: senderEmail(input.provider, input.senderIdentifier),
               prompt: what,
               createdBy: 'AI',
             };

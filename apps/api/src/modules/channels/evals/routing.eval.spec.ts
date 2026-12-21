@@ -106,6 +106,7 @@ describe('eval: routing', () => {
         if (!isLiveEval()) expect(effective).toBe(testCase.expect);
       }
     },
+    isLiveEval() ? 120_000 : 15_000,
   );
 
   afterAll(() => {

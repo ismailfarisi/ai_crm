@@ -25,6 +25,7 @@ interface QuoteCustomerPanelProps {
   quoteId: string;
   status: QuoteStatus;
   acceptedAt: string | null;
+  orderRetryAt: string | null;
   acceptedByName: string | null;
   supersededAt: string | null;
   version: number;
@@ -42,7 +43,7 @@ interface QuoteCustomerPanelProps {
   /** Edits on screen that the customer would not get, because only the saved quote is sent. */
   hasUnsavedChanges: boolean;
   /** Called once the customer's acceptance is on record, however it arrived. */
-  onAccepted: (acceptedAt: string, acceptedByName: string) => void;
+  onAccepted: (acceptedAt: string, acceptedByName: string, orderRetryAt: string | null) => void;
   /** The open dialog, held by the page so the phone's bottom bar can open "send" too. */
   dialog: CustomerDialog;
   onDialogChange: (dialog: CustomerDialog) => void;
@@ -66,6 +67,7 @@ export function QuoteCustomerPanel({
   quoteId,
   status,
   acceptedAt,
+  orderRetryAt,
   acceptedByName,
   supersededAt,
   version,
@@ -86,6 +88,7 @@ export function QuoteCustomerPanel({
   const { data: orderResult, refetch: refetchOrder } = useQuoteSalesOrder(
     quoteId,
     approved || Boolean(acceptedAt),
+    approved && Boolean(orderRetryAt) && !supersededAt,
   );
   const order = orderResult?.order ?? null;
   const closeDialog = () => onDialogChange(null);
@@ -135,9 +138,13 @@ export function QuoteCustomerPanel({
     try {
       const updated = await api.quoteAcceptance.markAccepted(quoteId, { name: acceptName.trim() });
       closeDialog();
-      onAccepted(updated.acceptedAt ?? new Date().toISOString(), updated.acceptedByName ?? acceptName.trim());
-      await refetchOrder();
-      toast.success('Acceptance recorded. The sales order is raised.');
+      onAccepted(
+        updated.acceptedAt ?? new Date().toISOString(),
+        updated.acceptedByName ?? acceptName.trim(),
+        updated.orderRetryAt ?? null,
+      );
+      toast.success('Acceptance recorded.');
+      void refetchOrder();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not record the acceptance');
     } finally {
@@ -214,8 +221,12 @@ export function QuoteCustomerPanel({
     : acceptedAt
       ? {
           tone: 'warning' as const,
-          title: 'Accepted',
-          body: <>{acceptedLine} The sales order wasn&apos;t raised. Fix what stopped it, then raise it here.</>,
+          title: orderRetryAt && approved ? 'Accepted · Order pending' : 'Accepted',
+          body: orderRetryAt && approved ? (
+            <>{acceptedLine} The system will retry automatically. You can also raise the order here.</>
+          ) : (
+            <>{acceptedLine} The sales order wasn&apos;t raised. Fix what stopped it, then raise it here.</>
+          ),
         }
       : {
           tone: 'success' as const,

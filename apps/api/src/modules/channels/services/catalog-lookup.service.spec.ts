@@ -4,7 +4,7 @@ import { CatalogLookupService, stockLevel } from './catalog-lookup.service';
 function qb(rows: unknown[]) {
   const clauses: string[] = [];
   const builder: Record<string, jest.Mock> = {};
-  for (const name of ['where', 'andWhere', 'orderBy', 'take']) {
+  for (const name of ['where', 'andWhere', 'orderBy', 'setParameter', 'addOrderBy', 'take']) {
     builder[name] = jest.fn((clause: unknown) => {
       if (typeof clause === 'string') clauses.push(clause);
       return builder;
@@ -42,6 +42,17 @@ function setup(
 }
 
 describe('CatalogLookupService', () => {
+  it('ranks exact SKU and name matches before limiting the result', async () => {
+    const { service, items } = setup();
+    await service.prices('org', ' FLY-A5 ');
+    expect(items.builder.setParameter).toHaveBeenCalledWith('exact', 'fly-a5');
+    expect(items.builder.orderBy).toHaveBeenCalledWith(
+      expect.stringMatching(/sku.*THEN 0[\s\S]*name.*THEN 1/),
+      'ASC',
+    );
+    expect(items.builder.take).toHaveBeenCalledWith(5);
+  });
+
   it('returns list prices only for active items the owner marked, never the cost', async () => {
     const { service, items } = setup();
     const result = await service.prices('org', 'flyers');

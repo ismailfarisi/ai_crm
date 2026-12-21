@@ -22,6 +22,9 @@ export enum QuoteStatus {
 }
 
 @Entity('quotes')
+@Index('idx_quotes_order_retry', ['orderRetryAt'], {
+  where: '"order_retry_at" IS NOT NULL',
+})
 @Index('idx_quotes_tenant_id', ['tenantId'])
 // Revisions carry their own `-R<n>` suffix, so they never share a number.
 @Index('uq_quotes_tenant_number', ['tenantId', 'quoteNumber'], {
@@ -182,6 +185,12 @@ export class Quote {
 
   @Column({ name: 'accepted_at', type: 'timestamptz', nullable: true })
   acceptedAt: Date | null;
+
+  @Column({ name: 'order_retry_at', type: 'timestamptz', nullable: true })
+  orderRetryAt: Date | null;
+
+  @Column({ name: 'order_retry_count', type: 'integer', default: 0 })
+  orderRetryCount: number;
 
   @Column({
     name: 'accepted_by_name',
