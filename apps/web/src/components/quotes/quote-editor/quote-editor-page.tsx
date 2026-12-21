@@ -47,6 +47,7 @@ import { cn } from '@/lib/utils';
 
 import { QuoteStatusPipeline } from '../quote-status-pipeline';
 import { QuoteHistory } from './quote-history';
+import { CustomerMemoryPanel } from './customer-memory-panel';
 import { QuoteHeaderForm, type QuoteHeaderFormData } from './quote-header-form';
 import { QuoteLinesTable, formatCurrency } from './quote-lines-table';
 import { QuoteTotalsCard } from './quote-totals-card';
@@ -922,6 +923,16 @@ export function QuoteEditorPage({
         onChange={handleHeaderChange}
         readOnly={isReadOnly}
       />
+
+      {!isReadOnly && headerData.customerId && check({ permission: PERMISSIONS.CUSTOMER_READ }) && (
+        <CustomerMemoryPanel
+          key={headerData.customerId}
+          customerId={headerData.customerId}
+          currency={currency}
+          total={totals.totalAmount}
+          canEdit={check({ permission: PERMISSIONS.CUSTOMER_UPDATE })}
+        />
+      )}
 
       {!isReadOnly && check({ permission: PERMISSIONS.QUOTE_READ }) && (
         <QuoteHistory key={id ?? "new"} excludeQuoteId={id} canUseAi={check({ permission: PERMISSIONS.AI_USE })} />

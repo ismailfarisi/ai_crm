@@ -1,3 +1,4 @@
+import { CustomerMemoryController } from './customer-memory.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CustomersController } from './customers.controller';
@@ -25,7 +26,7 @@ import { DocumentTemplatesModule } from '../document-templates/document-template
     ]),
     DocumentTemplatesModule,
   ],
-  controllers: [CustomersController],
+  controllers: [CustomersController, CustomerMemoryController],
   providers: [CustomersService, CustomerStatementService],
   exports: [CustomersService, CustomerStatementService],
 })

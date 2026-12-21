@@ -33,6 +33,7 @@ describe('Public links (e2e)', () => {
     request(app.getHttpServer()).post(`${api}${path}`).set('Cookie', [cookie]).send(body ?? {});
 
   let quoteId: string;
+  let customerId: string;
   let token: string;
 
   beforeAll(async () => {
@@ -65,7 +66,10 @@ describe('Public links (e2e)', () => {
     const resolved = await post('/catalog/resolve-lines', {
       lines: [{ kind: 'CATALOG_ITEM', catalogItemId: item.body.id, quantity: 2 }],
     }).expect(201);
+    const customer = await post('/customers', { companyName: 'Al Noor Sweets' }).expect(201);
+    customerId = customer.body.id;
     const quote = await post('/quotes', {
+      customerId,
       title: 'Boxes for Al Noor',
       customerName: 'Al Noor Sweets',
       customerEmail: 'buyer@alnoor.example',
@@ -207,6 +211,23 @@ describe('Public links (e2e)', () => {
       const isolated = await request(app.getHttpServer()).post(api + history)
         .set('Cookie', [otherCookie]).send({ query: 'صندوق صلب' }).expect(200);
       expect(isolated.body.matches).toEqual([]);
+      const path = '/customers/' + customerId + '/memory';
+      const save = (body: object, session = cookie) => request(app.getHttpServer())
+        .put(api + path).set('Cookie', [session]).send(body);
+      const memory = { revision: 0, preferences: 'صندوق صلب', requirements: 'Proof first', budget: { amount: 250, currency: 'AED' } };
+      await request(app.getHttpServer()).get(api + path).expect(401);
+      await request(app.getHttpServer()).get(api + path).set('Cookie', [otherCookie]).expect(404);
+      await save(memory, otherCookie).expect(404);
+      await save({ ...memory, budget: { amount: -1, currency: 'AED' } }).expect(400);
+      await save(memory).expect(200, { revision: 1 });
+      await save(memory).expect(409);
+      const recalled = await get(path).expect(200);
+      expect(recalled.body.confirmed).toEqual({ ...memory, revision: 1 });
+      expect(recalled.body.history.orders).toHaveLength(1);
+      expect(recalled.body.history.suggestions[0]).toMatchObject({ matchesPreferences: true, orderCount: 1 });
+      expect((await get('/customers/' + customerId)).body).not.toHaveProperty('memory');
+      await save({ revision: 1, preferences: '', requirements: '', budget: null }).expect(200);
+      expect((await get(path)).body.history.suggestions).toEqual([]);
       // Accepting is what turns the approved quote into an order.
       const order = await get(`/quotes/${quoteId}/sales-order`).expect(200);
       expect(order.body.order?.quoteId).toBe(quoteId);
