@@ -280,19 +280,31 @@ describe('Channel Drivers', () => {
         expect(parsed?.files?.[0].mimeType).toBe('application/octet-stream');
       });
 
-      it('keeps a voice message but does not offer it to chat commands', async () => {
+      it('ignores group voice notes and music as staff commands', async () => {
+        for (const message of [
+          { chat: { id: -88, type: 'group' }, voice: { file_id: 'group' } },
+          { chat: { id: 88, type: 'private' }, audio: { file_id: 'music' } },
+        ]) {
+          const parsed = await driver.parseWebhookPayload({}, {}, { message });
+          expect(parsed?.voiceId).toBeUndefined();
+          expect(parsed?.files).toHaveLength(1);
+        }
+      });
+
+      it('identifies private voice notes separately from documents', async () => {
         const parsed = await driver.parseWebhookPayload(
           {},
           {},
           {
             message: {
               message_id: 46,
-              chat: { id: 1001 },
+              chat: { id: 1001, type: 'private' },
               voice: { file_id: 'voice-1', mime_type: 'audio/ogg' },
             },
           },
         );
         expect(parsed?.body).toBe('[Voice message]');
+        expect(parsed?.voiceId).toBe('voice-1');
         expect(parsed?.media).toBeUndefined();
         expect(parsed?.files).toEqual([
           { id: 'voice-1', mimeType: 'audio/ogg' },
@@ -601,7 +613,7 @@ describe('Channel Drivers', () => {
         expect(parsed?.files).toEqual([doc]);
       });
 
-      it('keeps a video or voice note without offering it to chat commands', async () => {
+      it('recognizes WhatsApp voice notes separately from videos', async () => {
         const video = await driver.parseWebhookPayload(
           {},
           {},
@@ -625,6 +637,7 @@ describe('Channel Drivers', () => {
           }),
         );
         expect(voice?.body).toBe('[Voice message]');
+        expect(voice?.voiceId).toBe('media-3');
         expect(voice?.files).toEqual([
           { id: 'media-3', mimeType: 'audio/ogg' },
         ]);

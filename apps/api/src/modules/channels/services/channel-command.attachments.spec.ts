@@ -121,6 +121,7 @@ function setup(
     minConfidence: 0.6,
   };
   const audit = { record: jest.fn() };
+  const transcribeVoice = jest.fn();
   const service = new ChannelCommandService(
     identities as never,
     linkCodes as never,
@@ -132,9 +133,18 @@ function setup(
     undefined,
     moduleRef as never,
     { findEnabled: jest.fn(async () => opts.agents ?? []) } as never,
-    {} as never,
+    { transcribeVoice } as never,
   );
-  return { service, skills, router, linkCodes, conversations, downloadMedia };
+  return {
+    service,
+    identities,
+    transcribeVoice,
+    skills,
+    router,
+    linkCodes,
+    conversations,
+    downloadMedia,
+  };
 }
 
 describe('ChannelCommandService — files', () => {
@@ -384,7 +394,13 @@ describe('ChannelCommandService — staff agents', () => {
       skill: CHANNEL_SKILLS.EXPENSE_FROM_DOCUMENT,
       confidence: 0.9,
     });
-    await service.handleInboundMessage(orgId, provider, sender, 'fuel for the van', photo);
+    await service.handleInboundMessage(
+      orgId,
+      provider,
+      sender,
+      'fuel for the van',
+      photo,
+    );
 
     expect(router.route).toHaveBeenCalledWith(
       'fuel for the van',
@@ -399,7 +415,13 @@ describe('ChannelCommandService — staff agents', () => {
       both([{ ...finance, skills: [CHANNEL_SKILLS.QUOTE_CREATE] }]),
     );
     router.route.mockResolvedValue({ skill: null, confidence: 0.9 });
-    await service.handleInboundMessage(orgId, provider, sender, 'fuel for the van', photo);
+    await service.handleInboundMessage(
+      orgId,
+      provider,
+      sender,
+      'fuel for the van',
+      photo,
+    );
 
     expect(router.route).toHaveBeenCalledWith(
       'fuel for the van',
@@ -438,5 +460,85 @@ describe('ChannelCommandService — text, when a skill needs a file', () => {
     );
     expect(router.route).not.toHaveBeenCalled();
     expect(result.reply?.body).toContain('send a photo of a supplier invoice');
+  });
+});
+
+describe('Staff voice commands', () => {
+  const note = { voiceId: 'audio-1' };
+
+  it.each([provider, ChannelProviderType.TELEGRAM])(
+    'previews a spoken command on %s',
+    async (channel) => {
+      const skill = textSkill();
+      skill.resolve.mockResolvedValue({
+        kind: 'resolved',
+        value: { ok: true },
+      });
+      const { service, transcribeVoice, router, conversations, linkCodes } =
+        setup({ skills: [skill] });
+      transcribeVoice.mockResolvedValue('أنشئ طلب شراء');
+      router.route.mockResolvedValue({ skill: skill.name, confidence: 0.96 });
+      const result = await service.handleInboundMessage(
+        orgId,
+        channel,
+        sender,
+        'CODE1234',
+        note,
+      );
+      expect(transcribeVoice).toHaveBeenCalledWith(expect.any(Buffer), {
+        organizationId: orgId,
+        userId,
+      });
+      expect(router.route.mock.calls[0][0]).toBe('أنشئ طلب شراء');
+      expect(linkCodes.findOne).not.toHaveBeenCalled();
+      expect(result.reply?.body).toContain('Reply YES');
+      expect(conversations[0].status).toBe('AWAITING_CONFIRM');
+      expect(skill.execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves unlinked audio on the ordinary customer path', async () => {
+    const { service, identities, downloadMedia } = setup();
+    identities.findOne.mockResolvedValue(null as never);
+    expect(
+      await service.handleInboundMessage(orgId, provider, sender, '', note),
+    ).toEqual({ handled: false });
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it('never processes voice as a confirmation', async () => {
+    const { service, downloadMedia } = setup({
+      conversations: [
+        {
+          status: 'AWAITING_CONFIRM',
+          slots: {},
+          expiresAt: new Date(Date.now() + 60000),
+        },
+      ],
+    });
+    const result = await service.handleInboundMessage(
+      orgId,
+      provider,
+      sender,
+      'YES',
+      note,
+    );
+    expect(result.reply?.body).toContain('type YES or NO');
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it('keeps failed audio out of the text router and customer workflows', async () => {
+    const { service, transcribeVoice, router } = setup();
+    transcribeVoice.mockRejectedValue(new Error('private failure'));
+    const result = await service.handleInboundMessage(
+      orgId,
+      provider,
+      sender,
+      '',
+      note,
+    );
+    expect(result.handled).toBe(true);
+    expect(result.reply?.body).toContain('type your request');
+    expect(router.route).not.toHaveBeenCalled();
   });
 });

@@ -739,3 +739,43 @@ describe('estimatePdfPages', () => {
     expect(estimatePdfPages(b64('not a pdf'))).toBe(1);
   });
 });
+
+describe('Voice transcription', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  function note(seconds: number) {
+    const bytes = Buffer.alloc(47);
+    bytes.write('OggS');
+    bytes[5] = 6;
+    bytes.writeBigInt64LE(BigInt(seconds * 48000), 6);
+    bytes[26] = 1;
+    bytes[27] = 19;
+    bytes.write('OpusHead', 28);
+    return bytes;
+  }
+
+  it('reserves by duration, sends multipart audio with the tenant key, and logs cost', async () => {
+    const { service, budgetRepo, redisBudgetGuard, savedLogs, aiConfigService } = makeService();
+    aiConfigService.resolveForCall.mockResolvedValue({ provider: 'openai', apiKey: 'tenant-key', model: 'gpt-transcribe' });
+    budgetRepo.findOne.mockResolvedValue({ isEnabled: true, monthlyBudgetUsd: 10 });
+    const request = jest.spyOn(global, 'fetch').mockResolvedValue(Response.json({ text: ' hello ', usage: { seconds: 59 } }));
+    expect(await service.transcribeVoice(note(60), { organizationId: orgId, userId })).toBe('hello');
+    expect(aiConfigService.resolveForCall).toHaveBeenCalledWith(orgId, 'channel.voice.transcription', { provider: 'OPENAI', model: 'gpt-transcribe' });
+    const options = request.mock.calls[0][1]!;
+    expect(options.headers).toEqual({ Authorization: 'Bearer tenant-key' });
+    expect((options.body as FormData).get('model')).toBe('gpt-transcribe');
+    expect((options.body as FormData).get('file')).toBeTruthy();
+    expect(redisBudgetGuard.checkAndReserve.mock.calls[0][1]).toBeCloseTo(0.0045, 7);
+    expect(savedLogs[0].estimatedCostUsd).toBeCloseTo(59 * 0.0045 / 60, 7);
+    expect(savedLogs[0].actorUserId).toBe(userId);
+    expect(JSON.stringify(savedLogs)).not.toContain('hello');
+  });
+
+  it('rejects unsupported or long notes before calling a provider', async () => {
+    const { service, aiConfigService } = makeService();
+    for (const bytes of [Buffer.from('invalid'), note(190), note(0), note(15).subarray(0, 40)]) {
+      await expect(service.transcribeVoice(bytes, { organizationId: orgId })).rejects.toThrow('Ogg');
+    }
+    expect(aiConfigService.resolveForCall).not.toHaveBeenCalled();
+  });
+});

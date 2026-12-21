@@ -39,6 +39,8 @@ export interface ParsedWebhookMessage {
    * the first image or document. Voice notes and videos are not offered.
    */
   media?: InboundMedia;
+  /** Native voice note, separate from document skills and generic audio uploads. */
+  voiceId?: string;
   /** Every file that came with the message, to be kept and shown in the inbox. */
   files?: InboundMedia[];
 }

@@ -7,6 +7,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AiBudgetStatusDto } from '@saas/shared';
+import { AiProviderType } from './entities/ai-config.entity';
+import { transcribeOpus, voiceSeconds, VOICE_MODEL, VOICE_USD_PER_MINUTE } from './providers/voice-transcription';
 import { getAiProvider } from './ai-provider.factory';
 import {
   AiGenerateOptions,
@@ -55,6 +57,9 @@ const CACHE_READ_MULTIPLIER = 0.1;
 const CACHE_WRITE_MULTIPLIER = 1.25;
 
 export function estimateCostUsd(model: string, usage: AiUsage): number {
+  if (model === VOICE_MODEL && usage.audioSeconds !== undefined) {
+    return usage.audioSeconds * VOICE_USD_PER_MINUTE / 60;
+  }
   const pricing = PRICING_PER_MILLION_TOKENS[model] || DEFAULT_PRICING;
   const cacheRead = pricing.cacheRead ?? pricing.input * CACHE_READ_MULTIPLIER;
   return (
@@ -82,6 +87,7 @@ export function estimatePdfPages(base64: string): number {
 
 /** What budget reservation needs to know about any kind of call. */
 type BudgetedOptions = AiGenerateOptions & {
+  audioSeconds?: number;
   jsonSchema?: Record<string, unknown>;
   tools?: AiToolOptions['tools'];
 };
@@ -108,6 +114,20 @@ export class AiService {
       if (err instanceof AiNotConfiguredException) return false;
       throw err;
     }
+  }
+
+  async transcribeVoice(bytes: Buffer, actor: AiActor): Promise<string> {
+    const audioSeconds = voiceSeconds(bytes);
+    const result = await this.run(
+      'channel.voice.transcription',
+      { provider: AiProviderType.OPENAI, model: VOICE_MODEL, messages: [], audioSeconds },
+      actor,
+      (_provider, key) => {
+        if (!key) throw new AiNotConfiguredException();
+        return transcribeOpus(bytes, key, audioSeconds);
+      },
+    );
+    return result.text;
   }
 
   async generateText(
@@ -146,7 +166,7 @@ export class AiService {
     feature: string,
     options: BudgetedOptions,
     actor: AiActor,
-    call: (provider: AiProvider) => Promise<R>,
+    call: (provider: AiProvider, apiKey?: string) => Promise<R>,
   ): Promise<R> {
     const started = Date.now();
     const providerConfig = await this.aiConfigService.resolveForCall(
@@ -170,7 +190,7 @@ export class AiService {
         provider.defaultMaxTokens,
       );
       providerCallStarted = true;
-      const result = await call(provider);
+      const result = await call(provider, providerConfig.apiKey);
       actualUsage = result.usage;
       actualModel = result.model;
       await this.reconcileBudget(reservation, actor.organizationId, result.model, result.usage);
@@ -254,6 +274,7 @@ export class AiService {
     // Reserved as if nothing were cached, at the rate of the model that will
     // actually run; reconciliation charges the real mix.
     const estimatedCostUsd = estimateCostUsd(model, {
+      audioSeconds: options.audioSeconds,
       inputTokens,
       outputTokens,
     });
