@@ -54,6 +54,18 @@ const DEFAULT_PRICING = { input: 3, output: 15 };
 const CACHE_READ_MULTIPLIER = 0.1;
 const CACHE_WRITE_MULTIPLIER = 1.25;
 
+export function estimateCostUsd(model: string, usage: AiUsage): number {
+  const pricing = PRICING_PER_MILLION_TOKENS[model] || DEFAULT_PRICING;
+  const cacheRead = pricing.cacheRead ?? pricing.input * CACHE_READ_MULTIPLIER;
+  return (
+    (usage.inputTokens * pricing.input +
+      (usage.cacheReadInputTokens ?? 0) * cacheRead +
+      (usage.cacheCreationInputTokens ?? 0) * pricing.input * CACHE_WRITE_MULTIPLIER +
+      usage.outputTokens * pricing.output) /
+    1_000_000
+  );
+}
+
 /** A page's extracted text plus its image, generously — reservation should overshoot, not under. */
 const PDF_TOKENS_PER_PAGE = 4096;
 
@@ -241,7 +253,7 @@ export class AiService {
     const outputTokens = Math.max(1, options.maxTokens ?? providerDefaultMaxTokens);
     // Reserved as if nothing were cached, at the rate of the model that will
     // actually run; reconciliation charges the real mix.
-    const estimatedCostUsd = this.estimateCostUsd(model, {
+    const estimatedCostUsd = estimateCostUsd(model, {
       inputTokens,
       outputTokens,
     });
@@ -272,7 +284,7 @@ export class AiService {
     if (!reservation || !this.redisBudgetGuard) return;
     await this.redisBudgetGuard.reconcile(
       organizationId,
-      this.estimateCostUsd(model, usage),
+      estimateCostUsd(model, usage),
       reservation.reservedAmount,
       reservation.periodKey,
     );
@@ -400,18 +412,6 @@ export class AiService {
     return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   }
 
-  private estimateCostUsd(model: string, usage: AiUsage): number {
-    const pricing = PRICING_PER_MILLION_TOKENS[model] || DEFAULT_PRICING;
-    const cacheRead = pricing.cacheRead ?? pricing.input * CACHE_READ_MULTIPLIER;
-    return (
-      (usage.inputTokens * pricing.input +
-        (usage.cacheReadInputTokens ?? 0) * cacheRead +
-        (usage.cacheCreationInputTokens ?? 0) * pricing.input * CACHE_WRITE_MULTIPLIER +
-        usage.outputTokens * pricing.output) /
-      1_000_000
-    );
-  }
-
   private async logUsage(entry: {
     feature: string;
     actor: AiActor;
@@ -432,7 +432,7 @@ export class AiService {
         outputTokens: entry.usage.outputTokens,
         cacheReadInputTokens: entry.usage.cacheReadInputTokens ?? 0,
         cacheCreationInputTokens: entry.usage.cacheCreationInputTokens ?? 0,
-        estimatedCostUsd: this.estimateCostUsd(entry.model, entry.usage),
+        estimatedCostUsd: estimateCostUsd(entry.model, entry.usage),
         success: entry.success,
         errorMessage: entry.errorMessage ?? null,
         actorUserId: entry.actor.userId ?? null,

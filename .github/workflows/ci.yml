@@ -56,6 +56,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter shared build
+      - run: node --test scripts/evaluate-retrieval.test.mjs
       - run: pnpm test
         env:
           EVAL_REPORT_PATH: ${{ github.workspace }}/apps/api/test-results/ai-evals/quote-workflow.json

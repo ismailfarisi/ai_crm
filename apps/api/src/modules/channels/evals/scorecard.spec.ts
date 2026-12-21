@@ -36,6 +36,23 @@ describe('evaluation scorecard', () => {
     });
   });
 
+  it('includes failed attempts in cost per success and does not guess missing costs', () => {
+    const success = { ...trial('a', true, 1), estimatedCostUsd: 0.01 };
+    const failed = {
+      ...trial('a', false, 2),
+      durationMs: 500,
+      estimatedCostUsd: 0.02,
+    };
+    expect(summarizeTrials([success, failed])).toMatchObject({
+      p95DurationMs: 500,
+      estimatedUsdPerSuccess: 0.03,
+    });
+    expect(summarizeTrials([failed]).estimatedUsdPerSuccess).toBeNull();
+    expect(
+      summarizeTrials([success, trial('a', true, 3)]).estimatedCostUsd,
+    ).toBeNull();
+  });
+
   it('does not present an empty run as 100% reliable', () => {
     expect(summarizeTrials([])).toMatchObject({
       trialSuccessRate: null,
