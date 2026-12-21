@@ -1221,6 +1221,7 @@ export function QuoteEditorPage({
       {/* Lines read from a pasted or typed enquiry */}
       <QuoteAiDrawer
         open={isAiDrawerOpen}
+        canReadDocuments={canCreate && check({ permission: PERMISSIONS.AI_USE })}
         onClose={() => setIsAiDrawerOpen(false)}
         onApply={handleApplyAiDraft}
         currentCurrency={currency}

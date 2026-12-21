@@ -69,6 +69,12 @@ export class ProductionController {
     return this.production.list(user.organizationId, query, canSeeCost(user));
   }
 
+  @Get('work-orders/dashboard')
+  @RequirePermissions(PERMISSIONS.WORK_ORDER_READ)
+  floorSummary(@CurrentUser() user: AuthenticatedUser) {
+    return this.production.floorSummary(user.organizationId);
+  }
+
   @Get('work-orders/variance')
   @RequirePermissions(PERMISSIONS.WORK_ORDER_READ, PERMISSIONS.QUOTE_VIEW_COST)
   @ApiOperation({

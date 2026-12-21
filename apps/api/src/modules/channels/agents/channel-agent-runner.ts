@@ -365,7 +365,10 @@ export class ChannelAgentRunner {
             const quotes = this.deps.quotesService;
             const payload: CreateQuotePayload = {
               title: asText(call.input.title) ?? 'Quote request',
-              customerEmail: senderEmail(input.provider, input.senderIdentifier),
+              customerEmail: senderEmail(
+                input.provider,
+                input.senderIdentifier,
+              ),
               prompt: what,
               createdBy: 'AI',
             };

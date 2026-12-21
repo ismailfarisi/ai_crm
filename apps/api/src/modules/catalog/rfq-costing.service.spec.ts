@@ -229,6 +229,52 @@ describe('RfqCostingService', () => {
     expect(draft.lines.map((l) => l.status)).toEqual(['priced']);
   });
 
+  it.each([
+    ['application/pdf', '255044462d', 'document'],
+    ['image/png', '89504e470d0a1a0a', 'image'],
+    ['image/jpeg', 'ffd8ff', 'image'],
+  ])('reads %s only into review fields', async (mimetype, hex, type) => {
+    const buffer = Buffer.from(hex, 'hex');
+    ai.generateStructured.mockResolvedValue({
+      data: { items: [spec({ supplier_unit_price: 900 })] },
+    });
+    const rows = await service.readDocument('t1', 'u1', {
+      mimetype,
+      buffer,
+      size: buffer.length,
+      originalname: 'test',
+    });
+    expect(rows[0]).toMatchObject({ quantity: 1000, diameter_mm: 72 });
+    expect(rows[0]).not.toHaveProperty('supplier_unit_price');
+    expect(ai.generateStructured).toHaveBeenCalledWith(
+      'quote.rfq_extract',
+      expect.objectContaining({
+        messages: [
+          {
+            role: 'user',
+            content: [
+              expect.anything(),
+              { type, mimeType: mimetype, data: buffer.toString('base64') },
+            ],
+          },
+        ],
+      }),
+      { organizationId: 't1', userId: 'u1' },
+    );
+  });
+
+  it('rejects a mislabeled attachment before AI processing', async () => {
+    await expect(
+      service.readDocument('t1', 'u1', {
+        mimetype: 'image/jpeg',
+        buffer: Buffer.from('text'),
+        size: 4,
+        originalname: 'x.jpg',
+      }),
+    ).rejects.toThrow('file type');
+    expect(ai.generateStructured).not.toHaveBeenCalled();
+  });
+
   it('drafts nothing from a malformed reading', async () => {
     ai.generateStructured.mockResolvedValue({
       data: { items: [{ kind: 'spaceship' }] },

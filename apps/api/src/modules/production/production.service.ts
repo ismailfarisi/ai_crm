@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { startOfDocumentDay } from '@saas/shared';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -110,6 +111,17 @@ export class ProductionService {
   /* ------------------------------------------------------------------ *
    * Reading
    * ------------------------------------------------------------------ */
+
+  async floorSummary(tenantId: string) {
+    const [result] = await this.workOrders.query<Array<{count: number; overdue: number; dueToday: number}>>(
+      `SELECT count(*)::int AS count,
+        count(*) FILTER (WHERE due_date < $2)::int AS overdue,
+        count(*) FILTER (WHERE due_date >= $2 AND due_date < $2::timestamptz + interval '24 hours')::int AS "dueToday"
+       FROM work_orders WHERE tenant_id = $1 AND status IN ('RELEASED', 'IN_PROGRESS')`,
+      [tenantId, startOfDocumentDay(new Date())],
+    );
+    return result;
+  }
 
   async list(
     tenantId: string,
