@@ -512,7 +512,7 @@ export interface QuoteHistoryMatch {
   unitPrice: number | null;
   currency: string;
   discount: number | null;
-  reason: 'sku' | 'phrase' | 'terms' | 'related';
+  reason: 'sku' | 'phrase' | 'terms' | 'related' | 'semantic';
 }
 
 export interface QuoteHistoryResults {

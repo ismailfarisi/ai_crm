@@ -5,7 +5,7 @@ import type { QuoteHistoryResults } from '@saas/shared';
 import { apiFetch } from '@/lib/api/client';
 import { formatDate, formatMoney } from '@/lib/utils';
 
-const reasons = { sku: 'Exact SKU', phrase: 'Exact description', terms: 'Matching words', related: 'Related terms' };
+const reasons = { sku: 'Exact SKU', phrase: 'Exact description', terms: 'Matching words', related: 'Related terms', semantic: 'Similar meaning' };
 
 export function QuoteHistory({ excludeQuoteId, canUseAi }: { excludeQuoteId?: string; canUseAi: boolean }) {
   const [query, setQuery] = useState('');
