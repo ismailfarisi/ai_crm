@@ -393,10 +393,10 @@ export const SETTINGS_SECTIONS: NavSection[] = [
     items: [
       {
         href: '/settings/ai',
-        label: 'AI',
+        label: 'AI control center',
         icon: Gauge,
         rule: { permission: PERMISSIONS.AI_MANAGE },
-        hint: 'AI provider and the agents that answer customers',
+        hint: 'Usage, costs, quote corrections and agent settings',
       },
       {
         href: '/settings/objects',

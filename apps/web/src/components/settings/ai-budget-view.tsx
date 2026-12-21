@@ -104,7 +104,7 @@ export function AiBudgetView() {
             {budgetStatus?.isOverBudget ? (
               <span className="inline-flex items-center gap-1 font-semibold text-danger">
                 <ShieldAlert className="size-3.5" />
-                Over budget — AI calls are being blocked ({budgetStatus.percentage}%)
+                {status.budget.isEnabled ? 'Cap reached · Guard enabled' : 'Cap reached · Guard disabled'} ({budgetStatus.percentage}%)
               </span>
             ) : budgetStatus?.isNearLimit ? (
               <span className="inline-flex items-center gap-1 font-semibold text-warning">
@@ -117,7 +117,7 @@ export function AiBudgetView() {
                 {budgetStatus?.percentage ?? 0}% spent
               </span>
             )}
-            {!status.budget.isEnabled && <Badge tone="neutral">Guard disabled</Badge>}
+            {!status.budget.isEnabled && !budgetStatus?.isOverBudget && <Badge tone="neutral">Guard disabled</Badge>}
           </div>
         </div>
       ) : (
