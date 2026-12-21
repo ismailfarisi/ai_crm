@@ -36,6 +36,9 @@ export enum QuoteStatus {
   where: '"acceptance_token_hash" IS NOT NULL',
 })
 export class Quote {
+  @Column({ name: 'last_sent_at', type: 'timestamptz', nullable: true })
+  lastSentAt?: Date | null;
+
   @Column({ name: "ai_corrections", type: "jsonb", nullable: true, select: false })
   aiCorrections?: unknown;
 

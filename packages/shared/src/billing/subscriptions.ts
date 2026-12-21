@@ -92,6 +92,10 @@ export function billingRestriction(
  * ------------------------------------------------------------------ */
 
 export type NotificationType =
+  | 'SALES_FOLLOW_UP'
+  | 'SALES_EXPIRING'
+  | 'SALES_PAYMENT_DUE'
+  | 'SALES_REORDER'
   | 'QUOTE_CUSTOMER_RESPONSE'
   | 'QUOTE_PROOF_RESPONSE'
   | 'QUOTE_AWAITING_APPROVAL'

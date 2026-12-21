@@ -1,3 +1,4 @@
+import { SalesAlertsService } from '../src/modules/quotes/sales-alerts.service';
 import { TemporalService } from '../src/modules/temporal/temporal.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -203,6 +204,31 @@ describe('Public links (e2e)', () => {
     } finally { temporal.mockRestore(); }
   }, TIMEOUT);
 
+  it('distinguishes an unsent link from an overdue follow-up and prioritizes expiry', async () => {
+    await request(app.getHttpServer()).get(api + '/sales-alerts').expect(401);
+    const { tenantId } = (await get('/quotes/' + quoteId)).body;
+    const adjust = (sql: string) => app.get(TenantContextService).runWithTenant(tenantId, () =>
+      app.get(DataSource).query('UPDATE quotes SET ' + sql + ' WHERE id = $1', [quoteId]));
+    await adjust("acceptance_expires_at=now()+interval '10 days'");
+    await get('/sales-alerts').expect(200, []);
+    await adjust("last_sent_at=now()-interval '4 days'");
+    expect((await get('/sales-alerts').expect(200)).body).toEqual([
+      expect.objectContaining({ id: quoteId, kind: 'FOLLOW_UP' }),
+    ]);
+    const alerts = app.get(SalesAlertsService);
+    await alerts.notifyTenant(tenantId);
+    await alerts.notifyTenant(tenantId);
+    const notices = await app.get(TenantContextService).runWithTenant(tenantId, () =>
+      app.get(DataSource).query("SELECT count(*)::int AS n FROM notifications WHERE tenant_id=$1 AND type='SALES_FOLLOW_UP'", [tenantId]));
+    expect(notices).toEqual([{ n: 1 }]);
+    await adjust("customer_response='DECLINED'");
+    await get('/sales-alerts').expect(200, []);
+    await adjust("customer_response=NULL, acceptance_expires_at=now()+interval '1 day'");
+    expect((await get('/sales-alerts').expect(200)).body).toEqual([
+      expect.objectContaining({ id: quoteId, kind: 'EXPIRING' }),
+    ]);
+  }, TIMEOUT);
+
   it(
     'accepts a quote from its link, once',
     async () => {
@@ -263,6 +289,37 @@ describe('Public links (e2e)', () => {
     },
     TIMEOUT,
   );
+
+  it('finds open balances and stable reorder cycles without contacting customers', async () => {
+    const source = (await get('/quotes/' + quoteId)).body;
+    const sql = (text: string, args: unknown[]) => app.get(TenantContextService).runWithTenant(source.tenantId, () =>
+      app.get(DataSource).query(text, args));
+    await get('/sales-alerts').expect(200, []);
+    await sql("UPDATE invoices SET due_date=now()-interval '3 days',paid_amount=amount-30,credited_amount=10 WHERE quote_id=$1", [quoteId]);
+    expect((await get('/sales-alerts').expect(200)).body).toEqual([
+      expect.objectContaining({ kind: 'PAYMENT_DUE', balance: 20 }),
+    ]);
+    await sql('UPDATE invoices SET credited_amount=30 WHERE quote_id=$1', [quoteId]);
+    await get('/sales-alerts').expect(200, []);
+    const temporal = jest.spyOn(app.get(TemporalService), 'getClient').mockRejectedValue(new Error('offline'));
+    try {
+      const ids = [quoteId];
+      for (const n of [1,2]) {
+        const q = await post('/quotes', { customerId, customerName: source.customerName, title: 'Repeat ' + n, items: source.items }).expect(201);
+        await post('/quotes/' + q.body.id + '/signal', { action: 'APPROVE' }).expect(201);
+        await post('/quotes/' + q.body.id + '/mark-accepted', { name: 'Buyer' }).expect(201);
+        ids.push(q.body.id);
+      }
+      for (const [i,id] of ids.entries()) {
+        await sql(`UPDATE sales_orders SET status='CLOSED',"createdAt"=now()-$2::int*interval '30 days' WHERE quote_id=$1`, [id,i+1]);
+      }
+      expect((await get('/sales-alerts').expect(200)).body).toEqual([
+        expect.objectContaining({ kind: 'REORDER', intervalDays: 30, purchaseDates: [expect.any(String), expect.any(String), expect.any(String)] }),
+      ]);
+      await sql("UPDATE sales_orders SET status='OPEN' WHERE quote_id=$1", [quoteId]);
+      await get('/sales-alerts').expect(200, []);
+    } finally { temporal.mockRestore(); }
+  }, TIMEOUT);
 
   it(
     'still refuses a link that is not one',

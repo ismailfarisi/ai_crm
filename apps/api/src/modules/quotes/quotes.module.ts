@@ -1,3 +1,4 @@
+import { SalesAlertsController, SalesAlertsService } from './sales-alerts.service';
 import { QuoteCorrectionsController } from './quote-corrections.controller';
 import { QuoteHistoryController } from './quote-history.controller';
 import { AiModule } from '../ai/ai.module';
@@ -72,6 +73,7 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
     StorageModule,
   ],
   controllers: [
+    SalesAlertsController,
     QuoteCorrectionsController,
     QuoteHistoryController,
     QuotesController,
@@ -79,6 +81,7 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
     QuoteProofsController,
   ],
   providers: [
+    SalesAlertsService,
     QuoteOrderRecoveryService,
     QuotesService,
     InvoicesService,

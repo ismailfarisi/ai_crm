@@ -251,6 +251,7 @@ export class QuoteAcceptanceService {
       { id: quote.id, tenantId },
       {
         acceptanceTokenHash: hashToken(token),
+        lastSentAt: null,
         acceptanceExpiresAt: expiresAt,
         proofRequired,
         customerResponse: null,
@@ -264,12 +265,25 @@ export class QuoteAcceptanceService {
     return { url: `${origin}/q/${token}`, expiresAt: expiresAt.toISOString() };
   }
 
-  /** Records a quote link sent by some other route than email, as email does. */
+  /** A late delivery receipt must never start the clock for a replacement link. */
   async recordSent(
     tenantId: string,
     quoteId: string,
     sentTo: string,
+    linkUrl: string,
   ): Promise<void> {
+    const token = linkUrl.split('/q/').pop();
+    if (token) {
+      try {
+        await this.quotes.update(
+          { id: quoteId, tenantId, acceptanceTokenHash: hashToken(token) },
+          { lastSentAt: new Date() },
+        );
+      } catch {
+        // Delivery already succeeded. A tracking failure must not cause a resend.
+        this.logger.warn('Could not record quote delivery time for ' + quoteId);
+      }
+    }
     await this.shopEvents?.emit('quote.sent', tenantId, quoteId, {
       extra: { sentTo },
     });
@@ -341,9 +355,7 @@ export class QuoteAcceptanceService {
         .join('\n\n'),
     });
 
-    await this.shopEvents?.emit('quote.sent', tenantId, quoteId, {
-      extra: { sentTo: to },
-    });
+    await this.recordSent(tenantId, quoteId, to, link.url);
     this.logger.log(`Quote ${reference} sent to ${to}`);
     return { sentTo: to, ...link };
   }
