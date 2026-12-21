@@ -173,6 +173,11 @@ describe('Public links (e2e)', () => {
   it(
     'accepts a quote from its link, once',
     async () => {
+      const history = '/quotes/history-search';
+      await request(app.getHttpServer()).post(api + history).send({ query: 'LNK-1' }).expect(401);
+      await post(history, { query: 'LNK-1', tenantId: quoteId }).expect(400);
+      const before = await post(history, { query: 'LNK-1' }).expect(200);
+      expect(before.body.matches).toEqual([]);
       const accepted = await request(app.getHttpServer())
         .post(`${api}/public/quotes/${token}/accept`)
         .send({ name: 'Fatima Al Noor' })
@@ -184,6 +189,22 @@ describe('Public links (e2e)', () => {
         .expect(400);
       const inside = await get(`/quotes/${quoteId}`).expect(200);
       expect(inside.body.acceptedByName).toBe('Fatima Al Noor');
+      const found = await post(history, { query: 'LNK-1' }).expect(200);
+      expect(found.body.matches[0]).toMatchObject({ quoteId, reason: 'sku', quantity: 2, unitPrice: 120 });
+      expect(found.body.matches[0]).not.toHaveProperty('unitCost');
+      const similar = await post(history, { query: 'cartons' }).expect(200);
+      expect(similar.body.matches).toContainEqual(expect.objectContaining({ quoteId, reason: 'related' }));
+      const excluded = await post(history, { query: 'LNK-1', excludeQuoteId: quoteId }).expect(200);
+      expect(excluded.body.matches).toEqual([]);
+      const other = await request(app.getHttpServer()).post(api + '/auth/register').send({
+        organizationName: 'Other workspace', firstName: 'Other', lastName: 'Owner',
+        email: `other-history-${Date.now()}@example.com`, password: 'Password123!',
+      }).expect(201);
+      const cookies = other.headers['set-cookie'] as unknown as string[];
+      const otherCookie = cookies.find(c => c.startsWith('crm_access_token='))!.split(';')[0];
+      const isolated = await request(app.getHttpServer()).post(api + history)
+        .set('Cookie', [otherCookie]).send({ query: 'LNK-1' }).expect(200);
+      expect(isolated.body.matches).toEqual([]);
       // Accepting is what turns the approved quote into an order.
       const order = await get(`/quotes/${quoteId}/sales-order`).expect(200);
       expect(order.body.order?.quoteId).toBe(quoteId);

@@ -46,6 +46,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
 import { QuoteStatusPipeline } from '../quote-status-pipeline';
+import { QuoteHistory } from './quote-history';
 import { QuoteHeaderForm, type QuoteHeaderFormData } from './quote-header-form';
 import { QuoteLinesTable, formatCurrency } from './quote-lines-table';
 import { QuoteTotalsCard } from './quote-totals-card';
@@ -921,6 +922,10 @@ export function QuoteEditorPage({
         onChange={handleHeaderChange}
         readOnly={isReadOnly}
       />
+
+      {!isReadOnly && check({ permission: PERMISSIONS.QUOTE_READ }) && (
+        <QuoteHistory key={id ?? "new"} excludeQuoteId={id} canUseAi={check({ permission: PERMISSIONS.AI_USE })} />
+      )}
 
       {/* Section 2: The lines, costed from the catalog or typed */}
       <div className="space-y-2">

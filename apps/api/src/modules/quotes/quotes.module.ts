@@ -1,3 +1,5 @@
+import { QuoteHistoryController } from './quote-history.controller';
+import { AiModule } from '../ai/ai.module';
 import { QuoteOrderRecoveryService } from './quote-order-recovery.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -40,6 +42,7 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
 
 @Module({
   imports: [
+    AiModule,
     TypeOrmModule.forFeature([
       Quote,
       QuoteProof,
@@ -67,7 +70,12 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
     DocumentTemplatesModule,
     StorageModule,
   ],
-  controllers: [QuotesController, PublicQuotesController, QuoteProofsController],
+  controllers: [
+    QuoteHistoryController,
+    QuotesController,
+    PublicQuotesController,
+    QuoteProofsController,
+  ],
   providers: [
     QuoteOrderRecoveryService,
     QuotesService,
