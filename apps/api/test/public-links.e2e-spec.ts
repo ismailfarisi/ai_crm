@@ -204,6 +204,25 @@ describe('Public links (e2e)', () => {
     } finally { temporal.mockRestore(); }
   }, TIMEOUT);
 
+  it('reports scoped call metrics and staff corrections without raw logs', async () => {
+    await request(app.getHttpServer()).get(api + '/ai/control').expect(401);
+    await get('/ai/control?period=bad').expect(400);
+    const { tenantId } = (await get('/quotes/' + quoteId)).body;
+    await app.get(TenantContextService).runWithTenant(tenantId, () => app.get(DataSource).query(`
+      INSERT INTO ai_usage_logs ("organizationId",feature,provider,model,success,"estimatedCostUsd","durationMs","errorMessage","createdAt")
+      VALUES ($1,'quote','test','one',true,0.002,150,NULL,now()),
+             ($1,'quote','test','one',false,0,950,'sensitive detail',now()),
+             ($1,'other','test','two',true,0.003,NULL,NULL,now()),
+             ($1,'older','test','two',true,1,2000,NULL,now()-interval '8 days')`, [tenantId]));
+    const result = await get('/ai/control?period=7d').expect(200);
+    expect(result.body.totals).toMatchObject({ calls: 3, failed: 1, estimatedUsd: 0.005, p95Ms: 950 });
+    expect(result.body.breakdown).toHaveLength(2);
+    expect(result.body.quotes.corrections.quantity).toBe(1);
+    expect(result.body.quotes.recent[0].field).toBe('quantity');
+    expect(result.text).not.toContain('sensitive detail');
+    expect((await get('/ai/control?period=30d')).body.totals.calls).toBe(4);
+  }, TIMEOUT);
+
   it('distinguishes an unsent link from an overdue follow-up and prioritizes expiry', async () => {
     await request(app.getHttpServer()).get(api + '/sales-alerts').expect(401);
     const { tenantId } = (await get('/quotes/' + quoteId)).body;
@@ -263,6 +282,10 @@ describe('Public links (e2e)', () => {
       }).expect(201);
       const cookies = other.headers['set-cookie'] as unknown as string[];
       const otherCookie = cookies.find(c => c.startsWith('crm_access_token='))!.split(';')[0];
+      const empty = await request(app.getHttpServer()).get(api + '/ai/control')
+        .set('Cookie', [otherCookie]).expect(200);
+      expect(empty.body.totals.calls).toBe(0);
+      expect(empty.body.quotes.recent).toEqual([]);
       const isolated = await request(app.getHttpServer()).post(api + history)
         .set('Cookie', [otherCookie]).send({ query: 'صندوق صلب' }).expect(200);
       expect(isolated.body.matches).toEqual([]);

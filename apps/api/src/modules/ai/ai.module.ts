@@ -1,3 +1,4 @@
+import { AiControlController } from './ai-control.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiService } from './ai.service';
@@ -16,7 +17,7 @@ import {
 
 @Module({
   imports: [TypeOrmModule.forFeature([AiUsageLog, AiBudget, AiConfig, AiSettings])],
-  controllers: [AiController],
+  controllers: [AiController, AiControlController],
   providers: [
     AiService,
     AiConfigService,

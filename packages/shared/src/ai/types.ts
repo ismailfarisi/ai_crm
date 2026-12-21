@@ -47,3 +47,29 @@ export interface AiUsageLogDto {
   durationMs: number | null;
   createdAt: string;
 }
+
+export type AiReportPeriod = 'month' | '7d' | '30d';
+
+export interface AiCallMetrics {
+  calls: number;
+  failed: number;
+  estimatedUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  p95Ms: number | null;
+}
+
+export interface AiControlReport {
+  start: string;
+  end: string;
+  totals: AiCallMetrics;
+  breakdown: (AiCallMetrics & { feature: string; provider: string; model: string })[];
+  quotes: {
+    drafts: number;
+    pending: number;
+    queue: { id: string; reference: string; updatedAt: string }[];
+    corrections: { quantity: number; unitPrice: number; discount: number };
+    recent: { id: string; reference: string; field: 'quantity' | 'unitPrice' | 'discount'; recordedAt: string }[];
+  } | null;
+}
