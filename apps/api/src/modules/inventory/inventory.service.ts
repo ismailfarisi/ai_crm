@@ -213,6 +213,18 @@ export class InventoryService {
    * `qtyOnOrder` is part of the calculation, so an outstanding purchase order
    * does not produce a second one for the same shortage.
    */
+  async reorderSummary(tenantId: string) {
+    // Stock is stored to four decimal places, matching needsReorder.
+    const [summary] = await this.stockItems.query<Array<{count: number; empty: number}>>(
+      `SELECT count(*)::int AS count,
+              count(*) FILTER (WHERE qty_on_hand <= qty_reserved)::int AS empty
+       FROM stock_items WHERE tenant_id = $1 AND reorder_point IS NOT NULL
+         AND qty_on_hand - qty_reserved + qty_on_order <= reorder_point`,
+      [tenantId],
+    );
+    return summary;
+  }
+
   async reorderSuggestions(
     tenantId: string,
   ): Promise<

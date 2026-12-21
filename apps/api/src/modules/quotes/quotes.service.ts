@@ -1,3 +1,5 @@
+import type { UploadedFileLike } from '../storage/storage.types';
+import { quoteSummary, invoiceSummary } from './dashboard-summary';
 import {
   BadRequestException,
   ForbiddenException,
@@ -747,11 +749,7 @@ export class QuotesService {
           // is idempotent, so for an accepted quote this only fills in an
           // order that is missing.
           const { invoicesRaised } = quote.acceptedAt
-            ? await this.createOrderAndClearRetry(
-                tenantId,
-                quote,
-                manager,
-              )
+            ? await this.createOrderAndClearRetry(tenantId, quote, manager)
             : { invoicesRaised: [] as Invoice[] };
           return { quote, decided: false, invoicesRaised };
         }
@@ -867,13 +865,19 @@ export class QuotesService {
     quote: Quote,
     manager: EntityManager,
   ) {
-    const result = await this.invoicesService.createFromQuote(tenantId, quote, manager);
+    const result = await this.invoicesService.createFromQuote(
+      tenantId,
+      quote,
+      manager,
+    );
     // The locked quote, order, invoices and acknowledgement commit together.
     if (quote.orderRetryAt) {
-      await manager.getRepository(Quote).update(
-        { id: quote.id, tenantId },
-        { orderRetryAt: null, orderRetryCount: 0 },
-      );
+      await manager
+        .getRepository(Quote)
+        .update(
+          { id: quote.id, tenantId },
+          { orderRetryAt: null, orderRetryCount: 0 },
+        );
       quote.orderRetryAt = null;
       quote.orderRetryCount = 0;
     }
@@ -1082,6 +1086,38 @@ export class QuotesService {
       [quoteId],
     );
     return rows.length > 0;
+  }
+
+  readEnquiry(tenantId: string, userId: string, file?: UploadedFileLike) {
+    if (!this.rfqCosting)
+      throw new BadRequestException('RFQ extraction unavailable');
+    return this.rfqCosting.readDocument(tenantId, userId, file);
+  }
+
+  private async dashboardCurrency(tenantId: string) {
+    const org = await this.organizationRepository?.findOne({
+      where: { id: tenantId },
+      select: { baseCurrency: true },
+    });
+    if (!org?.baseCurrency)
+      throw new NotFoundException('Organization currency unavailable');
+    return org.baseCurrency;
+  }
+
+  async dashboardQuotes(tenantId: string) {
+    return quoteSummary(
+      this.quoteRepository,
+      tenantId,
+      await this.dashboardCurrency(tenantId),
+    );
+  }
+
+  async dashboardInvoices(tenantId: string) {
+    return invoiceSummary(
+      this.invoiceRepository,
+      tenantId,
+      await this.dashboardCurrency(tenantId),
+    );
   }
 
   async findAllQuotes(tenantId: string): Promise<Quote[]> {

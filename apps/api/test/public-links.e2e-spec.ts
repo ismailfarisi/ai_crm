@@ -156,6 +156,15 @@ describe('Public links (e2e)', () => {
       const done = await get(`/quotes/${id}`).expect(200);
       expect(done.body.orderRetryAt).toBeNull();
       expect(done.body.orderRetryCount).toBe(0);
+      const summary = await get('/quotes/dashboard').expect(200);
+      expect(summary.body.winRate.won).toBe(1);
+      expect(summary.body.approvals.count).toBe(0);
+      const billing = await get('/invoices/dashboard').expect(200);
+      expect(billing.body.revenue.series).toHaveLength(24);
+      expect(billing.body.revenue.series[23].value).toBe(240);
+      expect(billing.body.overdue.count).toBe(0);
+      await get('/work-orders/dashboard').expect(200, { count: 0, overdue: 0, dueToday: 0 });
+      await get('/inventory/dashboard').expect(200, { count: 0, empty: 0 });
     } finally {
       attempt.mockRestore();
     }

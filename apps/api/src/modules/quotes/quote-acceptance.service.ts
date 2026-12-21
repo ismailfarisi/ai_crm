@@ -496,7 +496,12 @@ export class QuoteAcceptanceService {
   // acceptance, audit entry or customer notification.
   private async tryProvision(quote: Quote): Promise<void> {
     try {
-      if (await this.quotesService?.provisionAcceptedQuote(quote.tenantId, quote.id)) {
+      if (
+        await this.quotesService?.provisionAcceptedQuote(
+          quote.tenantId,
+          quote.id,
+        )
+      ) {
         quote.orderRetryAt = null;
       }
     } catch {

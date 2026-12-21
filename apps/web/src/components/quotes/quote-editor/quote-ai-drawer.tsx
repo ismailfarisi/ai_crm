@@ -7,6 +7,7 @@ import { calculateQuoteTotals, DEFAULT_UNIT } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { ModalShell } from '@/components/ui/modal-shell';
 import { formatCurrency } from './quote-lines-table';
+import { EnquiryDocument } from './enquiry-document';
 import { toast } from 'sonner';
 
 export interface GeneratedQuoteDraft {
@@ -24,6 +25,7 @@ interface QuoteAiDrawerProps {
   onClose: () => void;
   onApply: (draft: GeneratedQuoteDraft) => void;
   currentCurrency?: string;
+  canReadDocuments: boolean;
 }
 
 const EXAMPLES = [
@@ -168,6 +170,7 @@ export function QuoteAiDrawer({
   open,
   onClose,
   onApply,
+  canReadDocuments,
   currentCurrency = 'USD',
 }: QuoteAiDrawerProps) {
   const [prompt, setPrompt] = useState('');
@@ -244,6 +247,12 @@ export function QuoteAiDrawer({
 
           {/* Drawer Body */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 scrollbar-thin">
+            {open && canReadDocuments && !generatedDraft && (
+              <EnquiryDocument
+                currency={currentCurrency}
+                onReview={(items) => setGeneratedDraft({ items, currency: currentCurrency, prompt: '' })}
+              />
+            )}
             <div className="space-y-2">
               <p className="text-xs font-semibold text-ink-muted">Start from an example</p>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -352,6 +361,7 @@ export function QuoteAiDrawer({
                   their cost until you swap them for catalog items.
                 </p>
 
+                <Button type="button" variant="outline" onClick={() => setGeneratedDraft(null)}>Discard preview</Button>
                 <Button type="button" variant="primary" size="lg" onClick={handleApply} className="w-full">
                   <Check className="size-4 stroke-[2.5]" aria-hidden />
                   Add {productCount} {productCount === 1 ? 'line' : 'lines'} to the quote

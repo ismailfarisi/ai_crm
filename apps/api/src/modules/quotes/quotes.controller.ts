@@ -1,5 +1,9 @@
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { UploadedFileLike } from '../storage/storage.types';
 import {
   Body,
+  UploadedFile,
+  UseInterceptors,
   Controller,
   Get,
   Param,
@@ -177,6 +181,20 @@ export class QuotesController {
     return { nextNumber };
   }
 
+  @Post('quotes/read-enquiry')
+  @RequirePermissions(PERMISSIONS.QUOTE_CREATE, PERMISSIONS.AI_USE)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
+    }),
+  )
+  readEnquiry(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file?: UploadedFileLike,
+  ) {
+    return this.quotesService.readEnquiry(user.organizationId, user.id, file);
+  }
+
   @Post('quotes')
   @RequirePermissions(PERMISSIONS.QUOTE_CREATE)
   @ApiOperation({
@@ -207,6 +225,12 @@ export class QuotesController {
   ): Promise<Quote[]> {
     const quotes = await this.quotesService.findAllQuotes(user.organizationId);
     return quotes.map((quote) => withCostsFor(user, quote));
+  }
+
+  @Get('quotes/dashboard')
+  @RequirePermissions(PERMISSIONS.QUOTE_READ)
+  dashboardQuotes(@CurrentUser() user: AuthenticatedUser) {
+    return this.quotesService.dashboardQuotes(user.organizationId);
   }
 
   @Get('quotes/:id')
@@ -379,6 +403,12 @@ export class QuotesController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<Invoice[]> {
     return this.quotesService.findAllInvoices(user.organizationId);
+  }
+
+  @Get('invoices/dashboard')
+  @RequirePermissions(PERMISSIONS.INVOICE_READ)
+  dashboardInvoices(@CurrentUser() user: AuthenticatedUser) {
+    return this.quotesService.dashboardInvoices(user.organizationId);
   }
 
   @Get('invoices/:id')

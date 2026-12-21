@@ -12,7 +12,6 @@ import {
   type ContactStatsDto,
   type OrganizationProfileDto,
   type SessionDto,
-  quoteDisplayStatus,
   DOCUMENT_TIME_ZONE,
 } from '@saas/shared';
 import { serverFetchOrNull } from '@/lib/api/server';
@@ -24,16 +23,10 @@ import { DashboardKpiChart } from '@/components/dashboard/dashboard-kpi-chart';
 import { DashboardScheduleCards, type ScheduleGroup } from '@/components/dashboard/dashboard-schedule-cards';
 import { SetupChecklist, type SetupStep } from '@/components/dashboard/setup-checklist';
 import {
-  awaitingApproval,
-  drafts,
-  jobsOnTheFloor,
-  monthlyRevenue,
-  overdueInvoices,
-  sumQuotes,
   waitingSince,
-  type DashboardInvoice,
   type DashboardQuote,
-  type DashboardWorkOrder,
+  type MoneyFigure,
+  type RevenueMonth,
 } from '@/components/dashboard/dashboard-figures';
 
 export const metadata: Metadata = { title: 'Dashboard' };
@@ -48,35 +41,21 @@ function getFormattedDate(date: Date = new Date()): string {
   });
 }
 
-/**
- * A win is a quote the customer actually accepted; a loss is one that was
- * rejected. Quotes still in flight count as neither, so a shop that has sent
- * two quotes and heard back on none is told there is nothing to measure rather
- * than being given a percentage of nothing.
- */
-function summariseWinRate(quotes: DashboardQuote[]): {
-  percentage: number;
-  won: number;
-  decided: number;
-} {
-  // Won and lost are the Accepted and Rejected the quotes list shows.
-  const won = quotes.filter((q) => quoteDisplayStatus(q) === 'ACCEPTED').length;
-  const lost = quotes.filter((q) => quoteDisplayStatus(q) === 'REJECTED').length;
-  const decided = won + lost;
+type QuoteSummary = {
+  currency: string;
+  winRate: { won: number; decided: number; percentage: number };
+  approvals: MoneyFigure & { items: DashboardQuote[] };
+  drafts: { count: number; items: DashboardQuote[] };
+};
 
-  return {
-    percentage: decided === 0 ? 0 : Math.round((won / decided) * 100),
-    won,
-    decided,
-  };
-}
+type InvoiceSummary = {
+  currency: string;
+  overdue: MoneyFigure;
+  revenue: { series: RevenueMonth[]; otherCurrencies: number };
+};
 
 const otherCurrencies = (count: number) =>
   count > 0 ? ` + ${count} in other currencies` : '';
-
-/** How many of each list the panel shows; the count beside it is always the real one. */
-const APPROVALS_SHOWN = 5;
-const DRAFTS_SHOWN = 3;
 
 function quoteItem(q: DashboardQuote, timePrefix: string) {
   return {
@@ -95,23 +74,22 @@ function quoteItem(q: DashboardQuote, timePrefix: string) {
  * The panel used to mix the two, sort by creation and keep three, so a week of
  * approvals could sit behind three fresh drafts.
  */
-function waitingGroups(quotes: DashboardQuote[], canApprove: boolean): ScheduleGroup[] {
-  const approvals = awaitingApproval(quotes);
-  const draftList = drafts(quotes);
+function waitingGroups(quotes: QuoteSummary, canApprove: boolean): ScheduleGroup[] {
+  const { approvals, drafts } = quotes;
 
   const approvalGroup: ScheduleGroup = {
     key: 'approvals',
     title: canApprove ? 'Your approval' : 'With an approver',
-    count: approvals.length,
-    items: approvals.slice(0, APPROVALS_SHOWN).map((q) => quoteItem(q, 'Waiting since')),
+    count: approvals.count,
+    items: approvals.items.map((q) => quoteItem(q, 'Waiting since')),
     href: '/quotes',
     tone: canApprove ? 'warning' : 'neutral',
   };
   const draftGroup: ScheduleGroup = {
     key: 'drafts',
     title: 'Drafts not yet submitted',
-    count: draftList.length,
-    items: draftList.slice(0, DRAFTS_SHOWN).map((q) => quoteItem(q, 'Last changed')),
+    count: drafts.count,
+    items: drafts.items.map((q) => quoteItem(q, 'Last changed')),
     href: '/quotes',
   };
 
@@ -191,18 +169,18 @@ export default async function DashboardPage() {
   const [
     stats,
     quotes,
-    invoiceList,
+    invoices,
     organization,
     accounts,
     catalogItems,
     taxCodes,
     customers,
-    releasedJobs,
-    runningJobs,
+    floor,
+    stock,
   ] = await Promise.all([
     serverFetchOrNull<ContactStatsDto>('/contacts/stats'),
-    serverFetchOrNull<DashboardQuote[]>('/quotes'),
-    serverFetchOrNull<{ items?: DashboardInvoice[] } | DashboardInvoice[]>('/invoices'),
+    serverFetchOrNull<QuoteSummary>('/quotes/dashboard'),
+    serverFetchOrNull<InvoiceSummary>('/invoices/dashboard'),
     serverFetchOrNull<OrganizationProfileDto>('/organization'),
     serverFetchOrNull<unknown[]>('/finance/accounts'),
     serverFetchOrNull<unknown[]>('/catalog/items', { query: { limit: 1 } }),
@@ -210,12 +188,11 @@ export default async function DashboardPage() {
     serverFetchOrNull<{ items?: unknown[] } | unknown[]>('/customers', {
       query: { limit: 1 },
     }),
-    serverFetchOrNull<DashboardWorkOrder[]>('/work-orders', { query: { status: 'RELEASED' } }),
-    serverFetchOrNull<DashboardWorkOrder[]>('/work-orders', { query: { status: 'IN_PROGRESS' } }),
+    serverFetchOrNull<{ count: number; overdue: number; dueToday: number }>('/work-orders/dashboard'),
+    serverFetchOrNull<{ count: number; empty: number }>('/inventory/dashboard'),
   ]);
 
-  const baseCurrency = organization?.baseCurrency;
-  const invoices = listOf(invoiceList);
+  const baseCurrency = invoices?.currency ?? quotes?.currency ?? organization?.baseCurrency;
 
   const setupSteps = buildSetupSteps({
     organization,
@@ -226,14 +203,13 @@ export default async function DashboardPage() {
     customerCount: listOf(customers)?.length ?? null,
   });
 
-  const winRate = summariseWinRate(quotes ?? []);
-  const revenue = monthlyRevenue(invoices ?? [], baseCurrency, now);
+  const winRate = quotes?.winRate;
 
   // The tiles lead with what needs the viewer, and only what they can act on
   // or read. A figure the API does not give us is left out, not estimated.
   const tiles: TileProps[] = [];
   if (quotes && canApprove) {
-    const approvals = sumQuotes(awaitingApproval(quotes), baseCurrency);
+    const approvals = quotes.approvals;
     tiles.push({
       id: 'approvals',
       label: 'Awaiting your approval',
@@ -246,19 +222,28 @@ export default async function DashboardPage() {
       href: '/quotes',
     });
   }
-  if (releasedJobs && runningJobs) {
-    const floor = jobsOnTheFloor([...releasedJobs, ...runningJobs], now);
+  if (stock && stock.count > 0) {
+    tiles.push({
+      id: 'reorder',
+      label: 'Stock lines to reorder',
+      value: stock.count,
+      detail: `${stock.empty} with no unreserved stock`,
+      tone: stock.empty > 0 ? 'danger' : 'warning',
+      href: '/inventory',
+    });
+  }
+  if (floor) {
     tiles.push({
       id: 'floor',
       label: 'Jobs on the floor',
       value: floor.count,
-      detail: floor.overdue > 0 ? `${floor.overdue} past due date` : 'None past due date',
+      detail: `${floor.overdue} overdue · ${floor.dueToday} due today`,
       tone: floor.overdue > 0 ? 'warning' : 'neutral',
       href: '/production',
     });
   }
   if (invoices) {
-    const overdue = overdueInvoices(invoices, baseCurrency, now);
+    const overdue = invoices.overdue;
     tiles.push({
       id: 'overdue',
       label: 'Overdue invoices',
@@ -273,7 +258,7 @@ export default async function DashboardPage() {
   }
 
   // Win rate sits in the row as a figure, not a decorative ring beside it.
-  if (quotes && winRate.decided > 0) {
+  if (winRate && winRate.decided > 0) {
     tiles.push({
       id: 'win-rate',
       label: 'Quote win rate',
@@ -330,11 +315,11 @@ export default async function DashboardPage() {
           {invoices && (
             <div className={quotes ? 'lg:col-span-7' : 'lg:col-span-12'}>
               <DashboardKpiChart
-                series={revenue.series}
+                series={invoices.revenue.series}
                 currency={baseCurrency}
                 note={
-                  revenue.otherCurrencies > 0
-                    ? `Leaves out ${revenue.otherCurrencies} ${revenue.otherCurrencies === 1 ? 'invoice' : 'invoices'} in other currencies`
+                  invoices.revenue.otherCurrencies > 0
+                    ? `Leaves out ${invoices.revenue.otherCurrencies} ${invoices.revenue.otherCurrencies === 1 ? 'invoice' : 'invoices'} in other currencies`
                     : undefined
                 }
                 className="h-full"

@@ -49,6 +49,12 @@ export class InventoryController {
     return this.inventory.listLocations(user.organizationId);
   }
 
+  @Get('inventory/dashboard')
+  @RequirePermissions(PERMISSIONS.INVENTORY_READ)
+  reorderSummary(@CurrentUser() user: AuthenticatedUser) {
+    return this.inventory.reorderSummary(user.organizationId);
+  }
+
   @Get('inventory/reorder-suggestions')
   @RequirePermissions(PERMISSIONS.INVENTORY_READ)
   @ApiOperation({
