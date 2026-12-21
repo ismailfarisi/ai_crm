@@ -498,3 +498,24 @@ export interface QuoteDto {
   createdAt: string;
   updatedAt: string;
 }
+
+/** A staff-only reference, never a replacement price for the current quote. */
+export interface QuoteHistoryMatch {
+  quoteId: string;
+  quoteNumber: string | null;
+  version: number;
+  acceptedAt: string;
+  description: string;
+  sku: string | null;
+  quantity: number | null;
+  uom: string | null;
+  unitPrice: number | null;
+  currency: string;
+  discount: number | null;
+  reason: 'sku' | 'phrase' | 'terms' | 'related';
+}
+
+export interface QuoteHistoryResults {
+  matches: QuoteHistoryMatch[];
+  expansion: 'off' | 'used' | 'unavailable';
+}
