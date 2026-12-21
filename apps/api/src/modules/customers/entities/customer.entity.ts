@@ -1,3 +1,4 @@
+import type { CustomerMemoryInput } from '@saas/shared';
 import type { DocumentLanguage } from '@saas/shared';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { TenantSoftDeletableEntity } from '@/common/entities/base.entity';
@@ -15,6 +16,15 @@ import { Organization } from '@/modules/organizations/entities/organization.enti
   unique: true,
 })
 export class Customer extends TenantSoftDeletableEntity {
+  // Staff-only context. Ordinary customer reads and document exports omit it.
+  @Column({
+    name: 'customer_memory',
+    type: 'jsonb',
+    nullable: true,
+    select: false,
+  })
+  memory?: (CustomerMemoryInput & { savedAt: string; savedBy: string }) | null;
+
   @ManyToOne(() => Organization, (org) => org.customers, {
     onDelete: 'CASCADE',
   })

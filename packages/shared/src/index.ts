@@ -16,6 +16,7 @@ export * from './schemas/contact';
 export * from './schemas/country';
 export * from './schemas/customer';
 export * from './customers/overview';
+export * from './customers/memory';
 export * from './schemas/supplier';
 export * from './schemas/purchase-order';
 export * from './schemas/catalog';
