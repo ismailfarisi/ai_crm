@@ -50,6 +50,36 @@ const box = { itemQuery: 'Rigid box', qty: 100, packaging };
 
 export const QUOTE_CASES: QuoteCase[] = [
   {
+    id: 'service-half-hour',
+    category: 'pricing',
+    message: 'Quote Maple for 1.5 consulting hours at USD 100 per hour.',
+    slots: request('Maple', [line('consulting hours', 1.5, 100)], 'USD'),
+    states: ['AWAITING_CONFIRM', 'CONFIRMED'],
+    confirmation: 'yes',
+    customer: 'Maple',
+    currency: 'USD',
+    total: 150,
+    items: [{ description: 'consulting hours', quantity: 1.5, unitPrice: 100 }],
+  },
+  {
+    id: 'no-currency-relabel',
+    category: 'clarification',
+    message:
+      'Draft a USD quote for Elm with design at USD 100 once and 100 rigid boxes 200 x 150 x 50 mm at catalog price.',
+    slots: request('Elm', [line('design', 1, 100), box], 'USD'),
+    useCatalog: true,
+    states: ['COLLECTING'],
+    question: /AED.*USD/i,
+  },
+  {
+    id: 'fractional-packaging',
+    category: 'clarification',
+    message: 'Draft a quote for Elm for 1.5 rigid boxes at AED 10 each.',
+    slots: request('Elm', [{ ...box, qty: 1.5, unitPrice: 10 }]),
+    states: ['COLLECTING'],
+    question: /whole pieces/i,
+  },
+  {
     id: 'single-aed',
     category: 'pricing',
     message: 'Draft a quotation for Cedar: 100 gift bags at AED 4 each.',

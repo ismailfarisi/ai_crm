@@ -19,6 +19,15 @@ const registry = new SkillRegistry(
   null as never,
   null as never,
   null as never,
+  null as never,
+  null as never,
+  null as never,
+  null as never,
+  null as never,
+  null as never,
+  null as never,
+  null as never,
+  null as never,
 );
 
 const ACTOR = { organizationId: 'org-1', userId: 'user-1' };

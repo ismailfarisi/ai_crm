@@ -32,7 +32,7 @@ silently falls back to replay.
 
 ## What success means
 
-Twenty fixed cases cover stated prices, quantities, currencies, multi-line quotes,
+Twenty-three fixed cases cover stated prices, quantities, currencies, multi-line quotes,
 missing information, invalid quantities/prices, multi-turn clarification, approval,
 cancellation, duplicate confirmation, permission checks and synthetic catalog
 costing. A trial passes only if all expected states, quote data, approval boundary,
@@ -50,6 +50,8 @@ routing/refusal/extraction suites remain in place.
   Do not conflate replay scores with live scores; do not extrapolate these synthetic
   cases into a production SLA.
 
+The version 2 dataset adds fractional hours, fractional packaging and mixed-currency cases. The scorecard includes p95 workflow time and the prompt version when audited. Live cost per success includes failed attempts and uses the application's token estimates, including estimated rates for unknown models. It remains unavailable for replay, provider errors or runs without successes.
+
 ## Improvement loop
 
 1. Add a sanitized synthetic regression case reproducing a real failure — no customer
@@ -65,3 +67,11 @@ The current suite does not benchmark actual tenant data retrieval, costing engin
 accuracy against production catalogs, the Temporal ReAct assistant, or production
 latency. Those need separate fixtures and validated expected states. The existing
 RFQ costing/service and agent workflow tests cover lower-level behavior.
+
+## Offline catalog retrieval
+
+Run `node --test scripts/evaluate-retrieval.test.mjs` for synthetic isolation and ranking checks. Run `node scripts/evaluate-retrieval.mjs /path/to/labeled.json` against an authorized, de-identified export. Keep the export outside the repository.
+
+The input has two arrays. Each catalog entry needs a unique id, tenant, roles, active flag, version, currentVersion, name, sku, model and vector. Each query needs a tenant, role, text, model, vector and relevant document IDs in the relevant array. Use the same embedding model and dimensions throughout. The test file includes a minimal example.
+
+The comparison ranks lexical matches against reciprocal rank fusion of keyword and cosine matches. It preserves exact SKU priority. Scores are mean per-query recall at five. The benchmark reads precomputed vectors locally. It never writes an index, sends a provider request or changes a production reply. The synthetic test checks mechanics only. Evaluate the two approaches on held-out, human-labeled enquiries and review false matches before enabling any production retrieval change.

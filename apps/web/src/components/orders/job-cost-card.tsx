@@ -43,7 +43,9 @@ export function JobCostBody({ cost, className }: { cost: OrderJobCostDto; classN
   const { actual } = cost;
   const nothingYet = actual.total === 0;
   const losing = cost.marginLeft < 0;
-  const warn = cost.overBudget || losing;
+  const committedMargin = Math.round(cost.marginLeft * 100) - Math.round(cost.onOrder * 100);
+  const atRisk = !cost.priceRateMissing && !losing && cost.onOrder > 0 && committedMargin < 0;
+  const warn = cost.overBudget || losing || atRisk;
   const Icon = warn ? AlertTriangle : nothingYet ? PiggyBank : TrendingUp;
 
   const title = cost.overBudget
@@ -58,7 +60,7 @@ export function JobCostBody({ cost, className }: { cost: OrderJobCostDto; classN
     ? `It has cost ${money(actual.total)} so far against ${money(cost.quotedCost ?? 0)} quoted. You are warned past ${asPct(cost.alertPct)}, set in Costing rules.`
     : nothingYet
       ? 'Material issued, labour booked and bought-in costs for this order show up here as they happen.'
-      : cost.quotedCost == null
+      : cost.quotedCost == null || cost.quotedCost <= 0
         ? `The quote had no cost, so there is nothing to compare against. Spent so far: ${money(actual.total)}.`
         : `Spent ${money(actual.total)} of the ${money(cost.quotedCost)} the quote expected (${asPct(actual.total / cost.quotedCost)}).`;
 
@@ -142,6 +144,18 @@ export function JobCostBody({ cost, className }: { cost: OrderJobCostDto; classN
       {cost.onOrder > 0 && (
         <p className="mt-3 text-xs text-ink-muted">
           {money(cost.onOrder)} more is ordered from suppliers but has not arrived, so it is not counted yet.
+        </p>
+      )}
+      {atRisk && (
+        <p role="alert" className="mt-2 rounded-lg bg-danger-soft p-3 text-sm font-medium text-danger">
+          Open purchases would put this job {money(-committedMargin / 100)} below break-even.
+          Review the outstanding supplier orders before committing more spend.
+        </p>
+      )}
+      {!cost.priceRateMissing && cost.quotedCostComplete && cost.quotedMargin != null && cost.onOrder > 0 && (
+        <p className="mt-2 text-xs text-ink-muted">
+          Quoted margin {money(cost.quotedMargin)} · Margin after open purchases {money(committedMargin / 100)}.
+          Future labour and materials are excluded.
         </p>
       )}
       {cost.priceRateMissing && (

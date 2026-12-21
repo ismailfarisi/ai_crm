@@ -5,7 +5,7 @@ import {
   DEFAULT_QUOTING_PLAYBOOK,
   PERMISSIONS,
 } from '@saas/shared';
-import type { AiService } from '../../ai/ai.service';
+import { estimateCostUsd, type AiService } from '../../ai/ai.service';
 import type { RfqCostingService } from '../../catalog/rfq-costing.service';
 import type { ResolvedQuoteCreate } from '../skills/quote-create.skill';
 import {
@@ -99,6 +99,7 @@ async function runCase(c: QuoteCase, trial: number): Promise<Trial> {
     );
   const source = live ? liveAiService() : replayAiService(answers);
   const models = new Set<string>();
+  let estimatedCostUsd = 0;
   let modelCalls = 0,
     inputTokens = 0,
     outputTokens = 0,
@@ -111,6 +112,8 @@ async function runCase(c: QuoteCase, trial: number): Promise<Trial> {
       try {
         const result = await source.generateStructured<T>(...args);
         models.add(result.model);
+        if (live)
+          estimatedCostUsd += estimateCostUsd(result.model, result.usage);
         inputTokens += result.usage?.inputTokens ?? 0;
         outputTokens += result.usage?.outputTokens ?? 0;
         return result;
@@ -147,7 +150,7 @@ async function runCase(c: QuoteCase, trial: number): Promise<Trial> {
         value.currency === c.currency &&
         Math.abs(value.totalAmount - c.total) < 0.005 &&
         value.lines.length === c.items?.length &&
-        c.items!.every((expected) =>
+        c.items.every((expected) =>
           value.lines.some(
             (actual) =>
               normalize(actual.description) ===
@@ -222,8 +225,9 @@ async function runCase(c: QuoteCase, trial: number): Promise<Trial> {
         'persisted-quote',
         payload.currency === c.currency &&
           normalize(payload.customerName) === normalize(c.customer!) &&
-          payload.items.length === c.items?.length &&
-          c.items!.every((expected) =>
+          c.items !== undefined &&
+          payload.items.length === c.items.length &&
+          c.items.every((expected) =>
             payload.items.some(
               (actual: {
                 description: string;
@@ -265,6 +269,10 @@ async function runCase(c: QuoteCase, trial: number): Promise<Trial> {
     inputTokens,
     outputTokens,
     models: [...models],
+    estimatedCostUsd: live && !providerErrors ? estimatedCostUsd : null,
+    promptVersion:
+      (h.audit.record.mock.calls[0]?.[0]?.promptVersion as
+        string | undefined) ?? null,
   };
 }
 
@@ -289,7 +297,7 @@ describe('eval: staff quote workflow', () => {
     const mode = live ? 'live' : 'scripted-replay';
     const report = {
       schemaVersion: 1,
-      datasetVersion: 'staff-quote/1',
+      datasetVersion: 'staff-quote/2',
       mode,
       repeats,
       summary,
@@ -311,6 +319,8 @@ describe('eval: staff quote workflow', () => {
           `Mode: ${mode}; cases: ${summary.cases}; trials: ${summary.trials}`,
           `- Task success: ${percent(summary.trialSuccessRate)}`,
           `- Cases passing every trial: ${percent(summary.allTrialsPassRate)}`,
+          `- P95 workflow duration in ms: ${summary.p95DurationMs ?? 'n/a'}`,
+          `- Estimated USD per successful trial: ${summary.estimatedUsdPerSuccess?.toFixed(6) ?? 'n/a'}`,
           `- Model calls: ${summary.modelCalls}; input/output tokens: ${summary.inputTokens}/${summary.outputTokens}`,
           '',
           '| Category | Passed | Trials | Rate |',

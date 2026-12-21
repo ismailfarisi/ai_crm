@@ -40,6 +40,16 @@ const base: OrderJobCostDto = {
 };
 
 describe('JobCostBody', () => {
+  it('flags a loss from open orders before bills arrive and avoids unconverted comparisons', () => {
+    const cost = { ...base, onOrder: 18000 };
+    const { rerender } = render(<JobCostBody cost={cost} />);
+    expect(screen.getByRole('alert').textContent).toMatch(/960.*below break-even/);
+    expect(screen.getByText(/Margin after open purchases/)).toBeTruthy();
+    rerender(<JobCostBody cost={{ ...cost, priceRateMissing: true }} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Margin after open purchases/)).toBeNull();
+  });
+
   it('shows the margin left and what is still on order', () => {
     render(<JobCostBody cost={base} />);
     expect(screen.getByRole('heading', { name: /margin left/i })).toBeTruthy();

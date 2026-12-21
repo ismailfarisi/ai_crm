@@ -11,9 +11,16 @@ export interface Trial {
   inputTokens: number;
   outputTokens: number;
   models: string[];
+  estimatedCostUsd?: number | null;
+  promptVersion?: string | null;
 }
 
 export function summarizeTrials(trials: Trial[]) {
+  const durations = trials.map((t) => t.durationMs).sort((a, b) => a - b);
+  const estimatedCostUsd =
+    trials.length && trials.every((t) => t.estimatedCostUsd != null)
+      ? trials.reduce((sum, t) => sum + (t.estimatedCostUsd ?? 0), 0)
+      : null;
   const groups = new Map<string, Trial[]>();
   for (const trial of trials) {
     const group = groups.get(trial.caseId) ?? [];
@@ -36,6 +43,10 @@ export function summarizeTrials(trials: Trial[]) {
   );
   return {
     trials: trials.length,
+    p95DurationMs: durations[Math.ceil(durations.length * 0.95) - 1] ?? null,
+    estimatedCostUsd,
+    estimatedUsdPerSuccess:
+      estimatedCostUsd === null ? null : rate(estimatedCostUsd, passed),
     cases: groups.size,
     passed,
     trialSuccessRate: rate(passed, trials.length),
