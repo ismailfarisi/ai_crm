@@ -1,3 +1,4 @@
+import { semanticScores } from './quote-embeddings';
 import {
   Body,
   Controller,
@@ -61,6 +62,10 @@ export function rankHistory(
   extra: string[],
 ): QuoteHistoryMatch[] {
   const raw = words(query);
+  const semantic = semanticScores(
+    query,
+    rows.map((row) => row.description),
+  );
   const vectors = rows.map(
     (r) => new Set(words(r.description + ' ' + (r.sku ?? '')).map(concept)),
   );
@@ -92,13 +97,17 @@ export function rankHistory(
           ? 'phrase'
           : literal
             ? 'terms'
-            : 'related';
+            : cosine > 0
+              ? 'related'
+              : 'semantic';
       return {
         score: sku
           ? 4
           : phrase
             ? 3
-            : cosine + (literal / Math.max(1, raw.length)) * 0.1,
+            : 0.65 * cosine +
+              0.35 * semantic[i] +
+              (literal / Math.max(1, raw.length)) * 0.1,
         match: { ...row, acceptedAt: row.acceptedAt.toISOString(), reason },
       };
     })
@@ -170,10 +179,17 @@ export class QuoteHistoryController {
     ];
     const rows = await this.quotes.query<Candidate[]>(
       `
+ WITH eligible AS (
  SELECT q.id AS "quoteId", q.quote_number AS "quoteNumber", q.version,
  q.accepted_at AS "acceptedAt", q.currency, item->>'description' AS description,
  item->>'sku' AS sku, item->>'uom' AS uom, item->'quantity' AS quantity,
- item->'unitPrice' AS "unitPrice", item->'discount' AS discount
+ item->'unitPrice' AS "unitPrice", item->'discount' AS discount,
+ row_number() OVER (ORDER BY q.accepted_at DESC,q.id,pos) AS recent,
+ row_number() OVER (ORDER BY
+ coalesce(lower(item->>'sku')=lower($3),false) DESC,
+ (lower(item->>'description')=lower($3)) DESC,
+ (SELECT count(*) FROM unnest($4::text[]) AS term WHERE term=ANY(doc.tokens)) DESC,
+ q.accepted_at DESC,q.id,pos) AS relevance
  FROM quotes q CROSS JOIN LATERAL jsonb_array_elements(q.items) WITH ORDINALITY AS lines(item,pos)
  CROSS JOIN LATERAL (
    SELECT regexp_split_to_array(lower(concat_ws(' ',item->>'description',item->>'sku')), '[^[:alnum:]]+') AS tokens
@@ -181,13 +197,10 @@ export class QuoteHistoryController {
  WHERE q.tenant_id=$1 AND q.status='APPROVED' AND q.accepted_at IS NOT NULL
  AND q.superseded_at IS NULL AND ($2::uuid IS NULL OR q.id<>$2)
  AND item->>'type'='product' AND item->>'description' IS NOT NULL
- AND (lower(item->>'sku')=lower($3) OR lower(item->>'description')=lower($3)
- OR doc.tokens && $4::text[])
- ORDER BY coalesce(lower(item->>'sku')=lower($3),false) DESC,
- (lower(item->>'description')=lower($3)) DESC,
- (SELECT count(*) FROM unnest($4::text[]) AS term WHERE term=ANY(doc.tokens)) DESC,
- q.accepted_at DESC,q.id,pos
- LIMIT 100`,
+ )
+ SELECT "quoteId","quoteNumber",version,"acceptedAt",currency,description,sku,uom,quantity,"unitPrice",discount
+ FROM eligible WHERE relevance <= 100 OR recent <= 400
+ ORDER BY recent`,
       [user.organizationId, excludeQuoteId ?? null, query, terms],
     );
     return { matches: rankHistory(rows, query, extra), expansion: state };
