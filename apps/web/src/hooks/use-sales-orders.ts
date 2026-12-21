@@ -31,11 +31,12 @@ export function useSalesOrderCosts(id: string | null, enabled: boolean) {
   });
 }
 
-export function useQuoteSalesOrder(quoteId: string | undefined, enabled: boolean) {
+export function useQuoteSalesOrder(quoteId: string | undefined, enabled: boolean, recovering = false) {
   return useQuery({
     queryKey: queryKeys.quoteSalesOrder(quoteId ?? ''),
     queryFn: () => api.salesOrders.forQuote(quoteId as string),
     enabled: Boolean(quoteId) && enabled,
+    refetchInterval: (query) => recovering && !query.state.data?.order ? 30_000 : false,
   });
 }
 

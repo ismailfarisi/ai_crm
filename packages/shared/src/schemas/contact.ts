@@ -46,7 +46,7 @@ const optionalText = (max: number) =>
     .nullish()
     .transform((v) => (v == null || v === '' ? null : v));
 
-export const createContactSchema = z.object({
+const contactFields = z.object({
   firstName: z.string().trim().min(1, 'First name is required').max(80),
   lastName: z.string().trim().min(1, 'Last name is required').max(80),
   email: z
@@ -60,8 +60,8 @@ export const createContactSchema = z.object({
   phone: optionalText(40),
   company: optionalText(120),
   jobTitle: optionalText(120),
-  status: z.enum(CONTACT_STATUSES).default('lead'),
-  source: z.enum(CONTACT_SOURCES).default('other'),
+  status: z.enum(CONTACT_STATUSES),
+  source: z.enum(CONTACT_SOURCES),
   notes: optionalText(5000),
   ownerId: z
     .string()
@@ -71,7 +71,13 @@ export const createContactSchema = z.object({
     .refine((v) => v === null || z.uuid().safeParse(v).success, 'Select a valid owner'),
 });
 
-export const updateContactSchema = createContactSchema.partial();
+// Defaults belong only on creation. Zod applies nested defaults even in partial schemas.
+export const createContactSchema = contactFields.extend({
+  status: contactFields.shape.status.default('lead'),
+  source: contactFields.shape.source.default('other'),
+});
+
+export const updateContactSchema = contactFields.partial();
 
 export const contactQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

@@ -21,6 +21,8 @@ import type {
 import { reviewPoints } from '../../catalog/rfq-draft-notes';
 import type { ChannelSkill, SkillContext } from './skill.types';
 
+const packagingKind = rfqItemSpecSchema.pick({ kind: true });
+
 const slotSchema = z.object({
   customerQuery: z.string().optional(),
   title: z.string().optional(),
@@ -197,9 +199,20 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
 
     for (const l of rawLines) {
       const description = l.itemQuery!.trim();
-      // Under one piece after rounding counts as not given, so it is asked for.
-      const rounded = l.qty ? Math.round(l.qty) : 0;
-      const quantity = rounded >= 1 ? rounded : undefined;
+      const quantity = l.qty;
+      // The full spec may itself be invalid because of a fractional piece count.
+      const kind = packagingKind.safeParse(l.packaging);
+      if (
+        kind.success &&
+        kind.data.kind !== 'other' &&
+        quantity != null &&
+        !Number.isInteger(quantity)
+      ) {
+        questions.push(
+          `How many whole pieces of "${description}" should I quote?`,
+        );
+        continue;
+      }
       const spec = rfqItemSpecSchema.safeParse(l.packaging);
       const rfq =
         spec.success && spec.data.kind !== 'other' ? this.rfq : undefined;
@@ -291,6 +304,13 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
       );
     }
 
+    const asked = parsed.data.currency?.trim().toUpperCase() || undefined;
+    if (statedPrices && pricedCurrency && asked && asked !== pricedCurrency) {
+      questions.push(
+        `The template prices are in ${pricedCurrency} and your prices are in ${asked}. What are the stated unit prices in ${pricedCurrency}, or the template unit prices in ${asked}?`,
+      );
+    }
+
     if (questions.length > 0) {
       return {
         kind: 'question',
@@ -306,12 +326,11 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
       (sum, line) => sum + line.subtotal,
       0,
     );
-    const asked = parsed.data.currency?.toUpperCase();
     // Costed lines are in the template's currency; a quote cannot mix two.
     const currency = pricedCurrency ?? asked ?? 'USD';
     if (pricedCurrency && asked && asked !== pricedCurrency) {
       notes.push(
-        `Costed in ${pricedCurrency}, the currency of the costing templates, not ${asked}. Prices you gave are taken as ${pricedCurrency}.`,
+        `Costed in ${pricedCurrency}, the currency of the costing templates, not ${asked}.`,
       );
     } else if (pricedCurrency && statedPrices && !asked) {
       notes.push(`Prices you gave are taken as ${pricedCurrency}.`);

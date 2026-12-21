@@ -49,8 +49,11 @@ dc up -d --no-deps --force-recreate api worker web marketing
 dc up -d caddy
 
 for i in $(seq 1 60); do
-  if curl -fsS -o /dev/null http://127.0.0.1:4100/api/v1/health; then
-    echo "api healthy"
+  if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:4100/api/v1/health &&
+    curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:3100/login &&
+    curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:3200/ &&
+    dc exec -T worker node -e 'fetch("http://127.0.0.1:9465/", {signal: AbortSignal.timeout(3000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'; then
+    echo "API, web, marketing and Temporal workers ready"
     break
   fi
   [ "$i" = 60 ] && { dc logs --tail=80 api; exit 1; }

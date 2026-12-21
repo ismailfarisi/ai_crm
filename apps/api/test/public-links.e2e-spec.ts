@@ -1,8 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { SchedulerRegistry } from '@nestjs/schedule';
+import { DataSource } from 'typeorm';
+import { TenantContextService } from '../src/common/context/tenant-context.service';
+import { InvoicesService } from '../src/modules/quotes/invoices.service';
+import { QuoteOrderRecoveryService } from '../src/modules/quotes/quote-order-recovery.service';
+import { QuotesService } from '../src/modules/quotes/quotes.service';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { App } from 'supertest/types';
 import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
 import type { AppConfig } from '../src/config/configuration';
@@ -18,7 +22,7 @@ import { AppModule } from './../src/app.module';
  * row belongs to. Run as the NOBYPASSRLS app role, as in CI and production.
  */
 describe('Public links (e2e)', () => {
-  let app: INestApplication<App>;
+  let app: NestExpressApplication;
   let cookie: string;
 
   const TIMEOUT = 60_000;
@@ -41,6 +45,8 @@ describe('Public links (e2e)', () => {
     app.use(cookieParser());
     app.set('trust proxy', 1);
     await app.init();
+    // Drive the scheduled attempts explicitly, independent of minute boundaries.
+    app.get(SchedulerRegistry).getCronJob('quote-order-recovery').stop();
 
     const register = await request(app.getHttpServer())
       .post(`${api}/auth/register`)
@@ -89,6 +95,71 @@ describe('Public links (e2e)', () => {
     },
     TIMEOUT,
   );
+
+  it('recovers rolled-back staff provisioning once across concurrent workers', async () => {
+    const db = app.get(DataSource);
+    const context = app.get(TenantContextService);
+    const recovery = app.get(QuoteOrderRecoveryService);
+    const invoices = app.get(InvoicesService);
+    const quote = await post('/quotes', {
+      title: 'Order recovery',
+      customerName: 'Recovery test',
+      items: [{ id: 'test', type: 'product', description: 'Box', quantity: 2, unitPrice: 120, subtotal: 240 }],
+    }).expect(201);
+    const { id, tenantId } = quote.body;
+    await post(`/quotes/${id}/signal`, { action: 'APPROVE' }).expect(201);
+
+    const create = invoices.createFromQuote.bind(invoices);
+    const fail = jest.spyOn(invoices, 'createFromQuote').mockImplementationOnce(async (...args) => {
+      const result = await create(...args);
+      if (result.invoicesRaised.length !== 1) throw new Error('Expected an invoice');
+      throw new Error('Simulated failure before commit');
+    });
+    try {
+      const accepted = await post(`/quotes/${id}/mark-accepted`, { name: 'Signed PO' }).expect(201);
+      expect(accepted.body.orderRetryAt).toBeTruthy();
+      expect(fail).toHaveBeenCalledTimes(1);
+      await expect(fail.mock.results[0].value).rejects.toThrow('Simulated failure before commit');
+    } finally {
+      fail.mockRestore();
+    }
+
+    const foreignTenant = '11111111-1111-4111-8111-111111111111';
+    await expect(context.runWithTenant(foreignTenant, () =>
+      app.get(QuotesService).provisionAcceptedQuote(foreignTenant, id),
+    )).rejects.toThrow(/not found/i);
+
+    const counts = () => context.runWithTenant(tenantId, () => db.query(
+      `SELECT (SELECT count(*)::int FROM sales_orders WHERE quote_id = $1) AS orders,
+              (SELECT count(*)::int FROM invoices WHERE quote_id = $1) AS invoices`, [id],
+    ));
+    expect(await counts()).toEqual([{ orders: 0, invoices: 0 }]);
+    const due = () => context.runWithTenant(tenantId, () => db.query(
+      'UPDATE quotes SET order_retry_at = now() WHERE id = $1 AND order_retry_at IS NOT NULL', [id],
+    ));
+    await due();
+    const attempt = jest.spyOn(app.get(QuotesService), 'provisionAcceptedQuote');
+    try {
+      attempt.mockRejectedValueOnce(new Error('Still unavailable'));
+      await recovery.recover();
+      const pending = await get(`/quotes/${id}`).expect(200);
+      expect(pending.body.orderRetryCount).toBe(1);
+      expect(Date.parse(pending.body.orderRetryAt)).toBeGreaterThan(Date.now());
+      await recovery.recover();
+      expect(attempt).toHaveBeenCalledTimes(1);
+      await due();
+      await Promise.all([recovery.recover(), recovery.recover()]);
+      expect(attempt).toHaveBeenCalledTimes(2);
+      expect(attempt).toHaveBeenLastCalledWith(tenantId, id);
+      await context.runWithTenant(tenantId, () => app.get(QuotesService).provisionAcceptedQuote(tenantId, id));
+      expect(await counts()).toEqual([{ orders: 1, invoices: 1 }]);
+      const done = await get(`/quotes/${id}`).expect(200);
+      expect(done.body.orderRetryAt).toBeNull();
+      expect(done.body.orderRetryCount).toBe(0);
+    } finally {
+      attempt.mockRestore();
+    }
+  }, TIMEOUT);
 
   it(
     'accepts a quote from its link, once',

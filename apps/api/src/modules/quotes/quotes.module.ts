@@ -1,3 +1,4 @@
+import { QuoteOrderRecoveryService } from './quote-order-recovery.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Quote } from './entities/quote.entity';
@@ -68,6 +69,7 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
   ],
   controllers: [QuotesController, PublicQuotesController, QuoteProofsController],
   providers: [
+    QuoteOrderRecoveryService,
     QuotesService,
     InvoicesService,
     InvoicePdfService,

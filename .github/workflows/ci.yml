@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [master]
+  workflow_call:
   pull_request:
 
 concurrency:
@@ -58,6 +57,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter shared build
       - run: pnpm test
+        env:
+          EVAL_REPORT_PATH: ${{ github.workspace }}/apps/api/test-results/ai-evals/quote-workflow.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quote-evals-replay
+          path: apps/api/test-results/ai-evals/quote-workflow.json
+          if-no-files-found: warn
+          retention-days: 14
 
   # Reported, not enforced. `pnpm lint` currently fails on roughly 300
   # pre-existing errors across the api and web apps, and a check that is red
@@ -117,3 +125,9 @@ jobs:
         run: pnpm seed
       - name: Trial balance sums to zero
         run: pnpm check:books
+
+      - name: Public quote acceptance and concurrent order recovery
+        env:
+          NODE_ENV: test
+          DB_NAME: crm_test
+        run: pnpm --filter api exec jest --config ./test/jest-e2e.json --runInBand public-links --forceExit

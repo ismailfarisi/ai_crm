@@ -174,6 +174,10 @@ describe('useBoardColumns', () => {
       wrapper: createWrapper(),
     });
 
+    await waitFor(() => {
+      expect(result.current.columns.some((c) => c.id === 'col-qc')).toBe(true);
+    });
+
     await act(async () => {
       await result.current.deleteColumn('col-qc');
     });

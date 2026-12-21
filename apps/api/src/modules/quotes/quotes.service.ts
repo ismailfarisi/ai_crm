@@ -747,7 +747,7 @@ export class QuotesService {
           // is idempotent, so for an accepted quote this only fills in an
           // order that is missing.
           const { invoicesRaised } = quote.acceptedAt
-            ? await this.invoicesService.createFromQuote(
+            ? await this.createOrderAndClearRetry(
                 tenantId,
                 quote,
                 manager,
@@ -804,7 +804,7 @@ export class QuotesService {
         // now; the rest wait for acceptance. Same transaction, so if that
         // order cannot be created the approval rolls back with it.
         const { invoicesRaised } = quote.acceptedAt
-          ? await this.invoicesService.createFromQuote(tenantId, quote, manager)
+          ? await this.createOrderAndClearRetry(tenantId, quote, manager)
           : { invoicesRaised: [] as Invoice[] };
         await this.approvalNotifier?.decided(
           {
@@ -851,7 +851,7 @@ export class QuotesService {
         ) {
           return { quote, invoicesRaised: [] as Invoice[], ready: false };
         }
-        const { invoicesRaised } = await this.invoicesService.createFromQuote(
+        const { invoicesRaised } = await this.createOrderAndClearRetry(
           tenantId,
           quote,
           manager,
@@ -860,6 +860,24 @@ export class QuotesService {
       });
     await this.emitInvoicesIssued(tenantId, quote, invoicesRaised);
     return ready;
+  }
+
+  private async createOrderAndClearRetry(
+    tenantId: string,
+    quote: Quote,
+    manager: EntityManager,
+  ) {
+    const result = await this.invoicesService.createFromQuote(tenantId, quote, manager);
+    // The locked quote, order, invoices and acknowledgement commit together.
+    if (quote.orderRetryAt) {
+      await manager.getRepository(Quote).update(
+        { id: quote.id, tenantId },
+        { orderRetryAt: null, orderRetryCount: 0 },
+      );
+      quote.orderRetryAt = null;
+      quote.orderRetryCount = 0;
+    }
+    return result;
   }
 
   private async emitInvoicesIssued(

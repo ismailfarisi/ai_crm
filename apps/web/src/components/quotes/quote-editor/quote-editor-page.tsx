@@ -201,6 +201,7 @@ export function QuoteEditorPage({
     initialQuote?.billingSchedule ?? null,
   );
   const [acceptance, setAcceptance] = useState({
+    orderRetryAt: initialQuote?.orderRetryAt ?? null,
     acceptedAt: initialQuote?.acceptedAt ?? null,
     acceptedByName: initialQuote?.acceptedByName ?? null,
     supersededAt: initialQuote?.supersededAt ?? null,
@@ -276,6 +277,7 @@ export function QuoteEditorPage({
             setBillingSchedule(loaded.billingSchedule);
             setBaseline(editableSnapshot(loaded));
             setAcceptance({
+              orderRetryAt: q.orderRetryAt ?? null,
               acceptedAt: q.acceptedAt ?? null,
               acceptedByName: q.acceptedByName ?? null,
               supersededAt: q.supersededAt ?? null,
@@ -887,13 +889,14 @@ export function QuoteEditorPage({
         <QuoteCustomerPanel
           quoteId={id}
           status={status}
+          orderRetryAt={acceptance.orderRetryAt}
           acceptedAt={acceptance.acceptedAt}
           acceptedByName={acceptance.acceptedByName}
           supersededAt={acceptance.supersededAt}
           version={acceptance.version}
           hasUnsavedChanges={hasUnsavedChanges}
-          onAccepted={(acceptedAt, acceptedByName) =>
-            setAcceptance((prev) => ({ ...prev, acceptedAt, acceptedByName }))
+          onAccepted={(acceptedAt, acceptedByName, orderRetryAt) =>
+            setAcceptance((prev) => ({ ...prev, acceptedAt, acceptedByName, orderRetryAt }))
           }
           dialog={customerDialog}
           onDialogChange={setCustomerDialog}

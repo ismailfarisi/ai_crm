@@ -23,7 +23,14 @@ env:
   INSTANCE_ID: i-0d08c5de5083638bf
 
 jobs:
+  verify:
+    if: github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: verify
     runs-on: ubuntu-latest
     strategy:
       matrix:

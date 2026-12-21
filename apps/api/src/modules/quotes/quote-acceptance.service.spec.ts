@@ -257,6 +257,18 @@ describe('QuoteAcceptanceService', () => {
     expect(quote.acceptanceTokenHash).toBeNull();
   });
 
+  it('persists the retry deadline before any post-acceptance work', async () => {
+    const audit = { record: jest.fn() };
+    const { service, quote, quotesService } = makeService({}, { audit });
+    const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);
+    audit.record.mockImplementationOnce(async () => {
+      expect(quote.orderRetryAt.getTime()).toBe(quote.acceptedAt.getTime() + 60_000);
+    });
+    await service.accept(token, { name: 'Jo Bloggs' }, undefined);
+    expect(audit.record).toHaveBeenCalled();
+    expect(quotesService.provisionAcceptedQuote).toHaveBeenCalledTimes(1);
+  });
+
   // The customer still said yes even if their order fails to appear.
   it('keeps the acceptance when the order cannot be raised', async () => {
     const { service, quote, quotesService } = makeService();
