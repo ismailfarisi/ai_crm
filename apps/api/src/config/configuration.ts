@@ -124,6 +124,9 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   // Must exactly match an Authorised redirect URI on the OAuth client.
   // Defaults to <PUBLIC_API_URL>/email/oauth/google/callback.
+  GMAIL_PUSH_TOPIC: z.string().optional(),
+  GMAIL_PUSH_AUDIENCE: z.string().optional(),
+  GMAIL_PUSH_SERVICE_ACCOUNT: z.string().optional(),
   GOOGLE_OAUTH_REDIRECT_URI: z.string().optional(),
 
   // Mail (see modules/mail — providers are switchable via this enum)
@@ -328,6 +331,9 @@ export function configuration() {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
       redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI,
+      pushTopic: env.GMAIL_PUSH_TOPIC,
+      pushAudience: env.GMAIL_PUSH_AUDIENCE,
+      pushServiceAccount: env.GMAIL_PUSH_SERVICE_ACCOUNT,
     },
     storage: {
       provider: env.STORAGE_PROVIDER,

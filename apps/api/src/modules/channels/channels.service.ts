@@ -370,6 +370,7 @@ export class ChannelsService {
     orgId: string,
     actorId: string,
     dto: SendMessageDto,
+    privateReply = false,
   ): Promise<ChannelMessage> {
     const config = await this.configRepo.findOne({
       where: { organizationId: orgId, provider: dto.provider },
@@ -399,10 +400,10 @@ export class ChannelsService {
         direction: MessageDirection.OUTBOUND,
         sender: actorId,
         recipient: dto.recipient,
-        body: dto.body,
+        body: privateReply ? '[Private assistant response]' : dto.body,
         metadata: {
           externalId: result.externalId,
-          rawResponse: result.rawResponse,
+          rawResponse: privateReply ? undefined : result.rawResponse,
           actorId,
           subject: dto.subject,
           ...(dto.template ? { template: dto.template.name } : {}),
@@ -420,9 +421,9 @@ export class ChannelsService {
         direction: MessageDirection.OUTBOUND,
         sender: actorId,
         recipient: dto.recipient,
-        body: dto.body,
+        body: privateReply ? '[Private assistant response]' : dto.body,
         metadata: {
-          error: err.message || String(err),
+          error: privateReply ? 'Private reply failed' : err.message || String(err),
           actorId,
           subject: dto.subject,
           ...dto.metadata,
@@ -659,6 +660,9 @@ export class ChannelsService {
         ? String(parsed.externalMessageId).slice(0, 255)
         : null;
 
+      const privateInput = await this.channelCommandService.privateInput?.(
+        orgId, provider, parsed.senderIdentifier, parsed.body, !!parsed.voiceId,
+      );
       let saved: ChannelMessage;
       try {
         saved = await this.messageRepo.save(
@@ -669,12 +673,12 @@ export class ChannelsService {
             direction: MessageDirection.INBOUND,
             sender: parsed.senderIdentifier,
             recipient: orgId,
-            body: parsed.body,
+            body: privateInput ? '[Private assistant request]' : parsed.body,
             externalMessageId,
             metadata: {
               externalId: parsed.externalMessageId,
-              rawPayload: parsed.rawPayload,
-              ...(parsed.files?.length
+              rawPayload: privateInput ? undefined : parsed.rawPayload,
+              ...(!privateInput && parsed.files?.length
                 ? { files: parsed.files.map(toStoredFile) }
                 : {}),
             },
@@ -715,12 +719,12 @@ export class ChannelsService {
 
       if (commandResult.handled) {
         saved.metadata = {
-          ...saved.metadata,
+          ...(commandResult.privateReply ? {externalId: parsed.externalMessageId} : saved.metadata),
           staffUserId: commandResult.userId,
         };
         await this.messageRepo.update(
           { id: saved.id },
-          { metadata: saved.metadata },
+          { metadata: saved.metadata, ...(commandResult.privateReply ? {body:'[Private assistant request]'} : {}) },
         );
 
         if (commandResult.reply && commandResult.userId) {
@@ -729,9 +733,9 @@ export class ChannelsService {
             provider,
             recipient: parsed.senderIdentifier,
             body: commandResult.reply.body,
-          });
+          }, commandResult.privateReply);
         }
-        this.keepFilesInBackground(orgId, provider, saved.id, parsed.files);
+        if (!privateInput && !commandResult.privateReply) this.keepFilesInBackground(orgId, provider, saved.id, parsed.files);
         return { success: true };
       }
 

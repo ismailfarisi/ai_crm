@@ -722,6 +722,27 @@ describe('ChannelsService', () => {
       expect(messages[0].metadata.staffUserId).toBe('staff-user-1');
     });
 
+    it('keeps private staff requests, replies and provider echoes out of shared history', async () => {
+      const channelCommandService = {
+        privateInput: jest.fn().mockResolvedValue(true),
+        handleInboundMessage: jest.fn().mockResolvedValue({
+          handled: true, privateReply: true, userId: 'staff-1', reply: { body: 'Private Gmail data' },
+        }),
+      };
+      const { service, messages } = makeService({ channelCommandService });
+      await service.saveConfig(orgId, ChannelProviderType.TELEGRAM, true, { botToken: 'test' });
+      global.fetch = jest.fn().mockResolvedValue({
+        json: async () => ({ ok: true, result: { message_id: 12, text: 'Private Gmail data' } }),
+      } as any);
+      await service.processInboundWebhook(orgId, ChannelProviderType.TELEGRAM, {}, {
+        message: { message_id: 11, chat: {id: 42, type: 'private'}, text: 'Check Gmail from Secret' },
+      });
+      expect(JSON.stringify((global.fetch as jest.Mock).mock.calls)).toContain('Private Gmail data');
+      expect(JSON.stringify(messages)).not.toContain('Private Gmail data');
+      expect(JSON.stringify(messages)).not.toContain('Secret');
+      expect(messages).toHaveLength(2);
+    });
+
     it('records both inbound and outbound messages with contactId when a staff command handled the message', async () => {
       const channelCommandService = {
         handleInboundMessage: jest.fn().mockResolvedValue({
