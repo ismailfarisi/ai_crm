@@ -8,6 +8,7 @@ import { DataSource, DeepPartial, ILike, IsNull, Repository } from 'typeorm';
 import {
   compileExpression,
   ExpressionError,
+  OPEN_PURCHASE_ORDER_STATUSES,
   type CatalogSearchPayload,
   type DerivedVariable,
   type TemplateMaterial,
@@ -83,8 +84,62 @@ export class CatalogService {
     payload: UpdateMaterialPayload,
   ): Promise<Material> {
     const material = await this.findMaterial(tenantId, id);
+    if (payload.uom !== undefined && payload.uom !== material.uom) {
+      await this.assertUomChangeable(tenantId, material);
+    }
     Object.assign(material, payload);
+    // The patch alone can pass while the result does not: clearing a
+    // dimension on a sheet material says nothing about `uom`. Checked on the
+    // merged material, as the import path does.
+    if (
+      material.uom === 'SHEET' &&
+      (material.sheetWidthMm == null || material.sheetHeightMm == null)
+    ) {
+      throw new BadRequestException(
+        'Sheet materials need a sheet width and height',
+      );
+    }
     return this.materials.save(material);
+  }
+
+  /**
+   * Stock on the shelf and quantities on open orders are counted in the
+   * material's unit. Changing the unit under them would turn 500 sheets into
+   * 500 kg without anything being weighed.
+   */
+  private async assertUomChangeable(
+    tenantId: string,
+    material: Material,
+  ): Promise<void> {
+    const stock: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM "stock_items"
+        WHERE "tenant_id" = $1 AND "material_id" = $2
+          AND ("qty_on_hand" <> 0 OR "qty_on_order" <> 0 OR "qty_reserved" <> 0)
+        LIMIT 1`,
+      [tenantId, material.id],
+    );
+    if (stock.length) {
+      throw new BadRequestException(
+        `"${material.name}" has stock counted in ${material.uom.toLowerCase()}. Write it off or use it up before changing its unit, or add a new material.`,
+      );
+    }
+    const orders: { po_number: string }[] = await this.dataSource.query(
+      `SELECT DISTINCT po."po_number"
+         FROM "purchase_order_lines" line
+         JOIN "purchase_orders" po ON po."id" = line."purchase_order_id"
+        WHERE line."tenant_id" = $1 AND line."material_id" = $2
+          AND po."deletedAt" IS NULL
+          AND po."status"::text = ANY($3::text[])
+        LIMIT 5`,
+      [tenantId, material.id, OPEN_PURCHASE_ORDER_STATUSES],
+    );
+    if (orders.length) {
+      throw new BadRequestException(
+        `"${material.name}" is on open purchase orders (${orders
+          .map((o) => o.po_number)
+          .join(', ')}) in ${material.uom.toLowerCase()}. Receive or cancel them before changing its unit.`,
+      );
+    }
   }
 
   async deleteMaterial(tenantId: string, id: string): Promise<void> {
