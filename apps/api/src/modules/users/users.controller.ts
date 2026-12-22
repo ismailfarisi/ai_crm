@@ -68,8 +68,7 @@ export class UsersController {
   ): Promise<UserDto> {
     return this.users.assignRoles(
       user.organizationId,
-      user.id,
-      user.level,
+      user,
       id,
       input,
     );
@@ -87,8 +86,7 @@ export class UsersController {
   ): Promise<UserDto> {
     return this.users.assignTeam(
       user.organizationId,
-      user.id,
-      user.level,
+      user,
       id,
       input.teamId,
     );
@@ -104,8 +102,7 @@ export class UsersController {
   ): Promise<UserDto> {
     return this.users.setActive(
       user.organizationId,
-      user.id,
-      user.level,
+      user,
       id,
       input.isActive,
     );

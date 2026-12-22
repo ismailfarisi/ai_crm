@@ -15,12 +15,52 @@ const adminRole = {
   id: '33333333-3333-3333-3333-333333333333',
   name: 'Admin',
   level: 10,
+  isSystem: true,
+  grantsAllPermissions: false,
+  permissions: [],
 };
 const ownerRole = {
   id: '55555555-5555-5555-5555-555555555555',
   name: 'Owner',
   level: 0,
+  isSystem: true,
+  grantsAllPermissions: true,
+  permissions: [],
 };
+const memberRole = {
+  id: '66666666-6666-6666-6666-666666666666',
+  name: 'Member',
+  level: 30,
+  isSystem: true,
+  grantsAllPermissions: false,
+  permissions: [],
+};
+// Custom roles all sit at level 100, below every system role.
+const billingRole = {
+  id: '77777777-7777-7777-7777-777777777777',
+  name: 'Billing clerk',
+  level: 100,
+  isSystem: false,
+  grantsAllPermissions: false,
+  permissions: [{ key: 'org:manage_billing' }, { key: 'contact:read' }],
+};
+
+const ownerActor = {
+  id: 'actor-1',
+  level: 0,
+  isOwner: true,
+  permissions: [],
+  firstName: 'Ada',
+  lastName: 'Owner',
+};
+const adminActor = {
+  id: 'actor-2',
+  level: 10,
+  isOwner: false,
+  permissions: ['contact:read', 'user:create'],
+  firstName: 'Ann',
+  lastName: 'Admin',
+} as never as typeof ownerActor;
 
 const configStub = {
   get: jest.fn((key: string) => {
@@ -105,12 +145,7 @@ describe('InvitationsService', () => {
   });
 
   describe('createInvitation', () => {
-    const actor = {
-      id: 'actor-1',
-      level: 0,
-      firstName: 'Ada',
-      lastName: 'Owner',
-    };
+    const actor = ownerActor;
     const input = {
       email: 'new@example.com',
       firstName: 'New',
@@ -150,8 +185,34 @@ describe('InvitationsService', () => {
       const service = makeService({ rbac });
       // An admin (level 10) trying to invite someone into Owner (level 0).
       await expect(
-        service.createInvitation(ORG_ID, { ...actor, level: 10 }, input),
+        service.createInvitation(ORG_ID, adminActor, input),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('blocks inviting into a custom role with permissions the actor lacks', async () => {
+      // Custom roles sit at level 100, so the level rule alone let an admin
+      // hand out org:manage_billing.
+      const rbac = { findRolesByIds: jest.fn().mockResolvedValue([billingRole]) };
+      const service = makeService({ rbac });
+      await expect(
+        service.createInvitation(ORG_ID, adminActor, {
+          ...input,
+          roleIds: [billingRole.id],
+        }),
+      ).rejects.toThrow(/org:manage_billing/);
+      expect(mail.sendInvite).not.toHaveBeenCalled();
+    });
+
+    it('lets an actor invite into a custom role whose permissions they hold', async () => {
+      const clerk = { ...billingRole, permissions: [{ key: 'contact:read' }] };
+      const rbac = { findRolesByIds: jest.fn().mockResolvedValue([clerk]) };
+      const service = makeService({ rbac });
+      await expect(
+        service.createInvitation(ORG_ID, adminActor, {
+          ...input,
+          roleIds: [clerk.id],
+        }),
+      ).resolves.toMatchObject({ email: 'new@example.com' });
     });
 
     it('rejects an unknown team', async () => {
@@ -160,6 +221,82 @@ describe('InvitationsService', () => {
       await expect(
         service.createInvitation(ORG_ID, actor, { ...input, teamId: TEAM_ID }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('resendInvitation', () => {
+    const pending = (overrides: Record<string, unknown> = {}) => ({
+      id: 'inv-1',
+      email: 'new@example.com',
+      firstName: 'New',
+      lastName: 'Person',
+      roleIds: [ownerRole.id],
+      teamId: null,
+      tenantId: ORG_ID,
+      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: new Date(),
+      tokenHash: 'hash',
+      ...overrides,
+    });
+
+    function serviceWith(invitation: unknown, roles: unknown[]) {
+      const invitations = {
+        findOne: jest.fn().mockResolvedValue(invitation),
+        save: jest.fn(async (inv) => inv),
+      };
+      const rbac = { findRolesByIds: jest.fn().mockResolvedValue(roles) };
+      return {
+        invitations,
+        service: makeService({ invitations, rbac }),
+      };
+    }
+
+    it('refuses an admin re-sending an Owner invite, and hands back no link', async () => {
+      const { service, invitations } = serviceWith(pending(), [ownerRole]);
+      await expect(
+        service.resendInvitation(ORG_ID, 'inv-1', adminActor),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(invitations.save).not.toHaveBeenCalled();
+      expect(mail.sendInvite).not.toHaveBeenCalled();
+    });
+
+    it('refuses re-sending a custom role carrying permissions the actor lacks', async () => {
+      const { service } = serviceWith(
+        pending({ roleIds: [billingRole.id] }),
+        [billingRole],
+      );
+      await expect(
+        service.resendInvitation(ORG_ID, 'inv-1', adminActor),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(mail.sendInvite).not.toHaveBeenCalled();
+    });
+
+    it('does not revive an expired invite', async () => {
+      const { service, invitations } = serviceWith(
+        pending({
+          roleIds: [memberRole.id],
+          expiresAt: new Date(Date.now() - 1000),
+        }),
+        [memberRole],
+      );
+      await expect(
+        service.resendInvitation(ORG_ID, 'inv-1', ownerActor),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(invitations.save).not.toHaveBeenCalled();
+      expect(mail.sendInvite).not.toHaveBeenCalled();
+    });
+
+    it('re-sends a live invite the actor may grant, with a fresh link', async () => {
+      const { service, invitations } = serviceWith(
+        pending({ roleIds: [memberRole.id] }),
+        [memberRole],
+      );
+      const dto = await service.resendInvitation(ORG_ID, 'inv-1', adminActor);
+      expect(dto.acceptUrl).toContain('/accept-invite?token=');
+      expect(invitations.save).toHaveBeenCalled();
+      expect(mail.sendInvite).toHaveBeenCalledWith(
+        expect.objectContaining({ inviterName: 'Ann Admin' }),
+      );
     });
   });
 

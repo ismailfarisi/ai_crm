@@ -25,6 +25,7 @@ import { Permission as PermissionEntity } from './entities/permission.entity';
 import { Role } from './entities/role.entity';
 import { Organization } from '@/modules/organizations/entities/organization.entity';
 import { TenantContextService } from '@/common/context/tenant-context.service';
+import { assertActorCanGrant, type RbacActor } from './escalation';
 
 interface ResolvedAccess {
   permissions: Permission[];
@@ -33,13 +34,7 @@ interface ResolvedAccess {
   isOwner: boolean;
 }
 
-/** The subset of the authenticated user that role administration needs. */
-export interface RbacActor {
-  id: string;
-  level: number;
-  permissions: Permission[];
-  isOwner: boolean;
-}
+export type { RbacActor };
 
 @Injectable()
 export class RbacService implements OnModuleInit {
@@ -317,7 +312,7 @@ export class RbacService implements OnModuleInit {
     }
 
     const requested = (input.permissions ?? []) as Permission[];
-    this.assertActorCanGrant(actor, requested);
+    assertActorCanGrant(actor, requested);
 
     const role = this.roles.create({
       tenantId: organizationId,
@@ -364,7 +359,7 @@ export class RbacService implements OnModuleInit {
     }
     if (input.permissions) {
       const requested = input.permissions as Permission[];
-      this.assertActorCanGrant(actor, requested);
+      assertActorCanGrant(actor, requested);
       role.permissions = await this.loadPermissions(requested);
     }
 
@@ -423,29 +418,6 @@ export class RbacService implements OnModuleInit {
       throw new NotFoundException(`Role "${slug}" not found`);
     }
     return role;
-  }
-
-  /**
-   * You cannot hand out access you do not have yourself. Without this, an admin
-   * could mint a custom role holding `org:manage_billing` and assign it to
-   * themselves.
-   *
-   * This checks against the actor's OWN effective permissions — the set the auth
-   * guard already resolved for this request. Deriving it from their role level
-   * instead would be wrong: "every role at or above level N" sweeps in the more
-   * powerful roles the actor does not hold, including the owner's wildcard.
-   */
-  private assertActorCanGrant(actor: RbacActor, requested: Permission[]): void {
-    if (actor.isOwner) return;
-
-    const held = new Set(actor.permissions);
-    const escalation = requested.filter((permission) => !held.has(permission));
-
-    if (escalation.length) {
-      throw new ForbiddenException(
-        `You cannot grant permissions you do not hold: ${escalation.join(', ')}`,
-      );
-    }
   }
 
   private async loadPermissions(
