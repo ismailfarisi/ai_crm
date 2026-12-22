@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 import { Building2, Mail, Calendar, Coins, CreditCard } from 'lucide-react';
 import type { CustomerDto } from '@saas/shared';
 import { CURRENCY_OPTIONS, currencyLabel } from '@saas/shared';
-import { api } from '@/lib/api/endpoints';
 import { formatDate } from './format';
+import { paymentTermsFromDays, paymentTermsOptions } from './payment-terms';
+import { QuoteCustomerPicker } from './quote-customer-picker';
 
 export interface QuoteHeaderFormData {
   title: string;
@@ -24,14 +25,6 @@ interface QuoteHeaderFormProps {
   readOnly?: boolean;
 }
 
-const PAYMENT_TERMS_OPTIONS = [
-  { value: 'immediate', label: 'Due on receipt' },
-  { value: 'net_15', label: 'Net 15 days' },
-  { value: 'net_30', label: 'Net 30 days' },
-  { value: 'net_60', label: 'Net 60 days' },
-  { value: 'end_of_month', label: 'End of the month' },
-];
-
 /** One shared list, so a currency that can be quoted can also be banked. */
 const DOCUMENT_CURRENCIES = CURRENCY_OPTIONS.map((currency) => ({
   value: currency.code,
@@ -44,55 +37,23 @@ export function QuoteHeaderForm({
   readOnly = false,
 }: QuoteHeaderFormProps) {
   const fieldId = useId();
-  const [customers, setCustomers] = useState<CustomerDto[]>([]);
-  const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
-
-  useEffect(() => {
-    let ignore = false;
-    setIsLoadingCustomers(true);
-    api.customers
-      .list({ limit: 100 })
-      .then((res) => {
-        if (!ignore && res?.items) {
-          setCustomers(res.items);
-        }
-      })
-      .catch(() => {
-        // Fallback silently if customer listing has error
-      })
-      .finally(() => {
-        if (!ignore) setIsLoadingCustomers(false);
-      });
-
-    return () => {
-      ignore = true;
-    };
-  }, []);
-
-  const handleCustomerSelect = (customerId: string) => {
-    if (!customerId) {
+  const handleCustomerSelect = (customer: CustomerDto | null) => {
+    if (!customer) {
       onChange({
         customerId: null,
       });
       return;
     }
 
-    const selectedCustomer = customers.find((c) => c.id === customerId);
-    if (selectedCustomer) {
-      let terms = 'immediate';
-      if (selectedCustomer.paymentTermsDays === 15) terms = 'net_15';
-      else if (selectedCustomer.paymentTermsDays === 30) terms = 'net_30';
-      else if (selectedCustomer.paymentTermsDays === 60) terms = 'net_60';
-
-      onChange({
-        customerId: selectedCustomer.id,
-        customerName: selectedCustomer.companyName || selectedCustomer.contactName || '',
-        customerEmail: selectedCustomer.email || '',
-        currency: selectedCustomer.currency || data.currency,
-        paymentTerms: terms,
-      });
-    }
+    onChange({
+      customerId: customer.id,
+      customerName: customer.companyName || customer.contactName || '',
+      customerEmail: customer.email || '',
+      currency: customer.currency || data.currency,
+      paymentTerms: paymentTermsFromDays(customer.paymentTermsDays),
+    });
   };
+  const termsOptions = paymentTermsOptions(data.paymentTerms);
 
   // Convert validUntil (ISO or YYYY-MM-DD) to date input value
   const dateValue = data.validUntil
@@ -141,20 +102,12 @@ export function QuoteHeaderForm({
             </div>
           ) : (
             <div className="space-y-2">
-              <select
-                id={`${fieldId}-customer`}
-                value={data.customerId || ''}
-                onChange={(e) => handleCustomerSelect(e.target.value)}
-                disabled={isLoadingCustomers}
-                className="w-full h-10 rounded-xl border border-border-control bg-surface-muted/40 px-3 text-sm text-ink focus:bg-surface focus:border-brand-ring focus:ring-1 focus:ring-brand-ring focus:outline-hidden transition-colors"
-              >
-                <option value="">Choose a customer</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.companyName} {c.contactName ? `(${c.contactName})` : ''}
-                  </option>
-                ))}
-              </select>
+              <QuoteCustomerPicker
+                inputId={`${fieldId}-customer`}
+                customerId={data.customerId}
+                customerName={data.customerName}
+                onSelect={handleCustomerSelect}
+              />
 
               {/* Editable customer name fallback if manual or custom */}
               <input
@@ -222,7 +175,7 @@ export function QuoteHeaderForm({
             </label>
             {readOnly ? (
               <div className="flex min-h-10 items-center text-sm text-ink ">
-                {PAYMENT_TERMS_OPTIONS.find((p) => p.value === data.paymentTerms)?.label ||
+                {termsOptions.find((p) => p.value === data.paymentTerms)?.label ||
                   data.paymentTerms}
               </div>
             ) : (
@@ -232,7 +185,7 @@ export function QuoteHeaderForm({
                 onChange={(e) => onChange({ paymentTerms: e.target.value })}
                 className="w-full h-10 rounded-xl border border-border-control bg-surface-muted/40 px-2.5 text-sm text-ink focus:bg-surface focus:border-brand-ring focus:ring-1 focus:ring-brand-ring focus:outline-hidden transition-colors"
               >
-                {PAYMENT_TERMS_OPTIONS.map((opt) => (
+                {termsOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
