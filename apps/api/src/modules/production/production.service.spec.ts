@@ -377,6 +377,32 @@ describe('ProductionService.createFromSalesOrder', () => {
     ]);
   });
 
+  // Math.round planned 1 piece for an order of 1.4, and Math.max(1, ...)
+  // planned a piece for a line nobody ordered.
+  it('plans a part piece as a whole one, and skips a line with nothing ordered', async () => {
+    const w = makeWorld();
+    w.tables.SalesOrderLine[0].qtyOrdered = 1.4;
+    await planned(w);
+    expect(w.tables.WorkOrder[0].qty).toBe(2);
+    expect(w.costing.breakdownForTemplate).toHaveBeenCalledWith(
+      tenantId,
+      'tpl-1',
+      { w: 200 },
+      2,
+    );
+
+    const zero = makeWorld();
+    zero.tables.SalesOrderLine[0].qtyOrdered = 0;
+    const { result } = await planned(zero);
+    expect(result.created).toHaveLength(0);
+    expect(result.skipped).toContainEqual(
+      expect.objectContaining({
+        salesOrderLineId: 'sol1',
+        reason: 'Nothing is ordered on this line',
+      }),
+    );
+  });
+
   it('records the allowances each plan was made with, for the costing review', async () => {
     const w = makeWorld();
     await planned(w);

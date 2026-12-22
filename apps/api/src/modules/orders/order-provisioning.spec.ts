@@ -421,6 +421,30 @@ describe('provisionOrderForQuote', () => {
     expectInvoiceAgrees(w, invoice);
   });
 
+  // `|| 1` ordered one of a zero-quantity line, so the order line's
+  // quantity × price no longer matched its own line total.
+  it('keeps a zero-quantity line at zero', async () => {
+    const w = makeWorld({
+      items: [
+        ...ITEMS,
+        {
+          id: 'free',
+          type: 'product',
+          description: 'Sample, not charged',
+          quantity: 0,
+          unitPrice: 40,
+          discount: 0,
+          taxRate: 5,
+        },
+      ],
+    });
+
+    await provisionOrderForQuote(w.dataSource, w.ledger, tenantId, 'q1');
+
+    const free = w.tables.SalesOrderLine.find((l) => l.quoteLineId === 'free');
+    expect(free).toMatchObject({ qtyOrdered: 0, lineTotal: 0 });
+  });
+
   it('raises nothing when every stage waits for a milestone', async () => {
     const w = makeWorld({
       billingSchedule: [

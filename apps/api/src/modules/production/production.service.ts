@@ -295,7 +295,13 @@ export class ProductionService {
         continue;
       }
 
-      const qty = Math.max(1, Math.round(line.qtyOrdered));
+      if (!(Number(line.qtyOrdered) > 0)) {
+        skip('Nothing is ordered on this line');
+        continue;
+      }
+      // The costing engine plans whole pieces. Rounding to nearest planned
+      // 1 for an order of 1.4; a part piece still has to be made.
+      const qty = Math.ceil(round4(Number(line.qtyOrdered)));
       let planned: Awaited<ReturnType<CostingService['breakdownForTemplate']>>;
       try {
         planned = await this.costing.breakdownForTemplate(
