@@ -1,6 +1,6 @@
 import type { BillingStage } from '../orders/billing';
 import { documentTaxLines, type DocumentTaxLine } from '../tax/tax';
-import { startOfDocumentDay } from '../platform/dates';
+import { addCalendarDays, documentDay, startOfDocumentDate, startOfDocumentDay } from '../platform/dates';
 import type { QuickCostInput } from '../costing/quick';
 
 export type QuoteLineItemType = 'product' | 'section' | 'note';
@@ -422,21 +422,28 @@ export function isInvoiceOverdue(
  * Shared by the Nest service (sync fallback) and the DI-free Temporal
  * activity that creates the invoice when the quote is accepted, so both paths agree
  * on how a quote's paymentTerms turn into a due date.
+ *
+ * Days are counted on the UAE calendar, the day every screen, PDF and the
+ * overdue check ({@link isPastDueDay}) read, never on the server's clock: an
+ * invoice issued at 01:00 on 1 Dec in Dubai is still 30 Nov in UTC. A net or
+ * month-end due date is the last moment of its UAE due day.
  */
 export function calculateInvoiceDueDate(issuedAt: Date, paymentTerms: string): Date | null {
   if (paymentTerms === 'immediate') {
     return new Date(issuedAt);
   }
 
+  const issuedDay = documentDay(issuedAt);
+  const endOfDay = (day: string) => new Date(startOfDocumentDate(addCalendarDays(day, 1)).getTime() - 1);
+
   const netMatch = /^net_(\d+)$/.exec(paymentTerms);
   if (netMatch) {
-    const due = new Date(issuedAt);
-    due.setDate(due.getDate() + Number(netMatch[1]));
-    return due;
+    return endOfDay(addCalendarDays(issuedDay, Number(netMatch[1])));
   }
 
   if (paymentTerms === 'end_of_month') {
-    return new Date(issuedAt.getFullYear(), issuedAt.getMonth() + 1, 0);
+    const [year, month] = issuedDay.split('-').map(Number);
+    return endOfDay(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10));
   }
 
   return null;

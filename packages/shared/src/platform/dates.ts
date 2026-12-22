@@ -119,3 +119,21 @@ export function startOfDocumentDay(now: Date = new Date(), timeZone: string = DO
   const offset = wall - Math.floor(now.getTime() / 1000) * 1000;
   return new Date(Date.UTC(parts.year, parts.month - 1, parts.day) - offset);
 }
+
+/** `day` (`YYYY-MM-DD`) moved by `days` calendar days, as `YYYY-MM-DD`. */
+export function addCalendarDays(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/**
+ * The moment the UAE calendar day `day` (`YYYY-MM-DD`) began: midnight Dubai,
+ * 20:00 UTC the day before. A date column read back as UTC midnight is 04:00
+ * Dubai on that day, so comparing it with now is four hours out at either end;
+ * compare with this instead.
+ */
+export function startOfDocumentDate(day: string, timeZone: string = DOCUMENT_TIME_ZONE): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  // Noon UTC is on the same calendar day in every zone from UTC-11 to UTC+11.
+  return startOfDocumentDay(new Date(Date.UTC(y, m - 1, d, 12)), timeZone);
+}
