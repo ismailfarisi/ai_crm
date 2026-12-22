@@ -22,7 +22,7 @@ import {
   type StockReferenceType,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { LedgerService } from '../finance/ledger.service';
@@ -715,7 +715,7 @@ export class InventoryService {
         await manager.getRepository(PurchaseOrderLine).save(orderLine);
       }
 
-      const sequenceValue = await allocateNextSequenceValue(
+      const sequenceValue = await allocateNextSequence(
         manager,
         tenantId,
         'goods_receipt_number',

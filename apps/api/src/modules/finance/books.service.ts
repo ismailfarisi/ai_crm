@@ -24,7 +24,7 @@ import {
   type UpdateLedgerAccountSchemaPayload,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { Organization } from '../organizations/entities/organization.entity';
@@ -327,7 +327,7 @@ export class BooksService {
       tenantId,
       'journal_number',
       'JNL',
-      await allocateNextSequenceValue(manager, tenantId, 'journal_number'),
+      await allocateNextSequence(manager, tenantId, 'journal_number'),
     );
     const repo = manager.getRepository(JournalEntry);
     return repo.save(

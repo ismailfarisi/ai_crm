@@ -18,7 +18,7 @@ import {
   type QuoteLineItem,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { CatalogItem } from '../catalog/entities/catalog-item.entity';
@@ -150,7 +150,7 @@ export class DeliveryNotesService {
         }
       }
 
-      const number = await allocateNextSequenceValue(
+      const number = await allocateNextSequence(
         manager,
         tenantId,
         'delivery_note_number',

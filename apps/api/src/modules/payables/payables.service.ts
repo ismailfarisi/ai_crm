@@ -43,7 +43,7 @@ import {
   utcDay,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { LedgerService } from '../finance/ledger.service';
@@ -466,7 +466,7 @@ export class PayablesService {
             )
           : null);
 
-      const sequence = await allocateNextSequenceValue(
+      const sequence = await allocateNextSequence(
         manager,
         tenantId,
         'bill_number',

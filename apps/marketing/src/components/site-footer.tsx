@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { productLinks, site } from '@/lib/site';
+import { CurrentYear } from './current-year';
 import { Logo } from './logo';
 
 const industries = ['Packaging', 'Print', 'Signage', 'Fabrication', 'Joinery & fit-out'];
@@ -55,7 +56,7 @@ export function SiteFooter() {
       </div>
       <div className="border-t border-line">
         <p className="mx-auto max-w-6xl px-4 py-6 text-sm text-ink-subtle sm:px-6">
-          © {new Date().getFullYear()} Kerf. Made in the UAE.
+          © <CurrentYear builtIn={new Date().getFullYear()} /> Kerf. Made in the UAE.
         </p>
       </div>
     </footer>

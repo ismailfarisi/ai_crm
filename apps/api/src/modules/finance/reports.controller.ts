@@ -25,6 +25,7 @@ import {
   type FxRatePayload,
   type RevaluationPayload,
   type StatementQueryPayload,
+  todayInDubai,
 } from '@saas/shared';
 import { CurrentUser, RequirePermissions } from '@/common/decorators';
 import { zodBody, zodQuery } from '@/common/pipes/zod-validation.pipe';
@@ -33,12 +34,12 @@ import { CurrencyService } from './currency.service';
 import { LedgerService } from './ledger.service';
 import { ReportsService, toCsv } from './reports.service';
 
-const startOfYear = () => new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
-const endOfToday = () => {
-  const d = new Date();
-  d.setUTCHours(23, 59, 59, 999);
-  return d;
-};
+// Report dates are calendar days, held as UTC midnight. "Today" and "this
+// year" are the business's days in the UAE, so on 1 January before 4 AM
+// Dubai time the default range is already the new year, not last year whole.
+const startOfYear = () =>
+  new Date(`${todayInDubai().slice(0, 4)}-01-01T00:00:00.000Z`);
+const endOfToday = () => new Date(`${todayInDubai()}T23:59:59.999Z`);
 /** A date-only `to` means the whole of that day. */
 const inclusive = (d: Date | undefined) => {
   if (!d) return endOfToday();

@@ -14,11 +14,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter shared build
@@ -45,7 +45,7 @@ jobs:
           # An unset repository variable must not override the provider default.
           if [ -z "$EVAL_MODEL" ]; then unset EVAL_MODEL; fi
           pnpm --filter api test:evals --runInBand
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always() && steps.config.outputs.enabled == 'true'
         with:
           name: quote-evals-${{ github.run_id }}

@@ -56,6 +56,7 @@ import {
 } from '../payroll/entities/payroll-run.entity';
 import { PensionRemittance } from '../payroll/entities/pension-remittance.entity';
 import { Settlement } from '../payroll/entities/settlement.entity';
+import { documentYear } from '../../database/tenant-sequence.util';
 import {
   CreateFinanceAccountDto,
   UpdateFinanceAccountDto,
@@ -800,7 +801,7 @@ export class FinanceService {
       const randomSuffix = Math.floor(Math.random() * 1000)
         .toString()
         .padStart(3, '0');
-      const entryNumber = `JE-TRF-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}${randomSuffix}`;
+      const entryNumber = `JE-TRF-${documentYear()}-${Date.now().toString().slice(-4)}${randomSuffix}`;
 
       // Lines are stated in base currency here, already converted: the two
       // sides may be in different currencies, which resolveLines' single
@@ -925,7 +926,7 @@ export class FinanceService {
     const randomSuffix = Math.floor(Math.random() * 1000)
       .toString()
       .padStart(3, '0');
-    const entryNumber = `JE-INV-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}${randomSuffix}`;
+    const entryNumber = `JE-INV-${documentYear()}-${Date.now().toString().slice(-4)}${randomSuffix}`;
     const description = params.description || `Invoice payment received`;
 
     const journal = manager.getRepository(JournalEntry);
@@ -1022,7 +1023,7 @@ export class FinanceService {
     const randomSuffix = Math.floor(Math.random() * 1000)
       .toString()
       .padStart(3, '0');
-    const entryNumber = `JE-VOID-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}${randomSuffix}`;
+    const entryNumber = `JE-VOID-${documentYear()}-${Date.now().toString().slice(-4)}${randomSuffix}`;
     const description = params.description || 'Invoice payment reversal';
 
     const journal = manager.getRepository(JournalEntry);

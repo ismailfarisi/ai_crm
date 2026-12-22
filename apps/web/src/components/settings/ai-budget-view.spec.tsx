@@ -73,14 +73,14 @@ describe('AiBudgetView', () => {
     expect(screen.getByText(/near cap/i)).toBeInTheDocument();
   });
 
-  it('renders an over-budget warning and blocked-calls message when the cap is hit', () => {
+  it('says the cap is reached and the guard is on when spend hits the cap', () => {
     mockUseAiBudgetStatus.mockReturnValue({
       data: statusFixture({ currentSpendUsd: 100, percentage: 100, isOverBudget: true }),
       isPending: false,
     } as any);
 
     render(<AiBudgetView />);
-    expect(screen.getByText(/AI calls are being blocked/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cap reached · Guard enabled/i)).toBeInTheDocument();
   });
 
   it('renders the empty state when no budget is configured', () => {

@@ -200,6 +200,39 @@ on its page and on its PDF, whatever the viewer's laptop clock says. A
 moves. If Kerf ever serves a business outside the Gulf this becomes an
 organisation setting.
 
+### Document numbers restart each year, in UAE time — by design
+
+Quotes, orders, invoices, credit notes, bills, purchase orders, receipts,
+work orders, delivery notes, claims, journals, payroll runs and settlements
+restart at 1 on their first number of a new year (`INV-2027-0001`), and the
+year is the calendar year in Dubai, not the server's UTC clock.
+`tenant_sequences.period_year` remembers the year each sequence last
+numbered. Two things keep counting: employee numbers, and any sequence whose
+custom `number_pattern` has no `{Y}`, since restarting a number with no year
+in it would reissue one already used. To keep one running count for a
+document type, give it a pattern without `{Y}`.
+
+### UAE e-invoicing is not built — open
+
+UAE e-invoicing (Ministerial Decisions 243 and 244 of 2025) makes
+businesses send invoices and credit notes as structured XML through an
+Accredited Service Provider (ASP), which reports them to the FTA. Businesses
+with annual revenue of AED 50 million or more go live on 1 January 2027;
+smaller ones appoint an ASP by 31 March 2027 and go live on 1 July 2027.
+B2C is excluded for now. Much of the data an e-invoice needs (seller and buyer TRN,
+emirate, VAT breakdown, credit notes against invoices) is captured, but
+nothing yet turns an invoice into the ASP's format or sends it. Closing this
+means choosing an ASP, mapping invoices and credit notes to its format
+(PINT AE UBL, or its own API) and storing the clearance status on each
+document.
+
+### exceljs pulls in an old unzipper — open, not reachable
+
+`pnpm audit` reports unzipper 0.10 (Zip Slip on extract) through exceljs
+4.4.0, the latest release. The import only streams sheets with
+`WorkbookReader`, which never writes zip entries to disk, so the flaw is not
+reachable. Drop it when exceljs ships a newer unzipper.
+
 ### An uncosted line hides a loss's figure too — by design
 
 When any line has no cost the badge and card show no percentage and no

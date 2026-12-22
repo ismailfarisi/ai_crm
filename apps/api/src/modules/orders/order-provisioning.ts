@@ -17,7 +17,7 @@ import {
   type QuoteLineItem,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '../../database/tenant-sequence.util';
 import type { LedgerService } from '../finance/ledger.service';
@@ -124,7 +124,7 @@ export async function provisionOrderForQuoteInTransaction(
     );
   }
 
-  const number = await allocateNextSequenceValue(
+  const number = await allocateNextSequence(
     manager,
     tenantId,
     'sales_order_number',
@@ -374,7 +374,7 @@ export async function issueInvoice(
   },
 ): Promise<Invoice> {
   const invoices = manager.getRepository(Invoice);
-  const value = await allocateNextSequenceValue(
+  const value = await allocateNextSequence(
     manager,
     tenantId,
     'invoice_number',

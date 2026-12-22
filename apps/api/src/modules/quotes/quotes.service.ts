@@ -60,9 +60,9 @@ import {
   type ApprovalRequestInput,
 } from '../approval-notifications/approval-notifier.service';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
-  peekNextSequenceValue,
+  peekNextSequence,
 } from '../../database/tenant-sequence.util';
 
 /**
@@ -311,7 +311,7 @@ export class QuotesService {
 
   /** Non-mutating preview for the "new quote" UI — must not burn a sequence value. */
   async peekNextQuoteNumber(tenantId: string): Promise<string> {
-    const value = await peekNextSequenceValue(
+    const value = await peekNextSequence(
       this.quoteRepository.manager,
       tenantId,
       'quote_number',
@@ -327,7 +327,7 @@ export class QuotesService {
 
   /** Atomically allocates the next quote number — call only when actually creating a quote. */
   async generateNextQuoteNumber(tenantId: string): Promise<string> {
-    const value = await allocateNextSequenceValue(
+    const value = await allocateNextSequence(
       this.quoteRepository.manager,
       tenantId,
       'quote_number',

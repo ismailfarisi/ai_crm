@@ -20,7 +20,7 @@ import {
   type TaxBreakdownLine,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { LedgerService } from '../finance/ledger.service';
@@ -309,7 +309,7 @@ export class CreditNotesService {
         );
       }
 
-      const number = await allocateNextSequenceValue(
+      const number = await allocateNextSequence(
         manager,
         tenantId,
         'credit_note_number',
