@@ -174,6 +174,12 @@ export class GmailClientService {
     return (await res.json()) as T;
   }
 
+  watchInbox(account: EmailAccount, topicName: string) {
+    return this.request(account, 'POST', '/watch', {
+      body: { topicName, labelIds: ['INBOX'], labelFilterBehavior: 'INCLUDE' },
+    });
+  }
+
   getProfile(
     account: EmailAccount,
   ): Promise<{ historyId?: string; emailAddress?: string }> {

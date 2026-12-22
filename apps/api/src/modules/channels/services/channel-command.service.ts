@@ -1,8 +1,10 @@
+import { BusinessService } from '../business/business.service';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
 import { In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import {
+  PERMISSIONS,
   CHANNEL_CONVERSATION_TTL_MS,
   type ChannelSkillName,
 } from '@saas/shared';
@@ -38,6 +40,7 @@ import { ChannelAgentService } from './channel-agent.service';
 
 export interface ChannelCommandResult {
   handled: boolean;
+  privateReply?: boolean;
   userId?: string;
   reply?: { body: string };
 }
@@ -102,6 +105,7 @@ export class ChannelCommandService {
     @Optional() private readonly moduleRef?: ModuleRef,
     @Optional() private readonly agents?: ChannelAgentService,
     @Optional() private readonly ai?: AiService,
+    @Optional() private readonly business?: BusinessService,
   ) {}
 
   // ---- Settings-facing API (linking codes + identity management) ----
@@ -161,6 +165,24 @@ export class ChannelCommandService {
   }
 
   // ---- Inbound message routing ----
+
+  // Keep staff notes and report queries out of the shared inbox, even while
+  // the command is still running. Routing independently rechecks identity.
+  async privateInput(
+    organizationId: string,
+    provider: ChannelProviderType,
+    identifier: string,
+    body: string,
+    voice: boolean,
+  ): Promise<boolean> {
+    if (!this.business?.recognizes(provider, identifier, body, voice))
+      return false;
+    return this.identityRepository.existsBy({
+      organizationId,
+      provider,
+      identifier,
+    });
+  }
 
   async handleInboundMessage(
     organizationId: string,
@@ -268,9 +290,10 @@ export class ChannelCommandService {
     if (
       !this.ai ||
       !this.moduleRef ||
-      !this.registry
-        .permittedFor(ctx.permissions, 'channel')
-        .some((skill) => skill.attachment !== 'required')
+      (!ctx.permissions.includes(PERMISSIONS.ASSISTANT_USE) &&
+        !this.registry
+          .permittedFor(ctx.permissions, 'channel')
+          .some((skill) => skill.attachment !== 'required'))
     ) {
       return this.reply(ctx, this.helpMessage(ctx));
     }
@@ -592,6 +615,8 @@ export class ChannelCommandService {
 
   private async startFresh(ctx: SkillContext): Promise<ChannelCommandResult> {
     if (!ctx.message) return this.reply(ctx, this.helpMessage(ctx));
+    const report = await this.business?.channel(ctx);
+    if (report) return { ...this.reply(ctx, report), privateReply: true };
 
     // A skill that needs a file has nothing to do with text alone; offering
     // it would only give the router another way to be wrong. It still shows

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import 'tsconfig-paths/register';
-import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, In, QueryFailedError, Repository } from 'typeorm';
 import { join } from 'path';
 import { ClsServiceManager } from 'nestjs-cls';
 import { TenantContextService } from '../src/common/context/tenant-context.service';
@@ -318,12 +318,15 @@ describe('Multi-Tenancy PostgreSQL Row-Level Security (e2e)', () => {
   describe('System Bypass (runAsSystem)', () => {
     it('bypasses RLS to query records across all tenants', async () => {
       await tenantContext.runAsSystem(async () => {
-        const contacts = await contactRepo.find();
+        // Other suites may also have committed rows. Query both fixture tenants
+        // in a single system call and require the exact identities from both.
+        const where = { tenantId: In([TENANT_A_ID, TENANT_B_ID]) };
+        const contacts = await contactRepo.findBy(where);
         expect(contacts).toHaveLength(2);
         const contactIds = contacts.map((c) => c.id).sort();
         expect(contactIds).toEqual([CONTACT_A_ID, CONTACT_B_ID].sort());
 
-        const customers = await customerRepo.find();
+        const customers = await customerRepo.findBy(where);
         expect(customers).toHaveLength(2);
         const customerIds = customers.map((c) => c.id).sort();
         expect(customerIds).toEqual([CUSTOMER_A_ID, CUSTOMER_B_ID].sort());

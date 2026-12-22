@@ -83,7 +83,17 @@ export class EmailSyncService {
    * Syncs one mailbox. The caller supplies the tenant context — the cron
    * supplies it per account, `syncNow` reuses the request's context.
    */
+  private readonly syncing = new Map<string, Promise<void>>();
+
   async syncAccount(account: EmailAccount): Promise<void> {
+    const pending = this.syncing.get(account.id);
+    if (pending) return pending;
+    const pass = this.syncOnce(account).finally(() => this.syncing.delete(account.id));
+    this.syncing.set(account.id, pass);
+    return pass;
+  }
+
+  private async syncOnce(account: EmailAccount): Promise<void> {
     try {
       if (account.providerType === EmailProviderType.IMAP_SMTP) {
         await this.imapSync(account);

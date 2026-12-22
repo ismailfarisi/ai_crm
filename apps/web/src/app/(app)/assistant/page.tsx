@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { use, useEffect } from 'react';
 import { PERMISSIONS } from '@saas/shared';
 import { Can } from '@/components/auth/can';
@@ -24,6 +25,7 @@ export default function AssistantPage({ searchParams }: { searchParams: Promise<
       fallback={<p className="text-sm text-ink-muted">You don&apos;t have access to the assistant.</p>}
     >
       <MessagesSwitcher />
+      <Link className="mb-3 inline-block text-sm font-semibold underline" href="/assistant/routines">Routines, memory and briefings</Link>
       <div className="flex h-[calc(100vh-11.5rem)] flex-col overflow-hidden md:flex-row rounded-2xl border border-border bg-surface">
         <div className="max-h-40 shrink-0 overflow-y-auto border-b border-border md:max-h-none md:w-64 md:border-b-0 md:border-r">
           <ConversationList
