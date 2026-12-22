@@ -1,3 +1,4 @@
+import { GmailPushController } from './gmail/gmail-push.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Contact } from '../contacts/entities/contact.entity';
@@ -27,7 +28,7 @@ import { ImapClientService } from './imap/imap-client.service';
       CostingPolicy,
     ]),
   ],
-  controllers: [EmailController],
+  controllers: [EmailController, GmailPushController],
   providers: [
     ChannelCryptoService,
     EmailIngestService,

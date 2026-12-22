@@ -1,3 +1,7 @@
+import { BusinessController } from './business/business.controller';
+import { BusinessService } from './business/business.service';
+import { BusinessScheduler } from './business/scheduler';
+import { BusinessSpecialists } from './business/specialists';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ContactsModule } from '../contacts/contacts.module';
@@ -104,12 +108,14 @@ import { DeliveryNote } from '../credits/entities/credit-note.entity';
     FinanceModule,
   ],
   controllers: [
+    BusinessController,
     ChannelsController,
     ChannelsWebhookController,
     CustomerSendersController,
     WhatsAppSendController,
   ],
   providers: [
+    BusinessService, BusinessScheduler, BusinessSpecialists,
     ChannelsService,
     ChannelAiPreviewService,
     ChannelThreadService,

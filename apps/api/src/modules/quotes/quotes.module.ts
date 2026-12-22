@@ -94,6 +94,7 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
     QuoteCostCheckService,
   ],
   exports: [
+    SalesAlertsService,
     QuotesService,
     InvoicesService,
     QuoteAcceptanceService,
