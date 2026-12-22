@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { CREDENTIAL_ROUTE_KEY } from '@/common/decorators';
+import {
+  AUTH_THROTTLER,
+  skipAuthThrottler,
+} from '@/common/throttling/auth-throttler';
 import { AllExceptionsFilter } from '@/common/filters/all-exceptions.filter';
 import type { AppConfig } from '@/config/configuration';
 import { TenantContextModule } from '@/common/context';
@@ -38,15 +41,13 @@ import { BillingGuard } from '@/modules/billing/billing.guard';
             {
               // Every named throttler applies to every route unless it skips,
               // so this one has to skip everything it is not for. Without the
-              // skip it caps the entire API at the login limit.
-              name: 'auth',
+              // skip it caps the entire API at the login limit. It applies to
+              // @CredentialRoute() routes and to routes that declare their own
+              // `auth` limit with @Throttle.
+              name: AUTH_THROTTLER,
               ttl: throttle.ttl,
               limit: throttle.authLimit,
-              skipIf: (context) =>
-                !reflector.getAllAndOverride<boolean>(CREDENTIAL_ROUTE_KEY, [
-                  context.getHandler(),
-                  context.getClass(),
-                ]),
+              skipIf: skipAuthThrottler(reflector),
             },
           ],
         };

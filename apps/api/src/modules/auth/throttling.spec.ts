@@ -1,6 +1,7 @@
 import { Reflector } from '@nestjs/core';
 import type { ExecutionContext } from '@nestjs/common';
 import { CREDENTIAL_ROUTE_KEY, CredentialRoute } from '@/common/decorators';
+import { skipAuthThrottler } from '@/common/throttling/auth-throttler';
 import { AuthController } from './auth.controller';
 
 /**
@@ -20,11 +21,7 @@ const contextFor = (handler: unknown): ExecutionContext =>
   }) as unknown as ExecutionContext;
 
 /** The same predicate `app.module.ts` gives the throttler. */
-const skips = (handler: unknown) =>
-  !reflector.getAllAndOverride<boolean>(CREDENTIAL_ROUTE_KEY, [
-    contextFor(handler).getHandler(),
-    contextFor(handler).getClass(),
-  ]);
+const skips = (handler: unknown) => skipAuthThrottler(reflector)(contextFor(handler));
 
 describe('credential-route throttling', () => {
   const controller = AuthController.prototype;
