@@ -25,6 +25,7 @@ import { CurrentUser, RequirePermissions } from '@/common/decorators';
 import { zodBody } from '@/common/pipes/zod-validation.pipe';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
 import type { UploadedFileLike } from '../storage/storage.types';
+import { UTF8_FILENAME_UPLOAD } from '../storage/filenames';
 import { QuoteProofsService } from './quote-proofs.service';
 
 @ApiTags('quotes')
@@ -47,7 +48,10 @@ export class QuoteProofsController {
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Upload the next proof version' })
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: ATTACHMENT_MAX_BYTES } }),
+    FileInterceptor('file', {
+      ...UTF8_FILENAME_UPLOAD,
+      limits: { fileSize: ATTACHMENT_MAX_BYTES },
+    }),
   )
   upload(
     @CurrentUser() user: AuthenticatedUser,

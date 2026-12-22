@@ -39,6 +39,7 @@ import {
 } from './dto';
 import { ExpenseClaim } from './entities/expense-claim.entity';
 import { ExpenseReceiptsService } from './expense-receipts.service';
+import { UTF8_FILENAME_UPLOAD } from '@/modules/storage/filenames';
 
 @ApiTags('finance/expenses')
 @Controller('finance/expenses')
@@ -172,7 +173,10 @@ export class ExpensesController {
       'Stores the file as an attachment on the claim and makes it the claim’s receipt. PDF or image.',
   })
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: ATTACHMENT_MAX_BYTES } }),
+    FileInterceptor('file', {
+      ...UTF8_FILENAME_UPLOAD,
+      limits: { fileSize: ATTACHMENT_MAX_BYTES },
+    }),
   )
   async attachReceipt(
     @CurrentUser() user: AuthenticatedUser,
