@@ -34,10 +34,11 @@ function makeWorld() {
   let nextId = 1;
   let sequence = 0;
 
-  const op = (row: any, k: string, v: any) => {
+  const op = (row: any, k: string, v: any): boolean => {
     if (v && typeof v === 'object' && '_type' in v) {
       if (v._type === 'in') return (v._value as unknown[]).includes(row[k]);
       if (v._type === 'isNull') return row[k] == null;
+      if (v._type === 'not') return !op(row, k, v._value);
       if (v._type === 'between')
         return row[k] >= v._value[0] && row[k] <= v._value[1];
       throw new Error(`unsupported operator ${v._type}`);
@@ -1162,6 +1163,125 @@ describe('ProductionService: absorbed labour on completion and cancellation', ()
     const net = netByRole(w.tables.JournalEntry);
     expect(net[LEDGER_ROLES.WIP]).toBe(0);
     expect(net[LEDGER_ROLES.LABOUR_ABSORBED]).toBe(0);
+  });
+});
+
+/**
+ * A cancelled sales order used to leave its work orders running: they could
+ * still be released, worked, issued material and completed against an order
+ * nobody would take.
+ */
+describe('ProductionService: work orders of a cancelled sales order', () => {
+  const order = (w: ReturnType<typeof makeWorld>) =>
+    w.tables.SalesOrder.find((o) => o.id === 'so1');
+
+  it('cancels the live jobs of the order, saying why', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+
+    await w.service.cancelForSalesOrder(
+      w.manager,
+      tenantId,
+      order(w),
+      'Customer withdrew',
+    );
+
+    expect(wo.status).toBe('CANCELLED');
+    expect(wo.cancelReason).toBe('SO-2026-0001 cancelled: Customer withdrew');
+  });
+
+  it('refuses while material is on a job, naming it', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+    const mat = w.tables.WorkOrderMaterial[0];
+    await w.service.issueMaterial(
+      tenantId,
+      wo.id,
+      'u1',
+      { workOrderMaterialId: mat.id, qty: 10 },
+      true,
+    );
+
+    await expect(
+      w.service.cancelForSalesOrder(w.manager, tenantId, order(w), null),
+    ).rejects.toThrow(/Return Greyboard \(WO-/);
+    expect(wo.status).toBe('IN_PROGRESS');
+
+    // Returned to the shelf, the job can go.
+    await w.service.issueMaterial(
+      tenantId,
+      wo.id,
+      'u1',
+      { workOrderMaterialId: mat.id, qty: -10 },
+      true,
+    );
+    await w.service.cancelForSalesOrder(w.manager, tenantId, order(w), null);
+    expect(wo.status).toBe('CANCELLED');
+  });
+
+  it('refuses when a job is already complete', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+    await w.service.complete(tenantId, wo.id, 'u1', { qtyCompleted: null }, true);
+
+    await expect(
+      w.service.cancelForSalesOrder(w.manager, tenantId, order(w), null),
+    ).rejects.toThrow(/already complete/);
+  });
+
+  it('refuses new work on a job whose order was cancelled, but lets material come back and a clock stop', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+    const op = w.tables.WorkOrderOperation[0];
+    const mat = w.tables.WorkOrderMaterial[0];
+    await w.service.startOperation(tenantId, wo.id, op.id, 'u1');
+    await w.service.issueMaterial(
+      tenantId,
+      wo.id,
+      'u1',
+      { workOrderMaterialId: mat.id, qty: 10 },
+      true,
+    );
+    // Cancelled before this fix: the order is cancelled, the job still live.
+    order(w).status = 'CANCELLED';
+
+    await expect(
+      w.service.issueMaterial(
+        tenantId,
+        wo.id,
+        'u1',
+        { workOrderMaterialId: mat.id, qty: 5 },
+        true,
+      ),
+    ).rejects.toThrow(/has been cancelled/);
+    await expect(
+      w.service.logTime(tenantId, wo.id, op.id, 'u1', 10),
+    ).rejects.toThrow(/has been cancelled/);
+    await expect(
+      w.service.complete(tenantId, wo.id, 'u1', { qtyCompleted: null }, true),
+    ).rejects.toThrow(/has been cancelled/);
+
+    await w.service.stopOperation(tenantId, wo.id, op.id, false, 'u1');
+    await w.service.issueMaterial(
+      tenantId,
+      wo.id,
+      'u1',
+      { workOrderMaterialId: mat.id, qty: -10 },
+      true,
+    );
+    await w.service.cancel(tenantId, wo.id, null);
+    expect(wo.status).toBe('CANCELLED');
+  });
+
+  it('refuses to release a planned job whose order was cancelled', async () => {
+    const w = makeWorld();
+    const { wo } = await planned(w);
+    order(w).status = 'CANCELLED';
+
+    await expect(w.service.release(tenantId, wo.id)).rejects.toThrow(
+      /has been cancelled/,
+    );
+    expect(wo.status).toBe('PLANNED');
   });
 });
 

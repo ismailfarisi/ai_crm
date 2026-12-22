@@ -237,7 +237,7 @@ export function OrderDetail({ id }: { id: string }) {
                 </Button>
               </Can>
             )}
-            {order.status !== 'CANCELLED' && order.status !== 'CLOSED' && !hasLiveInvoice && (
+            {(order.status === 'OPEN' || order.status === 'IN_PRODUCTION') && !hasLiveInvoice && (
               <Can permission={PERMISSIONS.SALES_ORDER_CANCEL}>
                 <Button variant="ghost" className="text-danger hover:text-danger" onClick={() => setCancelling(true)}>
                   <Ban className="size-4" aria-hidden />
@@ -492,7 +492,7 @@ export function OrderDetail({ id }: { id: string }) {
         open={cancelling}
         onClose={() => setCancelling(false)}
         title={`Cancel ${order.orderNumber}?`}
-        description="Only an order with no live invoices can be cancelled."
+        description="Only an open or in-production order with no live invoices can be cancelled. Its work orders are cancelled with it; material issued to them has to be returned to stock first."
         footer={
           <>
             <Button variant="secondary" onClick={() => setCancelling(false)}>
