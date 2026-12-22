@@ -592,8 +592,8 @@ describe('TaxService: voided invoices in the tax report and the VAT201', () => {
 
   /** An invoices repository that answers the period queries as Postgres would. */
   function service(invoices: Array<ReturnType<typeof invoice>>) {
-    const matches = (row: any, where: any) =>
-      Object.entries(where).every(([key, op]: [string, any]) => {
+    const matches = (row: any, where: any): boolean =>
+      Object.entries(where).every(([key, op]: [string, any]): boolean => {
         const value = row[key];
         if (op && typeof op === 'object' && '_type' in op) {
           if (op._type === 'between')
@@ -651,6 +651,7 @@ describe('TaxService: voided invoices in the tax report and the VAT201', () => {
   const dubai = (vat201: {
     rows: Array<{
       box: string;
+      label: string;
       amount: number;
       vat: number;
       adjustment: number;
