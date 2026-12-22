@@ -210,7 +210,10 @@ year is the calendar year in Dubai, not the server's UTC clock.
 numbered. Two things keep counting: employee numbers, and any sequence whose
 custom `number_pattern` has no `{Y}`, since restarting a number with no year
 in it would reissue one already used. To keep one running count for a
-document type, give it a pattern without `{Y}`.
+document type, give it a pattern without `{Y}`. The stored year only moves forward:
+an allocation that read the old year but reaches the row after the first
+number of the new one carries on the new year's count, rather than restarting
+it or going back a year.
 
 ### UAE e-invoicing is not built — open
 
@@ -333,7 +336,11 @@ on a UAE day that has already ended (`invoiceOverdueCutoff`, `daysOverdue`)? So
 an invoice on "Due on receipt" terms, whose due date is the moment it was
 issued, is current for the rest of that day and overdue from midnight Dubai
 time. It is the same day the screens and PDFs print (`DOCUMENT_TIME_ZONE`), so
-an invoice shown as due 25 Nov is never overdue on 25 Nov. The ledger, period
+an invoice shown as due 25 Nov is never overdue on 25 Nov. Due dates from
+payment terms count on the same calendar (`calculateInvoiceDueDate`): net days
+and month end run from the UAE issue day, to the end of the UAE due day. A
+quote's valid-until date is read the same way (`quoteValidityEndsAt`): it can
+be accepted until midnight Dubai at the end of that day. The ledger, period
 lock and report ranges still compare in UTC; a shop outside the UAE would need
 a per-organisation timezone setting the app does not have.
 
@@ -381,7 +388,10 @@ compare in UTC, like every report's range, so an entry made at 01:00 in Dubai
 on the 1st is dated the last day of the previous month. The one automated
 posting that moves itself forward rather than failing is an expense claim's
 accrual (`BooksService.openPostingDate`): its date is the employee's, not the
-approver's. Revaluing a locked month fails, which is the point.
+approver's. Revaluing a locked month fails, which is the point. Payroll's
+own "as of today" (leave and gratuity balances, the salary package in force,
+the default opening cut-over) is the UAE day; the journals payroll posts keep
+UTC entry dates like every other posting.
 
 ### Manual journals cannot touch receivables, payables, stock or 1000 — by design
 
