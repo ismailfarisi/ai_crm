@@ -239,6 +239,14 @@ describe('LeaveService', () => {
       expect(dto.records[1]).toMatchObject({ type: 'SICK', days: 1, note: 'flu' });
     });
 
+    it('accrues to the UAE day, not the UTC one', async () => {
+      const { service } = seeded();
+      // 01:00 on 16 Oct in Dubai is still 15 Oct in UTC.
+      jest.setSystemTime(new Date('2026-10-15T21:00:00Z'));
+      const dto = await service.summary(T, E1, true);
+      expect(dto.accruedToDate).toBe(Math.round(((30 * 654) / 365) * 100) / 100);
+    });
+
     it('without pay permission omits provision and nulls every amount', async () => {
       const { service } = seeded();
       const dto = await service.summary(T, E1, false);
@@ -285,6 +293,9 @@ describe('LeaveService', () => {
       const { service } = setup();
       jest.spyOn((service as any).gratuity, 'latestCutover').mockResolvedValue(null);
       expect((await service.previewOpening(T)).cutoverDate).toBe('2026-06-30');
+      // 01:00 on 1 Aug in Dubai is still 31 Jul in UTC: last month is July.
+      jest.setSystemTime(new Date('2026-07-31T21:00:00Z'));
+      expect((await service.previewOpening(T)).cutoverDate).toBe('2026-07-31');
     });
 
     it('skips employees already accrued by a still-posted run, but not a voided one', async () => {

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
+import { documentDay, isQuoteValidityPast } from '@saas/shared';
 import { DeliveryNote } from '../../credits/entities/credit-note.entity';
 import {
   SalesOrder,
@@ -65,8 +66,9 @@ const ORDER_STATUS: Record<SalesOrder['status'], string> = {
   CANCELLED: 'Cancelled',
 };
 
+/** The UAE day, the one the customer's documents print. */
 const day = (date: Date | null | undefined): string | null =>
-  date ? new Date(date).toISOString().slice(0, 10) : null;
+  date ? documentDay(new Date(date)) : null;
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -252,7 +254,7 @@ export class CustomerLookupService {
             ? 'Declined by the customer'
             : quote.customerResponse === 'CHANGES_REQUESTED'
               ? 'Changes were requested; it is being revised'
-              : quote.validUntil && quote.validUntil.getTime() < now
+              : isQuoteValidityPast(quote.validUntil, new Date(now))
                 ? `Expired on ${day(quote.validUntil)}`
                 : 'Ready, waiting for the customer to accept';
         return {

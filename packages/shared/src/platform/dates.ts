@@ -119,3 +119,30 @@ export function startOfDocumentDay(now: Date = new Date(), timeZone: string = DO
   const offset = wall - Math.floor(now.getTime() / 1000) * 1000;
   return new Date(Date.UTC(parts.year, parts.month - 1, parts.day) - offset);
 }
+
+/** `day` (`YYYY-MM-DD`) moved by `days` calendar days, as `YYYY-MM-DD`. */
+export function addCalendarDays(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/**
+ * The moment the UAE calendar day `day` (`YYYY-MM-DD`) began: midnight Dubai,
+ * 20:00 UTC the day before. A date column read back as UTC midnight is 04:00
+ * Dubai on that day, so comparing it with now is four hours out at either end;
+ * compare with this instead.
+ */
+export function startOfDocumentDate(day: string, timeZone: string = DOCUMENT_TIME_ZONE): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  // Noon UTC is on the same calendar day in every zone from UTC-11 to UTC+11.
+  return startOfDocumentDay(new Date(Date.UTC(y, m - 1, d, 12)), timeZone);
+}
+
+/**
+ * The last moment of the UAE calendar day `day` (`YYYY-MM-DD`): 23:59:59.999
+ * Dubai. For a deadline that lasts the whole day ("valid until 31 Dec", "due
+ * 31 Dec") and still prints as that day.
+ */
+export function endOfDocumentDate(day: string, timeZone: string = DOCUMENT_TIME_ZONE): Date {
+  return new Date(startOfDocumentDate(addCalendarDays(day, 1), timeZone).getTime() - 1);
+}

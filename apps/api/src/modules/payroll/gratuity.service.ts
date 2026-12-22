@@ -18,6 +18,7 @@ import {
   type JournalLineInput,
   type OpeningGratuityPreviewDto,
   type PostOpeningGratuityPayload,
+  todayInDubai,
 } from '@saas/shared';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
 import { LedgerService } from '../finance/ledger.service';
@@ -32,7 +33,8 @@ import { lockGratuityOpening } from './gratuity-lock';
 
 export { lockGratuityOpening };
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The UAE day: between midnight and 04:00 Dubai the UTC day is still yesterday.
+const today = () => todayInDubai();
 const dayToDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 /** 'YYYY-MM' of the month before `period`. */

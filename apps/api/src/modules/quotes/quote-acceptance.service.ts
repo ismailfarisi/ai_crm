@@ -22,6 +22,7 @@ import {
   type PublicDepositDto,
   type PublicQuoteDto,
   formatDisplayDate,
+  quoteValidityEndsAt,
 } from '@saas/shared';
 import type { AppConfig } from '@/config/configuration';
 import { TenantContextService } from '@/common/context/tenant-context.service';
@@ -236,9 +237,14 @@ export class QuoteAcceptanceService {
     const fallback = new Date(
       Date.now() + ACCEPTANCE_LINK_DEFAULT_DAYS * 24 * 60 * 60 * 1000,
     );
+    // Open until the end of the quote's last day in UAE time, not the
+    // UTC midnight its date is stored as.
+    const validityEndsAt = quote.validUntil
+      ? quoteValidityEndsAt(quote.validUntil)
+      : null;
     const expiresAt =
-      quote.validUntil && quote.validUntil.getTime() > Date.now()
-        ? quote.validUntil
+      validityEndsAt && validityEndsAt.getTime() > Date.now()
+        ? validityEndsAt
         : fallback;
 
     // Sending settles the proof rule from the organisation's default, so a
