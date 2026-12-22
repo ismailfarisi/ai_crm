@@ -19,7 +19,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-column-header';
 import { Can } from '@/components/auth/can';
 import { CaptureBillFlow } from './capture-bill-flow';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatMoney } from '@/lib/utils';
 
 type BadgeTone = NonNullable<ComponentProps<typeof Badge>['tone']>;
 
@@ -117,14 +117,20 @@ export function BillsView() {
       {
         accessorKey: 'totalAmount',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Total" />,
-        cell: ({ row }) => <span className="tabular-nums text-ink">{money(row.original.totalAmount)}</span>,
+        // In the bill's own currency: bills from different suppliers are in
+        // different currencies, and a bare number said nothing about which.
+        cell: ({ row }) => (
+          <span className="tabular-nums text-ink">
+            {formatMoney(row.original.totalAmount, row.original.currency)}
+          </span>
+        ),
       },
       {
         id: 'outstanding',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Outstanding" />,
         cell: ({ row }) => (
           <span className="tabular-nums text-ink-muted">
-            {money(row.original.totalAmount - row.original.paidAmount)}
+            {formatMoney(row.original.totalAmount - row.original.paidAmount, row.original.currency)}
           </span>
         ),
       },

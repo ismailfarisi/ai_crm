@@ -76,6 +76,12 @@ describe('BillsView', () => {
     await waitFor(() => expect(listed.params.at(-1)).toMatchObject({ page: 1, search: 'INV-9' }));
   });
 
+  // A bare 1,050.00 said nothing about which currency the supplier billed in.
+  it("shows each bill's amounts in its own currency", () => {
+    render(<BillsView />);
+    expect(screen.getAllByText('AED 1,050.00').length).toBeGreaterThanOrEqual(2);
+  });
+
   it('shows Approved as an info badge', () => {
     render(<BillStatusPill status="APPROVED" />);
     expect(screen.getByText('Approved').className).toContain('text-info');
