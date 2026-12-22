@@ -326,3 +326,71 @@ describe('PurchasingService — sendToSupplier', () => {
     expect(lifecycle.revertSent).toHaveBeenCalledWith(tenantId, 'po-1', sentAt);
   });
 });
+
+/**
+ * Both lists sorted by a column many rows share (or leave null) and then
+ * paged by offset. Postgres does not promise an order among ties, so a row
+ * could appear on two pages and another on none.
+ */
+describe('PurchasingService — paging is stable when sort keys tie', () => {
+  function recordingRepo() {
+    const orderBys: [string, string | undefined][] = [];
+    const qb: any = new Proxy(
+      {},
+      {
+        get: (_t, prop: string) => {
+          if (prop === 'getManyAndCount') return async () => [[], 0];
+          if (prop === 'orderBy' || prop === 'addOrderBy') {
+            return (col: string, dir?: string) => {
+              if (prop === 'orderBy') orderBys.length = 0;
+              orderBys.push([col, dir]);
+              return qb;
+            };
+          }
+          return () => qb;
+        },
+      },
+    );
+    return { repo: { createQueryBuilder: () => qb }, orderBys };
+  }
+
+  it('breaks ties on the supplier id', async () => {
+    const { repo, orderBys } = recordingRepo();
+    const service = new PurchasingService(
+      repo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    await service.listSuppliers(tenantId, {
+      page: 2,
+      limit: 20,
+      sortBy: 'country',
+      sortOrder: 'ASC',
+    } as any);
+    expect(orderBys).toEqual([
+      ['s.country', 'ASC'],
+      ['s.id', 'ASC'],
+    ]);
+  });
+
+  it('breaks ties on the purchase order id', async () => {
+    const { repo, orderBys } = recordingRepo();
+    const service = new PurchasingService(
+      {} as any,
+      {} as any,
+      repo as any,
+      {} as any,
+    );
+    await service.listPurchaseOrders(tenantId, {
+      page: 2,
+      limit: 20,
+      sortBy: 'expectedDate',
+      sortOrder: 'DESC',
+    } as any);
+    expect(orderBys).toEqual([
+      ['po.expected_date', 'DESC'],
+      ['po.id', 'ASC'],
+    ]);
+  });
+});
