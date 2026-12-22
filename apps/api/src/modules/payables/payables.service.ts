@@ -9,6 +9,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
   EntityManager,
+  FindOptionsWhere,
+  ILike,
   In,
   IsNull,
   LessThanOrEqual,
@@ -141,6 +143,9 @@ const POSTED_BILL_STATUSES: BillStatus[] = [
   'PAID',
 ];
 
+/** A search term taken literally: `%` and `_` in it are not wildcards. */
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
+
 @Injectable()
 export class PayablesService {
   constructor(
@@ -162,7 +167,7 @@ export class PayablesService {
     tenantId: string,
     query: BillQueryPayload,
   ): Promise<PaginatedResult<SupplierBill>> {
-    const where = {
+    const base: FindOptionsWhere<SupplierBill> = {
       tenantId,
       deletedAt: IsNull(),
       ...(query.status ? { status: query.status } : {}),
@@ -171,6 +176,16 @@ export class PayablesService {
         ? { purchaseOrderId: query.purchaseOrderId }
         : {}),
     };
+    // Searched here rather than in the browser: the list is paged, so a
+    // browser-side search only ever saw the page it had loaded.
+    const term = query.search ? `%${escapeLike(query.search)}%` : null;
+    const where = term
+      ? [
+          { ...base, billNumber: ILike(term) },
+          { ...base, supplierInvoiceNumber: ILike(term) },
+          { ...base, supplierName: ILike(term) },
+        ]
+      : base;
     const [items, total] = await this.bills.findAndCount({
       where,
       order: { billDate: 'DESC' },

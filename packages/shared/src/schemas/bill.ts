@@ -66,6 +66,8 @@ export const billQuerySchema = z.object({
   status: z.enum(['DRAFT', 'APPROVED', 'PARTIALLY_PAID', 'PAID', 'DISPUTED', 'CANCELLED']).optional(),
   supplierId: z.string().uuid().optional(),
   purchaseOrderId: z.string().uuid().optional(),
+  /** Matches our bill number, the supplier's invoice number or the supplier's name. */
+  search: z.string().trim().max(200).optional(),
 });
 
 export const billReasonSchema = z.object({ reason: optionalText(500) });

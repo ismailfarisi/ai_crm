@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SupplierBillDto } from '@saas/shared';
 import { BillsView, BillStatusPill } from './bills-view';
 
@@ -36,8 +36,12 @@ const aging = vi.hoisted(() => ({
   loading: false,
   asOf: [] as (string | undefined)[],
 }));
+const listed = vi.hoisted(() => ({ params: [] as Record<string, unknown>[] }));
 vi.mock('@/hooks/use-bills', () => ({
-  useBills: () => ({ data: { items: [bill] }, isPending: false, isError: false }),
+  useBills: (params: Record<string, unknown>) => {
+    listed.params.push(params);
+    return { data: { items: [bill], meta: { total: 1 } }, isPending: false, isError: false };
+  },
   useBillAging: (asOf?: string) => {
     aging.asOf.push(asOf);
     return { data: aging.data, isPlaceholderData: aging.loading };
@@ -57,6 +61,19 @@ describe('BillsView', () => {
     const link = screen.getAllByRole('link', { name: 'BILL-2026-0003' })[0];
     expect(link).toHaveAttribute('href', '/purchasing/bills/b1');
     expect(link.className).toContain('underline');
+  });
+
+  // It fetched the first hundred and searched those in the browser, so a
+  // bill past the hundredth could be neither seen nor found.
+  it('asks the API for one page and searches there', async () => {
+    listed.params = [];
+    render(<BillsView />);
+    expect(listed.params[0]).toMatchObject({ page: 1, limit: 25 });
+
+    fireEvent.change(screen.getByPlaceholderText('Search bill, supplier or their ref…'), {
+      target: { value: 'INV-9' },
+    });
+    await waitFor(() => expect(listed.params.at(-1)).toMatchObject({ page: 1, search: 'INV-9' }));
   });
 
   it('shows Approved as an info badge', () => {

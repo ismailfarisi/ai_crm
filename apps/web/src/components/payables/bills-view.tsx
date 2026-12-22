@@ -12,6 +12,7 @@ import {
   type SupplierBillDto,
 } from '@saas/shared';
 import { useBillAging, useBills } from '@/hooks/use-bills';
+import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
 import { Badge, EmptyState, PageHeader } from '@/components/ui/primitives';
 import { DataTable } from '@/components/ui/data-table';
 import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-column-header';
@@ -59,7 +60,11 @@ const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits
 
 export function BillsView() {
   const [status, setStatus] = useState<BillStatus | ''>('');
-  const { data, isPending, isError, error } = useBills({ page: 1, limit: 100, ...(status ? { status } : {}) });
+  // Paged and searched by the API, so bill 101 onwards can be found.
+  const paging = useServerPaging();
+  const { data, isPending, isError, error } = useBills({ ...paging.params, ...(status ? { status } : {}) });
+  useClampPage(paging, data?.meta?.total);
+  const filtered = paging.debouncedSearch !== '' || status !== '';
   // Empty means today. A past date shows what was owed on that day.
   const [asOf, setAsOf] = useState('');
   // A date typed by hand passes through years like 0002 on the way to 2026.
@@ -149,7 +154,10 @@ export function BillsView() {
               id="bill-status-filter"
               aria-label="Filter by status"
               value={status}
-              onChange={(e) => setStatus(e.target.value as BillStatus | '')}
+              onChange={(e) => {
+                setStatus(e.target.value as BillStatus | '');
+                paging.resetPage();
+              }}
               className="rounded border border-line bg-surface px-3 py-2 text-sm text-ink"
             >
               <option value="">All statuses</option>
@@ -271,9 +279,15 @@ export function BillsView() {
           getRowId={(row) => row.id}
           cardTitleKey="billNumber"
           cardSubtitleKey="supplierName"
-          searchPlaceholder="Search bill or supplier…"
-          emptyTitle="No bills yet"
-          emptyDescription="Enter one from a purchase order once its goods have arrived."
+          serverPagination={paging.table(data?.meta?.total)}
+          serverSearch={paging.searchProps}
+          searchPlaceholder="Search bill, supplier or their ref…"
+          emptyTitle={filtered ? 'No matching bills' : 'No bills yet'}
+          emptyDescription={
+            filtered
+              ? 'Try a different search or clear the filter.'
+              : 'Enter one from a purchase order once its goods have arrived.'
+          }
           emptyIcon={<ReceiptText className="size-8 text-ink-muted" />}
         />
       )}

@@ -3,7 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { PERMISSIONS } from '@saas/shared';
+import { PERMISSIONS, billQuerySchema } from '@saas/shared';
 import { PayablesService } from './payables.service';
 
 const tenantId = '11111111-1111-1111-1111-111111111111';
@@ -570,5 +570,52 @@ describe('spread lines', () => {
     const sum = saved.reduce((t, r) => t + r.totalBase, 0);
     expect(saved).toHaveLength(2);
     expect(Math.round(sum * 100)).toBe(Math.round(debit * 100));
+  });
+});
+
+/*
+ * The bills list is paged, and the web app searched only the page it had
+ * loaded, so a bill past the first hundred could not be found at all.
+ */
+describe('PayablesService.list search', () => {
+  function listWith(query: Record<string, unknown>) {
+    const findAndCount = jest.fn(async () => [[], 0]);
+    const service = new PayablesService(
+      { findAndCount } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    return service
+      .list(tenantId, billQuerySchema.parse(query))
+      .then(() => (findAndCount.mock.calls[0] as any[])[0]);
+  }
+
+  it('matches the bill number, the supplier invoice number or the supplier', async () => {
+    const { where } = await listWith({ search: 'paper', status: 'APPROVED' });
+
+    expect(where).toHaveLength(3);
+    for (const branch of where) {
+      expect(branch).toMatchObject({ tenantId, status: 'APPROVED' });
+    }
+    const searched = where.map((b: any) =>
+      Object.keys(b).find((k) => !['tenantId', 'deletedAt', 'status'].includes(k)),
+    );
+    expect(searched).toEqual(['billNumber', 'supplierInvoiceNumber', 'supplierName']);
+    expect(where[2].supplierName.value).toBe('%paper%');
+  });
+
+  it('takes % and _ in the term literally', async () => {
+    const { where } = await listWith({ search: '50%_off' });
+    expect(where[0].billNumber.value).toBe('%50\\%\\_off%');
+  });
+
+  it('pages without a search as before', async () => {
+    const { where, skip, take } = await listWith({ page: 3, limit: 50 });
+    expect(Array.isArray(where)).toBe(false);
+    expect(skip).toBe(100);
+    expect(take).toBe(50);
   });
 });
