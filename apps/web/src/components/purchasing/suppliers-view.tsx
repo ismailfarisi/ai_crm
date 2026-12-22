@@ -5,6 +5,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { Factory, Pencil, Plus, Trash2 } from 'lucide-react';
 import { PERMISSIONS, type SupplierDto } from '@saas/shared';
 import { useDeleteSupplier, useSuppliers } from '@/hooks/use-suppliers';
+import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
 import { formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -19,10 +20,14 @@ export function SuppliersView() {
   const [creating, setCreating] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SupplierDto | null>(null);
 
-  const { data, isPending, isError, error } = useSuppliers({ page: 1, limit: 100 });
+  // Paged and searched by the API, so supplier 101 onwards can be found.
+  const paging = useServerPaging();
+  const { data, isPending, isError, error } = useSuppliers(paging.params);
+  useClampPage(paging, data?.meta?.total);
   const remove = useDeleteSupplier();
 
   const suppliers = data?.items ?? [];
+  const searching = paging.debouncedSearch !== '';
 
   const columns = useMemo<ColumnDef<SupplierDto, unknown>[]>(
     () => [
@@ -131,9 +136,15 @@ export function SuppliersView() {
           cardTitleKey="companyName"
           cardSubtitleKey="contactName"
           enableRowSelection
+          serverPagination={paging.table(data?.meta?.total)}
+          serverSearch={paging.searchProps}
           searchPlaceholder="Search company, contact or email…"
-          emptyTitle="No suppliers yet"
-          emptyDescription="Add a supplier to start raising purchase orders against them."
+          emptyTitle={searching ? 'No matching suppliers' : 'No suppliers yet'}
+          emptyDescription={
+            searching
+              ? 'Try a different search.'
+              : 'Add a supplier to start raising purchase orders against them.'
+          }
           emptyIcon={<Factory className="size-8 text-ink-muted" />}
         />
       )}

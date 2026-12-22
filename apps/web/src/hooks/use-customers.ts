@@ -17,6 +17,25 @@ export function useCustomers(params: CustomerListParams, options: { enabled?: bo
   });
 }
 
+/** The first few customers whose name, contact, email or city match, A to Z. */
+export function customerSearchParams(search: string, limit = 8): CustomerListParams {
+  return { limit, search: search.trim() || undefined, sortBy: 'companyName', sortOrder: 'ASC' };
+}
+
+/**
+ * Finding a customer by typing, for pickers. The API searches every customer,
+ * so a picker built on it is not limited to whichever page was loaded.
+ */
+export function useCustomerSearch(search: string, options: { enabled?: boolean; limit?: number } = {}) {
+  const params = customerSearchParams(search, options.limit);
+  return useQuery({
+    enabled: options.enabled ?? true,
+    queryKey: queryKeys.customers(params),
+    queryFn: () => api.customers.list(params),
+    placeholderData: (previous) => previous,
+  });
+}
+
 export function useCustomer(id: string) {
   return useQuery({
     queryKey: queryKeys.customer(id),

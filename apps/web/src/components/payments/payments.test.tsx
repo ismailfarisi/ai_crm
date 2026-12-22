@@ -54,7 +54,7 @@ describe('PublicInvoiceView', () => {
       .mockImplementationOnce(() => respond({ url: 'https://checkout.stripe.com/c/pay/cs_test_1' }));
     render(<PublicInvoiceView token="tok" justPaid={false} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Pay 2,100.00 AED/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Pay AED\s2,100\.00/ }));
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_1'));
     expect(fetchMock.mock.calls[1][0]).toMatch(/\/public\/payments\/invoices\/tok\/checkout$/);
@@ -70,13 +70,15 @@ describe('PublicInvoiceView', () => {
     const { container } = render(<PublicInvoiceView token="tok" justPaid={false} />);
     await screen.findByText('Subtotal');
 
-    const rows = [...container.querySelectorAll('dl > div')].map((row) => row.textContent);
+    const rows = [...container.querySelectorAll('dl > div')].map((row) =>
+      row.textContent?.replace(/\u00a0/g, ' '),
+    );
     expect(rows.slice(0, 5)).toEqual([
-      'Lines5,000.00 AED',
-      'Discount−1,000.00 AED',
-      'Subtotal4,000.00 AED',
-      'VAT200.00 AED',
-      'Total4,200.00 AED',
+      'LinesAED 5,000.00',
+      'Discount−AED 1,000.00',
+      'SubtotalAED 4,000.00',
+      'VATAED 200.00',
+      'TotalAED 4,200.00',
     ]);
   });
 
@@ -115,7 +117,7 @@ describe('TestCheckout', () => {
   it('completes the session, then returns to the success page', async () => {
     fetchMock.mockImplementationOnce(() => respond({ received: true }));
     render(<TestCheckout {...props} />);
-    expect(screen.getByText('2,100.00 AED')).toBeInTheDocument();
+    expect(screen.getByText('AED 2,100.00')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Pay' }));
 
@@ -154,7 +156,7 @@ describe('DepositPanel', () => {
   it('offers to pay the deposit after acceptance', async () => {
     fetchMock.mockImplementationOnce(() => respond({ url: '/pay/checkout?session=fake_cs_2' }));
     render(<DepositPanel token="qt" deposit={deposit()} currency="AED" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Pay deposit 630.00 AED' }));
+    fireEvent.click(screen.getByRole('button', { name: /Pay deposit AED\s630\.00/ }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/pay/checkout?session=fake_cs_2'));
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/public\/payments\/quotes\/qt\/deposit-checkout$/);
   });
@@ -167,6 +169,28 @@ describe('DepositPanel', () => {
   it('asks for payment offline when online payment is off', () => {
     render(<DepositPanel token="qt" deposit={deposit({ canPayOnline: false })} currency="AED" />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.getByText(/630.00 AED is due before work starts/)).toBeInTheDocument();
+    expect(screen.getByText(/AED\s630\.00 is due before work starts/)).toBeInTheDocument();
+  });
+});
+
+/*
+ * The customer's pages formatted money in the browser's locale, so a
+ * customer abroad read 2.100,00 on the page and 2,100.00 on the invoice.
+ */
+describe('money on the public pages', () => {
+  it('is written as the app and the PDF write it, whatever the browser locale', async () => {
+    const { money } = await import('./public-fetch');
+    const { formatMoney } = await import('@/lib/utils');
+    const german = vi
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(function (this: number, locales, options) {
+        return new Intl.NumberFormat(locales ?? 'de-DE', options).format(this);
+      });
+    try {
+      expect(money(2100, 'AED')).toBe(formatMoney(2100, 'AED'));
+      expect(money(2100, 'AED')).toContain('2,100.00');
+    } finally {
+      german.mockRestore();
+    }
   });
 });

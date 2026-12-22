@@ -5,7 +5,7 @@ import { JobLinkControl } from '@/components/orders/job-link-control';
 import { useCan } from '@/lib/session-context';
 import Link from 'next/link';
 import { AlertTriangle, Ban, Banknote, PauseCircle, ShieldCheck, Undo2 } from 'lucide-react';
-import { PERMISSIONS, canTransitionBill, paymentDateProblem, utcDay } from '@saas/shared';
+import { PERMISSIONS, canTransitionBill, paymentDateProblem, utcDay, todayInDubai } from '@saas/shared';
 import {
   useBill,
   useBillAction,
@@ -54,7 +54,7 @@ export function BillDetail({ id }: { id: string }) {
 
   const outstanding = Math.round((bill.totalAmount - bill.paidAmount) * 100) / 100;
   // The API refuses a payment dated before the bill; the picker starts there.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInDubai();
   const earliestPayDate = utcDay(bill.billDate);
   const payDate = paidOn || (earliestPayDate > today ? earliestPayDate : today);
   const payDateProblem = paymentDateProblem({ number: bill.billNumber, kind: 'bill', date: bill.billDate }, payDate);

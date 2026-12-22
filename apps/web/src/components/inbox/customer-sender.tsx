@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link2, ShieldCheck, ShieldQuestion } from 'lucide-react';
 import { toast } from 'sonner';
 import { PERMISSIONS, type ChannelProvider, type CustomerSenderCheckDto } from '@saas/shared';
-import { api, queryKeys } from '@/lib/api/endpoints';
+import { api } from '@/lib/api/endpoints';
 import { ApiError } from '@/lib/api/client';
 import { useCan } from '@/lib/session-context';
+import { useCustomerSearch } from '@/hooks/use-customers';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
@@ -120,12 +121,7 @@ function LinkCustomerDialog({
 }: CustomerSenderBarProps & { open: boolean; onClose: () => void; onLinked: () => void }) {
   const [search, setSearch] = useState('');
   const [customerId, setCustomerId] = useState('');
-  const params = { limit: 8, search: search.trim() || undefined, sortBy: 'companyName', sortOrder: 'ASC' } as const;
-  const { data, isPending } = useQuery({
-    queryKey: queryKeys.customers(params),
-    queryFn: () => api.customers.list(params),
-    enabled: open,
-  });
+  const { data, isPending } = useCustomerSearch(search, { enabled: open });
   const link = useMutation({
     mutationFn: () =>
       api.channels.customerSenders.link({

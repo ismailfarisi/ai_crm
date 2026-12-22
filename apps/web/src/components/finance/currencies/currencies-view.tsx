@@ -2,19 +2,16 @@
 
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { CURRENCY_OPTIONS, currencyLongLabel, PERMISSIONS } from '@saas/shared';
+import { CURRENCY_OPTIONS, currencyLongLabel, PERMISSIONS, todayInDubai } from '@saas/shared';
 import { useCurrencyAction, useCurrencySettings, useFxRates } from '@/hooks/use-platform';
 import { useCan } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/primitives';
+import { previousMonth } from '@/lib/dubai-dates';
 import { FinanceNav } from '../finance-nav';
 
-const today = () => new Date().toISOString().slice(0, 10);
-const lastMonth = () => {
-  const d = new Date();
-  d.setUTCDate(0);
-  return d.toISOString().slice(0, 7);
-};
+const today = () => todayInDubai();
+const lastMonth = () => previousMonth(todayInDubai());
 
 /**
  * Base currency, exchange rates, and month-end revaluation.

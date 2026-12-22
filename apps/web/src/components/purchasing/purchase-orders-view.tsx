@@ -6,6 +6,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { ClipboardList, Plus } from 'lucide-react';
 import { PERMISSIONS, type PurchaseOrderDto, type PurchaseOrderStatus } from '@saas/shared';
 import { usePurchaseOrders } from '@/hooks/use-purchase-orders';
+import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
 import { formatDate, formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -54,13 +55,16 @@ const money = (amount: number, currency: string) =>
 export function PurchaseOrdersView() {
   const [status, setStatus] = useState<PurchaseOrderStatus | ''>('');
   const [creating, setCreating] = useState(false);
+  // Paged and searched by the API, so order 101 onwards can be found.
+  const paging = useServerPaging();
   const { data, isPending, isError, error } = usePurchaseOrders({
-    page: 1,
-    limit: 100,
+    ...paging.params,
     ...(status ? { status } : {}),
   });
+  useClampPage(paging, data?.meta?.total);
 
   const orders = data?.items ?? [];
+  const filtered = paging.debouncedSearch !== '' || status !== '';
 
   const columns = useMemo<ColumnDef<PurchaseOrderDto, unknown>[]>(
     () => [
@@ -130,7 +134,10 @@ export function PurchaseOrdersView() {
               id="po-status-filter"
               aria-label="Filter by status"
               value={status}
-              onChange={(event) => setStatus(event.target.value as PurchaseOrderStatus | '')}
+              onChange={(event) => {
+                setStatus(event.target.value as PurchaseOrderStatus | '');
+                paging.resetPage();
+              }}
               className="rounded border border-line bg-surface px-3 py-2 text-sm text-ink"
             >
               <option value="">All statuses</option>
@@ -163,9 +170,15 @@ export function PurchaseOrdersView() {
           getRowId={(row) => row.id}
           cardTitleKey="poNumber"
           cardSubtitleKey="supplierName"
+          serverPagination={paging.table(data?.meta?.total)}
+          serverSearch={paging.searchProps}
           searchPlaceholder="Search order number or supplier…"
-          emptyTitle="No purchase orders yet"
-          emptyDescription="Raise one directly, from a quote, or from a chat message on a linked channel. Receiving against an order is what brings stock in and what a supplier's bill is matched to."
+          emptyTitle={filtered ? 'No matching purchase orders' : 'No purchase orders yet'}
+          emptyDescription={
+            filtered
+              ? 'Try a different search or clear the filter.'
+              : "Raise one directly, from a quote, or from a chat message on a linked channel. Receiving against an order is what brings stock in and what a supplier's bill is matched to."
+          }
           emptyIcon={<ClipboardList className="size-8 text-ink-muted" />}
         />
       )}

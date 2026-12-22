@@ -73,3 +73,30 @@ describe('an expired access token', () => {
     expect(proxy(request('/continue?next=%2Fdashboard')).status).toBe(200);
   });
 });
+
+/*
+ * A cookie the API has turned down (deactivated account, password changed on
+ * another device) is still a cookie. requireSession sent the person to /login,
+ * the proxy sent the cookie-holder back to /dashboard, and the browser gave up
+ * with ERR_TOO_MANY_REDIRECTS until the cookie expired.
+ */
+describe('a cookie the API no longer accepts', () => {
+  it('lets the cookie-holder reach /login when the session was rejected', () => {
+    expect(proxy(request('/login?expired=1', SIGNED_IN)).status).toBe(200);
+  });
+
+  it('still sends a plain visit to /login on to the dashboard', () => {
+    expect(proxy(request('/login', SIGNED_IN)).headers.get('location')).toContain('/dashboard');
+  });
+
+  it('only waives the redirect for /login, not /register', () => {
+    expect(
+      proxy(request('/register?expired=1', SIGNED_IN)).headers.get('location'),
+    ).toContain('/dashboard');
+  });
+
+  it('never redirects /session-expired, which clears the cookie', () => {
+    expect(proxy(request('/session-expired', SIGNED_IN)).status).toBe(200);
+    expect(proxy(request('/session-expired')).status).toBe(200);
+  });
+});
