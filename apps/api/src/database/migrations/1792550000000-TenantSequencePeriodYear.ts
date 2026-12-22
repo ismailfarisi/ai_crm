@@ -9,8 +9,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * a sequence last used this year carries on counting this year and restarts
  * on its first number of the next one.
  */
-export class TenantSequencePeriodYear1792540000000 implements MigrationInterface {
-  name = 'TenantSequencePeriodYear1792540000000';
+export class TenantSequencePeriodYear1792550000000 implements MigrationInterface {
+  name = 'TenantSequencePeriodYear1792550000000';
 
   async up(db: QueryRunner): Promise<void> {
     await db.query(
