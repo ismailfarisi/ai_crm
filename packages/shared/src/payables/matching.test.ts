@@ -7,6 +7,7 @@ import {
   canTransitionBill,
   daysOverdue,
   evaluateLineMatch,
+  selfAssessedBillTaxError,
   summariseMatch,
 } from './matching';
 
@@ -163,6 +164,17 @@ describe('billPostingLines', () => {
       'ACCOUNTS_PAYABLE:0/1000',
     ]);
     expect(isBalanced(lines)).toBe(true);
+  });
+
+  it('refuses supplier VAT on a reverse-charge or import bill, which would be reclaimed twice', () => {
+    const bill = [{ description: 'Cloud hosting', qty: 1, unitCost: 1000 }];
+    expect(() => billPostingLines(bill, 50, ref, { selfAssessed: 50 })).toThrow(/must be 0/);
+    // A 0% reverse charge (outside UAE VAT mode) self-assesses nothing, but no VAT was charged either.
+    expect(() => billPostingLines(bill, 50, ref, { reverseCharge: true })).toThrow(/must be 0/);
+    expect(selfAssessedBillTaxError(50, { isReverseCharge: true, code: 'IM' })).toMatch(/^IM is a reverse-charge or import/);
+    expect(selfAssessedBillTaxError(0, { isReverseCharge: true })).toBeNull();
+    expect(selfAssessedBillTaxError(50, { isReverseCharge: false })).toBeNull();
+    expect(selfAssessedBillTaxError(50, null)).toBeNull();
   });
 
   it('balances a mixed bill with tax', () => {

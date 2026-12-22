@@ -200,8 +200,12 @@ export function billPostingLines(
   lines: BillLineForPosting[],
   taxAmount: number,
   reference: { billNumber: string; supplierName: string },
-  vat: { blocked?: boolean; selfAssessed?: number } = {},
+  vat: { blocked?: boolean; selfAssessed?: number; reverseCharge?: boolean } = {},
 ): JournalLineInput[] {
+  const supplierVatError = selfAssessedBillTaxError(taxAmount, {
+    isReverseCharge: Boolean(vat.reverseCharge) || (vat.selfAssessed ?? 0) > 0,
+  });
+  if (supplierVatError) throw new Error(supplierVatError);
   let grni = 0;
   let variance = 0;
   const expenseByRole = new Map<LedgerRole, number>();
@@ -276,6 +280,21 @@ export function billPostingLines(
     out.push({ role: LEDGER_ROLES.ACCOUNTS_PAYABLE, accountName: 'Accounts payable', debit: 0, credit: payable, description: label });
   }
   return out;
+}
+
+/**
+ * Why a bill cannot carry the VAT typed on it, or null when it can.
+ *
+ * On a reverse-charge or import code the supplier charged no VAT: the buyer
+ * self-assesses it, and the posting already books that as input tax. A
+ * typed tax amount on top would be reclaimed a second time, VAT nobody paid.
+ */
+export function selfAssessedBillTaxError(
+  taxAmount: number | null | undefined,
+  code: { isReverseCharge: boolean; code?: string | null } | null | undefined,
+): string | null {
+  if (!code?.isReverseCharge || !(Number(taxAmount) > 0)) return null;
+  return `${code.code ? `${code.code} is` : 'This is'} a reverse-charge or import tax code: the supplier charged no VAT and it is self-assessed, so the bill's tax amount must be 0`;
 }
 
 export function billTotals(

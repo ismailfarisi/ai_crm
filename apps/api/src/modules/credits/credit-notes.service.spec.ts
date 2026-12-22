@@ -347,4 +347,96 @@ describe('CreditNotesService', () => {
       ConflictException,
     );
   });
+
+  describe('tax on itemised lines stays within what the invoice charged', () => {
+    const itemised = (over: Record<string, unknown>) => ({
+      reason: 'Return',
+      netAmount: null,
+      full: false,
+      lines: [
+        {
+          description: 'Rigid box',
+          qty: 1,
+          unitPrice: 100,
+          taxRate: null,
+          taxCodeId: null,
+          ...over,
+        },
+      ],
+    });
+
+    it('refuses a tax code the invoice did not charge', async () => {
+      const w = makeWorld();
+      w.tables.TaxCode.push({
+        id: 'hi',
+        tenantId,
+        kind: 'SALES',
+        code: 'HI',
+        rate: 50,
+        isReverseCharge: false,
+        ledgerAccountId: null,
+      });
+      await expect(
+        w.service.create(tenantId, 'u1', 'inv-1', itemised({ taxCodeId: 'hi' })),
+      ).rejects.toThrow(/did not charge/);
+    });
+
+    it('refuses a bare rate the invoice did not charge', async () => {
+      const w = makeWorld();
+      // 100 at 100% would hand back 100 of VAT on a 200-tax invoice.
+      await expect(
+        w.service.create(tenantId, 'u1', 'inv-1', itemised({ taxRate: 100 })),
+      ).rejects.toThrow(/did not charge/);
+    });
+
+    it('takes a bare rate the invoice charged onto its code', async () => {
+      const w = makeWorld();
+      const draft = await w.service.create(
+        tenantId,
+        'u1',
+        'inv-1',
+        itemised({ taxRate: 20 }),
+      );
+      expect(draft.taxAmount).toBe(20);
+      expect(draft.lines[0].taxCode).toBe('STD');
+    });
+
+    it('caps each code at the tax it charged, less earlier credits', async () => {
+      // 600 net + 100 tax at STD, and 400 net + 0 tax at ZERO: total 1100.
+      const w = makeWorld({
+        amount: 1100,
+        paidAmount: 1100,
+        subtotalAmount: 1000,
+        taxAmount: 100,
+        taxBreakdown: [
+          { taxCodeId: 'std', code: 'STD', rate: 20, reverseCharge: false, net: 500, tax: 100 },
+          { taxCodeId: 'zero', code: 'ZERO', rate: 0, reverseCharge: false, net: 500, tax: 0 },
+        ],
+      });
+      // 400 of STD lines: 80 of the 100 tax.
+      const first = await w.service.create(
+        tenantId,
+        'u1',
+        'inv-1',
+        itemised({ unitPrice: 400, taxCodeId: 'std' }),
+      );
+      await w.service.issue(tenantId, first.id, 'u2');
+      // Within the total left (620), but 40 of STD tax when only 20 is left.
+      await expect(
+        w.service.create(
+          tenantId,
+          'u1',
+          'inv-1',
+          itemised({ unitPrice: 200, taxCodeId: 'std' }),
+        ),
+      ).rejects.toThrow(/only 20.00 of what INV-2026-0001 charged/);
+      const rest = await w.service.create(
+        tenantId,
+        'u1',
+        'inv-1',
+        itemised({ unitPrice: 100, taxCodeId: 'std' }),
+      );
+      expect(rest.taxAmount).toBe(20);
+    });
+  });
 });

@@ -148,7 +148,21 @@ export class QuotesService {
       );
       const items = priced
         .filter((line) => !otherCurrency.includes(line))
-        .map((line, index) => ({ ...line.item!, id: `ai-line-${index + 1}` }));
+        .flatMap((line, index) => {
+          const id = `ai-line-${index + 1}`;
+          const item = { ...line.item!, id };
+          // Tooling billed in full follows its line, still linked to it.
+          return line.toolingItem
+            ? [
+                item,
+                {
+                  ...line.toolingItem,
+                  id: `${id}-tooling`,
+                  toolingForLineId: id,
+                },
+              ]
+            : [item];
+        });
       const toAsk = [
         ...draftQuestions(draft.lines),
         ...otherCurrency.map(

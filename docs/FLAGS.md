@@ -641,6 +641,10 @@ code's rate on its net: debit and credit tax payable by the same amount, fixed
 in `supplier_bills.reverse_charge_tax`. The tax report shows it as both output
 and input tax; the VAT201 puts it in box 3 or 6 and in box 10.
 
+Such a bill carries no supplier VAT: a tax amount typed on it is refused (on
+entry and again on approval, for drafts entered before), since it would be
+reclaimed as input tax on top of the self-assessed amount.
+
 Outside UAE VAT mode a reverse-charge code must carry 0% (EU rule in
 `assertCodeShape`), so an EU purchase still self-assesses nothing. Supporting it
 would mean letting a purchase reverse-charge code carry the buyer's own rate.
@@ -1338,6 +1342,14 @@ What payroll leaves for compliance and job costing, and the choices behind it.
 - **Approval re-checks every line — by design.** Net pay >= 0, unpaid leave <=
   days employed, and advance recovery <= outstanding across drafts, because
   refresh keeps stale extras.
+- **Unpaid leave uses the UAE ÷ 30 daily rate, capped at the month's
+  prorated pay — by design.** Pay is prorated over the month's calendar days,
+  but each unpaid day deducts gross ÷ 30, so a fully unpaid 31-day month
+  would deduct more than it paid (negative net pay, which blocks the run) and
+  a fully unpaid February less (two days' pay for no work). Unpaid leave never
+  deducts more than the prorated gross, and when every day employed in the
+  month is unpaid it deducts exactly that, so nothing is paid for the month.
+  Half-pay days come off only what is left after unpaid leave.
 - **Gratuity for leavers is computed to the leaving date — by design.**
   Service stops at the leaving date, but unpaid leave recorded on the final
   month's run (which ends after it) still reduces it.

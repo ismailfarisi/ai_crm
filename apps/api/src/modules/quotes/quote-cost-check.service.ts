@@ -185,9 +185,14 @@ export class QuoteCostCheckService {
       canReprice:
         quote.status !== QuoteStatus.APPROVED &&
         lines.some(
+          // Compared on the line, not the unit: a unit price is kept to four
+          // places, and 0.004 on 50,000 labels is 200.
           (l) =>
             l.repricedUnitPrice != null &&
-            Math.abs(l.repricedUnitPrice - l.unitPrice) >= 0.01,
+            Math.abs(
+              round2(l.repricedUnitPrice * l.quantity) -
+                round2(l.unitPrice * l.quantity),
+            ) >= 0.01,
         ),
       lines,
     };

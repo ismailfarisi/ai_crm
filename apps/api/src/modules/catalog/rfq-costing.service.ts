@@ -48,6 +48,8 @@ export interface RfqLineResult {
   currency?: string;
   /** A full quote line, costed by the engine. Only when `status` is priced. */
   item?: QuoteLineItem;
+  /** Tooling billed in full on its own line, linked to `item` by `toolingForLineId`. */
+  toolingItem?: QuoteLineItem;
   /** What has to be answered before this line can be priced. */
   questions: string[];
   /** Choices made for the customer that someone should check. */
@@ -338,7 +340,7 @@ export class RfqCostingService {
         ],
       };
     }
-    const item = resolved.lines[0];
+    const [item, toolingItem] = resolved.lines;
     base.assumptions.push(...resolved.warnings);
     const warning = this.belowPastPrice(
       mapping.templateKey,
@@ -362,6 +364,7 @@ export class RfqCostingService {
         ...item,
         description: `${spec.description} (${item.description})`,
       },
+      ...(toolingItem ? { toolingItem } : {}),
       questions: [],
       ...(cheaperOptions ? { cheaperOptions } : {}),
     };

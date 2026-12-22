@@ -43,6 +43,8 @@ import {
   type Tooling as ToolingSpec,
   type WorkCenter as WorkCenterSpec,
   costMoved,
+  ceilToStep,
+  UNIT_PRICE_STEP,
 } from '@saas/shared';
 import { CatalogItem } from './entities/catalog-item.entity';
 import { CostingPolicy } from './entities/costing-policy.entity';
@@ -222,7 +224,7 @@ export class CostingService {
         leadTimeDays,
         estimateWorkingDays(breakdown, catalog),
       );
-      lines.push(this.lineFromBreakdown(entity, breakdown, input, index));
+      lines.push(...this.linesFromBreakdown(entity, breakdown, input, index));
     }
 
     const totals = calculateQuoteTotals(lines);
@@ -361,9 +363,20 @@ export class CostingService {
         movedLineIds.push(item.id);
       }
     };
+    // Each template line's breakdown, for the tooling line that bills it.
+    const breakdowns = new Map<string, CostBreakdown>();
+    // Tooling lines are costed after the loop, once their template line has
+    // been, wherever the two sit on the quote.
+    const toolingSlots: number[] = [];
 
     for (const item of items ?? []) {
       if (item.type !== 'product') {
+        recosted.push(item);
+        continue;
+      }
+
+      if (item.toolingForLineId && !item.templateId) {
+        toolingSlots.push(recosted.length);
         recosted.push(item);
         continue;
       }
@@ -387,8 +400,11 @@ export class CostingService {
             catalog,
             item.parameters ?? {},
             Math.max(1, Math.round(Number(item.quantity) || 1)),
-            {},
+            // The context the line was priced with: a die the customer
+            // already owns stays uncharged on every later save.
+            { toolingAlreadyOwned: ownedTooling(item.toolingAlreadyOwned) },
           );
+          breakdowns.set(item.id, breakdown);
           noteMove(item, breakdown.totalCost);
           templatePrices[item.id] = breakdown.price.unitPrice;
           recosted.push({
@@ -470,6 +486,27 @@ export class CostingService {
       }
 
       recosted.push(this.asManualLine(item));
+    }
+
+    for (const slot of toolingSlots) {
+      const item = recosted[slot];
+      const breakdown = breakdowns.get(item.toolingForLineId!);
+      if (!breakdown || !(breakdown.separateToolingCost > 0)) {
+        // Its template line was removed, no longer costs or no longer bills
+        // tooling separately: keep the price the customer was shown, but no
+        // longer claim a cost for it.
+        staleLineIds.push(item.id);
+        recosted[slot] = this.asManualLine(item);
+        continue;
+      }
+      const quantity = Math.max(1, Number(item.quantity) || 1);
+      const cost = toolingCostSnapshot(breakdown.separateToolingCost, quantity);
+      noteMove(item, cost.totalCost);
+      templatePrices[item.id] = ceilToStep(
+        breakdown.price.separateToolingPrice / quantity,
+        UNIT_PRICE_STEP,
+      );
+      recosted[slot] = { ...item, cost };
     }
 
     const totals = calculateQuoteTotals(recosted);
@@ -694,6 +731,52 @@ export class CostingService {
     };
   }
 
+  /**
+   * The template line, and after it a line for any tooling billed in full
+   * rather than spread over the run: without it a die marked "whole cost on
+   * first order" was priced out of the unit price and then never charged.
+   */
+  private linesFromBreakdown(
+    entity: ProductTemplate,
+    breakdown: CostBreakdown,
+    input: Extract<ResolveLineInput, { kind: 'TEMPLATE' }>,
+    index: number,
+  ): QuoteLineItem[] {
+    const line = this.lineFromBreakdown(entity, breakdown, input, index);
+    const tooling = this.toolingLine(entity, breakdown, line);
+    return tooling ? [line, tooling] : [line];
+  }
+
+  /**
+   * The line that bills a template line's separately-charged tooling, at
+   * cost, or null when there is none. Linked to its template line by
+   * `toolingForLineId`, which is how a re-cost finds and updates it.
+   */
+  private toolingLine(
+    entity: ProductTemplate,
+    breakdown: CostBreakdown,
+    parent: QuoteLineItem,
+  ): QuoteLineItem | null {
+    const price = breakdown.price.separateToolingPrice;
+    if (!(price > 0)) return null;
+    const labels = breakdown.tooling
+      .filter((tool) => !tool.amortized && tool.cost > 0)
+      .map((tool) => tool.label);
+    return {
+      id: `${parent.id}_tooling`,
+      type: 'product',
+      description: `Tooling for ${entity.name}${labels.length ? ` (${labels.join(', ')})` : ''}`,
+      quantity: 1,
+      uom: 'Lot',
+      unitPrice: price,
+      discount: 0,
+      taxRate: 0,
+      subtotal: round2(price),
+      toolingForLineId: parent.id,
+      cost: toolingCostSnapshot(breakdown.separateToolingCost, 1),
+    };
+  }
+
   private lineFromBreakdown(
     entity: ProductTemplate,
     breakdown: CostBreakdown,
@@ -718,6 +801,9 @@ export class CostingService {
       sku: entity.templateKey,
       // Retained so the line can be reopened, re-costed and explained later.
       parameters: breakdown.parameters,
+      toolingAlreadyOwned: input.toolingAlreadyOwned?.length
+        ? [...input.toolingAlreadyOwned]
+        : null,
       effortMinutes: breakdown.totalMinutes,
       cost: {
         unitCost: breakdown.unitCost,
@@ -848,6 +934,26 @@ export class CostingService {
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
+
+/** A tooling line's cost: the tooling billed in full, at cost. */
+function toolingCostSnapshot(
+  totalCost: number,
+  quantity: number,
+): NonNullable<QuoteLineItem['cost']> {
+  return {
+    unitCost: Math.round((totalCost / quantity) * 10_000) / 10_000,
+    totalCost: round2(totalCost),
+    source: 'COMPUTED',
+    toolingCost: round2(totalCost),
+  };
+}
+
+/** The owned-tooling ids stored on a line, read defensively: it is JSON. */
+function ownedTooling(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === 'string').slice(0, 50)
+    : [];
+}
 
 /** The catalog plus the shop-wide overhead rate templates fall back to. */
 export type TenantCostingCatalog = CostingCatalog & { shopOverheadPct: number };

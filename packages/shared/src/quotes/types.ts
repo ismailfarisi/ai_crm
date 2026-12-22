@@ -103,6 +103,17 @@ export interface QuoteLineItem {
 
   /** Template inputs, so a parametric line can be reopened and re-costed. */
   parameters?: Record<string, string | number | boolean> | null;
+  /**
+   * Template lines: the tooling ids the customer already owns, as the line was
+   * costed with. Kept so a re-cost on save does not charge the die again.
+   */
+  toolingAlreadyOwned?: string[] | null;
+  /**
+   * Set on the line that bills a template line's tooling in full ("whole cost
+   * on first order"): the id of that template line. It is priced at cost and
+   * re-costed from its template line, never added a second time.
+   */
+  toolingForLineId?: string | null;
 
   cost?: QuoteLineCostSnapshot | null;
 

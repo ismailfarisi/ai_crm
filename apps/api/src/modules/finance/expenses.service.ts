@@ -42,6 +42,7 @@ import {
   scannedReceiptJsonSchema,
 } from './dto';
 import {
+  documentDay,
   EXPENSE_NOTES_MAX_LENGTH,
   LEDGER_ROLES,
   expenseCategoryRole,
@@ -922,18 +923,22 @@ export class ExpensesService {
     return accounts[0];
   }
 
-  private static readonly DEGRADED_RESULT: Omit<
-    ScannedReceiptResult,
-    'rawText'
-  > = {
-    merchantName: '',
-    amount: 0,
-    currency: 'USD',
-    expenseDate: new Date().toISOString().split('T')[0],
-    category: 'General Expense',
-    confidence: 0,
-    items: [],
-  };
+  /**
+   * What a scan returns when it cannot read the receipt. Built per call: the
+   * date is today on the UAE calendar the claim is filed on, not the day the
+   * server booted (in UTC).
+   */
+  private static degradedResult(): Omit<ScannedReceiptResult, 'rawText'> {
+    return {
+      merchantName: '',
+      amount: 0,
+      currency: 'USD',
+      expenseDate: documentDay(new Date()),
+      category: 'General Expense',
+      confidence: 0,
+      items: [],
+    };
+  }
 
   async scanReceipt(
     dto: ScanReceiptDto,
@@ -943,7 +948,7 @@ export class ExpensesService {
     const file = this.receiptBlock(dto);
 
     if (!rawText && !file) {
-      return { ...ExpensesService.DEGRADED_RESULT, currency: 'USD' };
+      return { ...ExpensesService.degradedResult(), currency: 'USD' };
     }
 
     const instruction =
@@ -1001,7 +1006,7 @@ export class ExpensesService {
         this.logger.warn(`AI receipt scan failed, degrading: ${msg}`);
       }
       return {
-        ...ExpensesService.DEGRADED_RESULT,
+        ...ExpensesService.degradedResult(),
         rawText: rawText || undefined,
       };
     }

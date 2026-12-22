@@ -402,10 +402,11 @@ export class TaxService {
    *
    * An expense claim with a tax code is a purchase too: counted when it is
    * approved, and taken back out in the period it is rejected in if that
-   * happens afterwards.
+   * happens afterwards. A voided invoice is treated the same way: counted
+   * when issued, taken back out in the period it is voided in.
    */
   async report(tenantId: string, from: Date, to: Date): Promise<TaxReportDto> {
-    const { invoices, credits, bills, claims, purchaseCodes } =
+    const { invoices, voided, credits, bills, claims, purchaseCodes } =
       await this.periodDocuments(tenantId, from, to);
 
     const output = new Accumulator();
@@ -413,6 +414,11 @@ export class TaxService {
     // the figure that reached the tax account.
     for (const invoice of invoices) {
       output.add(breakdownForInvoice(invoice), 1, invoice.fxRate ?? 1);
+    }
+    // A void comes back out in the period it was voided in, as the ledger's
+    // reversing entry does.
+    for (const invoice of voided) {
+      output.add(breakdownForInvoice(invoice), -1, invoice.fxRate ?? 1);
     }
     for (const credit of credits) {
       output.add(credit.taxBreakdown ?? [], -1, credit.fxRate ?? 1);
@@ -512,7 +518,7 @@ export class TaxService {
         'The VAT201 is available once the organization is in UAE VAT mode: country UAE, a valid TRN and AED as the base currency.',
       );
     }
-    const { invoices, credits, bills, claims, purchaseCodes } =
+    const { invoices, voided, credits, bills, claims, purchaseCodes } =
       await this.periodDocuments(tenantId, from, to);
     const salesCodes = await this.codes.find({
       where: { tenantId, kind: 'SALES' },
@@ -529,10 +535,10 @@ export class TaxService {
       lines: TaxBreakdownLine[],
       rate: number,
       creditNote: boolean,
+      sign: 1 | -1 = creditNote ? -1 : 1,
     ) => {
       for (const line of lines) {
         const code = line.taxCodeId ? salesById.get(line.taxCodeId) : undefined;
-        const sign = creditNote ? -1 : 1;
         sales.push({
           treatment:
             code?.treatment ?? (line.reverseCharge ? 'REVERSE_CHARGE' : null),
@@ -547,6 +553,21 @@ export class TaxService {
       addSales(breakdownForInvoice(invoice), invoice.fxRate ?? 1, false);
     for (const credit of credits)
       addSales(credit.taxBreakdown ?? [], credit.fxRate ?? 1, true);
+    // A void reverses the sale in the period it is voided in. Voided within
+    // the same return it simply nets out; voided later it adjusts an earlier
+    // period's tax, as a credit note does.
+    for (const invoice of voided) {
+      const issuedHere =
+        invoice.issuedAt != null &&
+        invoice.issuedAt >= from &&
+        invoice.issuedAt <= to;
+      addSales(
+        breakdownForInvoice(invoice),
+        invoice.fxRate ?? 1,
+        !issuedHere,
+        -1,
+      );
+    }
 
     const purchases: Vat201PurchaseInput[] = bills.map((bill) => {
       const code = bill.taxCodeId
@@ -591,14 +612,26 @@ export class TaxService {
       throw new BadRequestException(
         'The end of the period must be after the start',
       );
-    const [invoices, credits, bills, posted, reversed, purchaseCodes] =
+    const [invoices, credits, bills, posted, reversed, purchaseCodes, voided] =
       await Promise.all([
+        // An invoice stays in the period it was issued in even once voided:
+        // the void reverses it in the ledger on the day it is voided, and so
+        // here, below. One cancelled with no void date cannot be placed in a
+        // period, so it stays out as before.
         this.invoices.find({
-          where: {
-            tenantId,
-            issuedAt: Between(from, to),
-            status: Not(InvoiceStatus.CANCELLED),
-          },
+          where: [
+            {
+              tenantId,
+              issuedAt: Between(from, to),
+              status: Not(InvoiceStatus.CANCELLED),
+            },
+            {
+              tenantId,
+              issuedAt: Between(from, to),
+              status: InvoiceStatus.CANCELLED,
+              voidedAt: Not(IsNull()),
+            },
+          ],
         }),
         this.creditNotes.find({
           where: { tenantId, status: 'ISSUED', issuedAt: Between(from, to) },
@@ -628,12 +661,20 @@ export class TaxService {
           },
         }),
         this.codes.find({ where: { tenantId, kind: 'PURCHASE' } }),
+        this.invoices.find({
+          where: {
+            tenantId,
+            status: InvoiceStatus.CANCELLED,
+            issuedAt: Not(IsNull()),
+            voidedAt: Between(from, to),
+          },
+        }),
       ]);
     const claims = [
       ...posted.map((claim) => ({ claim, sign: 1 as const })),
       ...reversed.map((claim) => ({ claim, sign: -1 as const })),
     ];
-    return { invoices, credits, bills, claims, purchaseCodes };
+    return { invoices, voided, credits, bills, claims, purchaseCodes };
   }
 
   /**
