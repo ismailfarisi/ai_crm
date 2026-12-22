@@ -397,8 +397,8 @@ describe('InventoryService.receive', () => {
     expect(order.status).toBe('RECEIVED');
   });
 
-  it('refuses an over-delivery when no tolerance is set', async () => {
-    const { service } = makeService();
+  it('refuses an over-delivery when the tolerance is set to zero', async () => {
+    const { service } = makeService({ tolerance: 0 });
 
     await expect(
       service.receive(tenantId, 'po-1', actorId, {
@@ -417,6 +417,43 @@ describe('InventoryService.receive', () => {
     });
 
     expect(stock[0].qtyOnHand).toBe(525);
+  });
+
+  // getPolicy reports DEFAULT_PURCHASE_POLICY (5%) when nothing is
+  // configured; receiving used to apply 0% in that case.
+  it('applies the default tolerance when no purchase policy is configured', async () => {
+    const { service, stock } = makeService();
+
+    await service.receive(tenantId, 'po-1', actorId, {
+      lines: [{ purchaseOrderLineId: 'pol-1', qtyReceived: 525 }],
+    });
+    expect(stock[0].qtyOnHand).toBe(525);
+
+    const { service: again } = makeService();
+    await expect(
+      again.receive(tenantId, 'po-1', actorId, {
+        lines: [{ purchaseOrderLineId: 'pol-1', qtyReceived: 526 }],
+      }),
+    ).rejects.toThrow(/exceeds the 500 still outstanding/);
+  });
+
+  // The extra 25 was never on order; taking it off on-order ate into the
+  // quantity other purchase orders still have coming for the same material.
+  it('takes only what was outstanding off on-order when over-receiving', async () => {
+    const { service, manager } = makeService({ tolerance: 0.05 });
+    const onOrder = () =>
+      (manager.query as jest.Mock).mock.calls
+        .filter(([sql]) => String(sql).includes('"qty_on_order" +'))
+        .map(([, params]) => params[3]);
+
+    await service.receive(tenantId, 'po-1', actorId, {
+      lines: [{ purchaseOrderLineId: 'pol-1', qtyReceived: 300 }],
+    });
+    await service.receive(tenantId, 'po-1', actorId, {
+      lines: [{ purchaseOrderLineId: 'pol-1', qtyReceived: 225 }],
+    });
+
+    expect(onOrder()).toEqual([-300, -200]);
   });
 
   it('refuses to receive against a draft order', async () => {
@@ -1059,6 +1096,30 @@ describe('InventoryService.moveForWorkOrder', () => {
       expect.objectContaining({ type: 'RETURN', qtyDelta: 10 }),
     );
     expect(value).toBe(5);
+  });
+
+  // The check used to read on-hand without the row lock: two issues racing
+  // for the same shelf could both pass it and drive stock negative.
+  it('checks on-hand against the locked position, not an earlier read', async () => {
+    const { service, stock } = stocked();
+    const manager = (service as any).dataSource.manager;
+    // A plain read still sees 100; another issue has since taken 80.
+    manager
+      .getRepository('StockItem')
+      .findOne.mockResolvedValue({ ...stock[0], qtyOnHand: 100 });
+    stock[0].qtyOnHand = 20;
+
+    await expect(
+      service.moveForWorkOrder(manager, {
+        tenantId,
+        materialId: 'mat-1',
+        qty: 30,
+        workOrderId: 'wo-1',
+        workOrderNumber: 'WO-2026-0001',
+        actorId,
+      }),
+    ).rejects.toThrow(/Only 20 on hand/);
+    expect(stock[0].qtyOnHand).toBe(20);
   });
 
   it('refuses to issue more than is on hand', async () => {
