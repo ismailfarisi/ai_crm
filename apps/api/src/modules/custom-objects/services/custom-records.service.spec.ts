@@ -3,6 +3,11 @@ import { PERMISSIONS } from '@saas/shared';
 import { CustomRecordsService } from './custom-records.service';
 import { RecordValidationService } from './record-validation.service';
 
+const U_ONE = '00000000-0000-4000-8000-000000000001';
+const U_ACTOR = '00000000-0000-4000-8000-000000000002';
+const U_NEW_OWNER = '00000000-0000-4000-8000-000000000003';
+const U_OTHER = '00000000-0000-4000-8000-000000000004';
+
 const vi = typeof jest !== 'undefined' ? jest : (globalThis as any).vi;
 
 describe('CustomRecordsService', () => {
@@ -34,6 +39,8 @@ describe('CustomRecordsService', () => {
       save: vi.fn((e) => Promise.resolve({ id: 'rec-1', ...e })),
       findOne: vi.fn(),
       softDelete: vi.fn().mockResolvedValue({ affected: 1 }),
+      // users.exists: is the owner a member of this tenant?
+      exists: vi.fn().mockResolvedValue(true),
     };
 
     // Inside a transaction the service uses manager.getRepository(CustomRecord)
@@ -48,7 +55,7 @@ describe('CustomRecordsService', () => {
       }),
     };
     mockRepo.manager = { transaction: vi.fn((cb: any) => cb(mockManager)) };
-    updatedRow = { values: { serial: '123', color: 'red' }, owner_id: 'u-new-owner' };
+    updatedRow = { values: { serial: '123', color: 'red' }, owner_id: U_NEW_OWNER };
 
     mockObjectsService = {
       getBySlug: vi.fn().mockResolvedValue({
@@ -86,8 +93,8 @@ describe('CustomRecordsService', () => {
       const result = await service.create(
         'tenant-1',
         'machinery',
-        { ownerId: 'u-1', values: { serial: '123' } },
-        { id: 'u-1', permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
+        { ownerId: U_ONE, values: { serial: '123' } },
+        { id: U_ONE, permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
       );
 
       expect(mockObjectsService.getBySlug).toHaveBeenCalledWith('tenant-1', 'machinery');
@@ -98,7 +105,7 @@ describe('CustomRecordsService', () => {
       expect(mockRepo.create).toHaveBeenCalledWith({
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-1',
+        ownerId: U_ONE,
         values: { serial: '123' },
       });
       expect(result.id).toBe('rec-1');
@@ -109,11 +116,11 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         { values: { serial: '123' } },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
+        { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
       );
 
       expect(mockRepo.create).toHaveBeenCalledWith(
-        expect.objectContaining({ ownerId: 'u-actor' }),
+        expect.objectContaining({ ownerId: U_ACTOR }),
       );
     });
 
@@ -122,7 +129,7 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         { values: { serial: '123' } },
-        { id: 'u-1', permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
+        { id: U_ONE, permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
       );
       expect(mockRepo.manager.transaction).toHaveBeenCalled();
       expect(mockRepo.save).toHaveBeenCalled();
@@ -148,7 +155,7 @@ describe('CustomRecordsService', () => {
           'tenant-1',
           'machinery',
           { values: { serial: '  SN-1 ', tag: 'A', hours: 3 } },
-          { id: 'u-1', permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
+          { id: U_ONE, permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
         );
 
         const locks = queriesMatching(/pg_advisory_xact_lock/);
@@ -177,7 +184,7 @@ describe('CustomRecordsService', () => {
             'tenant-1',
             'machinery',
             { values: { serial: 'SN-1' } },
-            { id: 'u-1', permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
+            { id: U_ONE, permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
           ),
         ).rejects.toThrow(ConflictException);
         expect(mockRepo.save).not.toHaveBeenCalled();
@@ -189,7 +196,7 @@ describe('CustomRecordsService', () => {
           'tenant-1',
           'machinery',
           { values: { serial: 'SN-1', tag: null } },
-          { id: 'u-1', permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
+          { id: U_ONE, permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
         );
         expect(queriesMatching(/pg_advisory_xact_lock/)).toHaveLength(1);
       });
@@ -199,8 +206,8 @@ describe('CustomRecordsService', () => {
       await service.create(
         'tenant-1',
         'machinery',
-        { ownerId: 'u-1', values: { serial: '123' } },
-        { id: 'u-1', permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
+        { ownerId: U_ONE, values: { serial: '123' } },
+        { id: U_ONE, permissions: [PERMISSIONS.CUSTOM_RECORD_CREATE] },
       );
 
       expect(mockEventBus.publish).toHaveBeenCalledWith(
@@ -210,7 +217,7 @@ describe('CustomRecordsService', () => {
           entityType: 'custom_object',
           entityName: 'machinery',
           entityId: 'rec-1',
-          actorUserId: 'u-1',
+          actorUserId: U_ONE,
           snapshot: {
             before: null,
             after: { serial: '123' },
@@ -228,7 +235,7 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         { page: 1, limit: 10 },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_READ] },
+        { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_READ] },
       );
 
       expect(mockRepo.createQueryBuilder).toHaveBeenCalledWith('r');
@@ -236,7 +243,7 @@ describe('CustomRecordsService', () => {
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('r.objectId = :objectId', { objectId: 'obj-1' });
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
         '(r.ownerId = :userId OR r.ownerId IS NULL)',
-        { userId: 'u-actor' },
+        { userId: U_ACTOR },
       );
       expect(mockQueryBuilder.skip).toHaveBeenCalledWith(0);
       expect(mockQueryBuilder.take).toHaveBeenCalledWith(10);
@@ -249,7 +256,7 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         {},
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_READ, PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
+        { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_READ, PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
       );
 
       expect(mockQueryBuilder.andWhere).not.toHaveBeenCalledWith(
@@ -263,7 +270,7 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         { search: 'ABC' },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
+        { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
       );
 
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
@@ -284,7 +291,7 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         { search: 'ABC' },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
+        { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
       );
 
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
@@ -298,7 +305,7 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         { filters: { status: 'active', tier: 2 } },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
+        { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_READ_ALL] },
       );
 
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
@@ -318,12 +325,12 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
         values: { serial: '123' },
       });
 
       const result = await service.getById('tenant-1', 'machinery', 'rec-1', {
-        id: 'u-actor',
+        id: U_ACTOR,
         permissions: [PERMISSIONS.CUSTOM_RECORD_READ],
       });
 
@@ -338,12 +345,12 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-other',
+        ownerId: U_OTHER,
         values: { serial: '123' },
       });
 
       const result = await service.getById('tenant-1', 'machinery', 'rec-1', {
-        id: 'u-actor',
+        id: U_ACTOR,
         permissions: [PERMISSIONS.CUSTOM_RECORD_READ, PERMISSIONS.CUSTOM_RECORD_READ_ALL],
       });
 
@@ -355,7 +362,7 @@ describe('CustomRecordsService', () => {
 
       await expect(
         service.getById('tenant-1', 'machinery', 'rec-missing', {
-          id: 'u-actor',
+          id: U_ACTOR,
           permissions: [PERMISSIONS.CUSTOM_RECORD_READ_ALL],
         }),
       ).rejects.toThrow(NotFoundException);
@@ -366,15 +373,96 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-other',
+        ownerId: U_OTHER,
       });
 
       await expect(
         service.getById('tenant-1', 'machinery', 'rec-1', {
-          id: 'u-actor',
+          id: U_ACTOR,
           permissions: [PERMISSIONS.CUSTOM_RECORD_READ],
         }),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('owner checks', () => {
+    const reader = { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE] };
+    const allReader = {
+      id: U_ACTOR,
+      permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE, PERMISSIONS.CUSTOM_RECORD_READ_ALL],
+    };
+    const shared = () => ({
+      id: 'rec-1',
+      tenantId: 'tenant-1',
+      objectId: 'obj-1',
+      ownerId: null,
+      values: { serial: '123' },
+    });
+    const updates = () => queriesMatching(/^\s*UPDATE "custom_records"/);
+
+    it('rejects an ownerId that is not a UUID with 400 on create and update', async () => {
+      await expect(
+        service.create('tenant-1', 'machinery', { ownerId: 'nope', values: {} }, allReader),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      mockRepo.findOne.mockResolvedValue(shared());
+      await expect(
+        service.update('tenant-1', 'machinery', 'rec-1', { ownerId: 'nope' }, allReader),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(updates()).toHaveLength(0);
+    });
+
+    it('rejects an owner from another tenant', async () => {
+      mockRepo.exists.mockResolvedValue(false);
+      await expect(
+        service.create('tenant-1', 'machinery', { ownerId: U_OTHER, values: {} }, allReader),
+      ).rejects.toThrow(/member of this organization/);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockRepo.exists).toHaveBeenCalledWith({
+        where: { id: U_OTHER, tenantId: 'tenant-1' },
+      });
+
+      mockRepo.findOne.mockResolvedValue(shared());
+      await expect(
+        service.update('tenant-1', 'machinery', 'rec-1', { ownerId: U_OTHER }, allReader),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(updates()).toHaveLength(0);
+    });
+
+    it('does not let someone without read_all take a shared record', async () => {
+      mockRepo.findOne.mockResolvedValue(shared());
+      await expect(
+        service.update('tenant-1', 'machinery', 'rec-1', { ownerId: U_ACTOR }, reader),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(updates()).toHaveLength(0);
+    });
+
+    it('does not let someone without read_all give their record away', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...shared(), ownerId: U_ACTOR });
+      await expect(
+        service.update('tenant-1', 'machinery', 'rec-1', { ownerId: U_OTHER }, reader),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(updates()).toHaveLength(0);
+    });
+
+    it('lets an unchanged ownerId through for anyone who can edit the record', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...shared(), ownerId: U_ACTOR });
+      await service.update('tenant-1', 'machinery', 'rec-1', { ownerId: U_ACTOR }, reader);
+      expect(updates()).toHaveLength(1);
+    });
+
+    it('creates in the actor\'s own name when someone without read_all names another owner', async () => {
+      await service.create('tenant-1', 'machinery', { ownerId: U_OTHER, values: {} }, reader);
+      expect(mockRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerId: U_ACTOR }),
+      );
+    });
+
+    it('lets a read_all actor make a record shared again', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...shared(), ownerId: U_OTHER });
+      await service.update('tenant-1', 'machinery', 'rec-1', { ownerId: null }, allReader);
+      const [update] = updates();
+      expect(update[0]).toContain('"owner_id" = $5::uuid');
+      expect(update[1][4]).toBeNull();
     });
   });
 
@@ -384,7 +472,7 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
         values: { serial: '123', color: 'blue' },
       };
       mockRepo.findOne.mockResolvedValue(existing);
@@ -393,8 +481,11 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         'rec-1',
-        { values: { color: 'red' }, ownerId: 'u-new-owner' },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE] },
+        { values: { color: 'red' }, ownerId: U_NEW_OWNER },
+        {
+          id: U_ACTOR,
+          permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE, PERMISSIONS.CUSTOM_RECORD_READ_ALL],
+        },
       );
 
       expect(mockRepo.manager.transaction).toHaveBeenCalled();
@@ -415,9 +506,9 @@ describe('CustomRecordsService', () => {
       expect(update[0]).toContain('"values" = ("values" || $1::jsonb) - $2::text[]');
       expect(update[1][0]).toBe(JSON.stringify({ color: 'red' }));
       expect(update[1][1]).toEqual([]);
-      expect(update[1]).toEqual(expect.arrayContaining(['rec-1', 'tenant-1', 'u-new-owner']));
+      expect(update[1]).toEqual(expect.arrayContaining(['rec-1', 'tenant-1', U_NEW_OWNER]));
       expect(result.values).toEqual({ serial: '123', color: 'red' });
-      expect(result.ownerId).toBe('u-new-owner');
+      expect(result.ownerId).toBe(U_NEW_OWNER);
     });
 
     it('clears keys explicitly set to null with the jsonb - operator', async () => {
@@ -425,17 +516,17 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
         values: { serial: '123', color: 'blue' },
       });
-      updatedRow = { values: { serial: '123' }, owner_id: 'u-actor' };
+      updatedRow = { values: { serial: '123' }, owner_id: U_ACTOR };
 
       const result = await service.update(
         'tenant-1',
         'machinery',
         'rec-1',
         { values: { color: null } },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE] },
+        { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE] },
       );
 
       const [update] = queriesMatching(/^\s*UPDATE "custom_records"/);
@@ -457,7 +548,7 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
         values: { serial: '123' },
       });
       mockManager.query.mockImplementation(async (sql: string) =>
@@ -470,7 +561,7 @@ describe('CustomRecordsService', () => {
           'machinery',
           'rec-1',
           { values: { serial: 'SN-9' } },
-          { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE] },
+          { id: U_ACTOR, permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE] },
         ),
       ).rejects.toThrow(ConflictException);
 
@@ -485,7 +576,7 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
         values: { serial: '123', color: 'blue' },
       };
       mockRepo.findOne.mockResolvedValue(existing);
@@ -494,8 +585,11 @@ describe('CustomRecordsService', () => {
         'tenant-1',
         'machinery',
         'rec-1',
-        { values: { color: 'red' }, ownerId: 'u-new-owner' },
-        { id: 'u-actor', permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE] },
+        { values: { color: 'red' }, ownerId: U_NEW_OWNER },
+        {
+          id: U_ACTOR,
+          permissions: [PERMISSIONS.CUSTOM_RECORD_UPDATE, PERMISSIONS.CUSTOM_RECORD_READ_ALL],
+        },
       );
 
       expect(mockEventBus.computeChangedFields).toHaveBeenCalledWith(
@@ -509,10 +603,10 @@ describe('CustomRecordsService', () => {
           entityType: 'custom_object',
           entityName: 'machinery',
           entityId: 'rec-1',
-          actorUserId: 'u-actor',
+          actorUserId: U_ACTOR,
           snapshot: {
-            before: { serial: '123', color: 'blue', ownerId: 'u-actor' },
-            after: { serial: '123', color: 'red', ownerId: 'u-new-owner' },
+            before: { serial: '123', color: 'blue', ownerId: U_ACTOR },
+            after: { serial: '123', color: 'red', ownerId: U_NEW_OWNER },
             changedFields: ['color', 'ownerId'],
           },
         }),
@@ -527,11 +621,11 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
       });
 
       await service.delete('tenant-1', 'machinery', 'rec-1', {
-        id: 'u-actor',
+        id: U_ACTOR,
         permissions: [PERMISSIONS.CUSTOM_RECORD_DELETE],
       });
 
@@ -543,11 +637,11 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
       });
 
       await service.delete('tenant-1', 'machinery', 'rec-1', {
-        id: 'u-actor',
+        id: U_ACTOR,
         permissions: [PERMISSIONS.CUSTOM_RECORD_DELETE],
       });
 
@@ -563,12 +657,12 @@ describe('CustomRecordsService', () => {
         id: 'rec-1',
         tenantId: 'tenant-1',
         objectId: 'obj-1',
-        ownerId: 'u-actor',
+        ownerId: U_ACTOR,
         values: { serial: '123', model: 'X100' },
       });
 
       await service.delete('tenant-1', 'machinery', 'rec-1', {
-        id: 'u-actor',
+        id: U_ACTOR,
         permissions: [PERMISSIONS.CUSTOM_RECORD_DELETE],
       });
 
@@ -580,7 +674,7 @@ describe('CustomRecordsService', () => {
           entityType: 'custom_object',
           entityName: 'machinery',
           entityId: 'rec-1',
-          actorUserId: 'u-actor',
+          actorUserId: U_ACTOR,
           snapshot: {
             before: { serial: '123', model: 'X100' },
             after: null,
