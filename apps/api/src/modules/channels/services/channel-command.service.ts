@@ -45,6 +45,20 @@ export interface ChannelCommandResult {
   reply?: { body: string };
 }
 
+/**
+ * How the webhook that carried a message was established. `signed: false`
+ * means the provider's signature could not be checked because no secret is
+ * configured yet; `sharedChat` means the sender id names a group, not a person.
+ */
+export interface InboundDelivery {
+  signed?: boolean;
+  sharedChat?: boolean;
+}
+
+/** Sent to a linked staff member whose command arrived on an unsigned webhook. */
+export const UNSIGNED_STAFF_NOTICE =
+  'Staff commands on this channel are paused until an admin adds the webhook secret in Settings → Channels. Nothing was done.';
+
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const CODE_LENGTH = 8;
 const LINK_CODE_TTL_MS = 15 * 60 * 1000;
@@ -190,8 +204,24 @@ export class ChannelCommandService {
     senderIdentifier: string,
     body: string,
     input?: InboundMedia | { voiceId: string },
+    delivery: InboundDelivery = {},
   ): Promise<ChannelCommandResult> {
     const message = (body || '').trim();
+
+    // A group's id is shared by everyone in it, so it is never staff: no
+    // link code is consumed from it and no command or approval is taken.
+    if (delivery.sharedChat) return { handled: false };
+    // A delivery nobody can vouch for may be forged with any sender number,
+    // so it must not act as staff either.
+    if (delivery.signed === false) {
+      return this.refuseUnsigned(
+        organizationId,
+        provider,
+        senderIdentifier,
+        message,
+        !!input,
+      );
+    }
 
     const attachment = input && !('voiceId' in input) ? input : undefined;
     const linked = input
@@ -368,6 +398,39 @@ export class ChannelCommandService {
       ctx,
       'Nothing is waiting on a confirmation — it may have expired. Send the command again.',
     );
+  }
+
+  /**
+   * A staff sender, or a live link code, on a delivery that cannot be
+   * verified: nothing is done, and the notice goes to the real number or
+   * chat, never back to whoever made the request. Anyone else is a customer.
+   */
+  private async refuseUnsigned(
+    organizationId: string,
+    provider: ChannelProviderType,
+    senderIdentifier: string,
+    message: string,
+    hasInput: boolean,
+  ): Promise<ChannelCommandResult> {
+    const identity = await this.identityRepository.findOne({
+      where: { organizationId, provider, identifier: senderIdentifier },
+    });
+    let userId = identity?.userId;
+    if (!userId && !hasInput && message && !message.includes(' ')) {
+      const code = await this.linkCodeRepository.findOne({
+        where: {
+          organizationId,
+          code: message.toUpperCase(),
+          consumedAt: IsNull(),
+        },
+      });
+      if (code && code.expiresAt.getTime() >= Date.now()) userId = code.userId;
+    }
+    if (!userId) return { handled: false };
+    this.logger.warn(
+      `Refused a staff message on an unsigned ${provider} webhook for org ${organizationId}`,
+    );
+    return { handled: true, userId, reply: { body: UNSIGNED_STAFF_NOTICE } };
   }
 
   private async tryConsumeLinkCode(

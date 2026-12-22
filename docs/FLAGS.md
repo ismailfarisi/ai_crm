@@ -1064,13 +1064,26 @@ status, and the total only once approved. Never notes, costs or unit prices.
 
 Known limits:
 
-- **Inbound webhooks for WhatsApp, Telegram and email are not signature
-  checked** (only Slack is). Anyone who knows an organisation's id can post a
-  message "from" any number. That does not leak: the reply is sent to the
-  number or address itself, never to the caller. It can make the business
-  send an unasked-for status message to a real customer and spend AI calls.
-  Closing it means verifying `X-Hub-Signature-256` with the Meta app secret,
-  which is not stored today.
+- **Inbound webhooks are signature checked for WhatsApp, Telegram and Slack;
+  email is not.** WhatsApp checks `X-Hub-Signature-256` (HMAC-SHA256 of the
+  raw body) with the channel's App Secret, else the server's
+  `META_APP_SECRET`. Telegram's webhook is registered with the channel's
+  `webhookSecret` as `secret_token` on every save, and each delivery's
+  `X-Telegram-Bot-Api-Secret-Token` must match it. A bad signature is a 401
+  and nothing is stored. A channel with no secret yet (WhatsApp with no app
+  secret anywhere; a Telegram bot not saved since the token was added) is
+  *unsigned*: customer messages are still taken, so old setups keep working,
+  but staff commands, link codes and approval replies are refused — a linked
+  staff number gets one notice saying commands are paused. On such a channel
+  anyone who knows the organisation id can still post a customer message
+  "from" any number: the reply goes to that number, never to the caller, but
+  it can make the business send an unasked-for status message and spend AI
+  calls. Email webhooks (SMTP relay, Resend) carry no checked signature, so a
+  forged email delivery can still act as a staff address linked on an email
+  channel — open.
+- **A Telegram group is never staff.** Its id is shared by everyone in it, so
+  a link code sent there is not consumed and a group linked before this check
+  gets no commands.
 - **Changing the phone or email on a customer record changes who is
   verified**, so `customer:update` is the permission that matters.
 - **Reading is logged, not audited.** The worker logs agent, customer and
@@ -1757,8 +1770,8 @@ schedule itself is in the automation's own time zone.
 
 ### No automation chaining — by design, this round
 
-Changes made by an automation step (an Update CRM record step, for instance)
-never start other automations. Chaining invites loops; revisit it with an
+Changes made by an automation step (an Update CRM record step, for instance,
+or a tool the AI agent step uses) never start other automations. Chaining invites loops; revisit it with an
 explicit depth limit.
 
 ### The automation AI agent step acts as the triggering user when there is one, otherwise the owner — by design

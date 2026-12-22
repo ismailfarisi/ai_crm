@@ -192,6 +192,20 @@ export function createAgentReactActivities(deps: {
     return agent;
   };
 
+  /**
+   * Runs a tool inside the tenant, and inside the automation that started the
+   * run when there is one: the event bus marks what an automation changes, so
+   * an agent step cannot trigger automations (its own included).
+   */
+  const runAs = <T>(ctx: AgentActivityCtx, fn: () => Promise<T>): Promise<T> =>
+    ctx.automationExecutionId
+      ? deps.tenantContext.runAsAutomation(
+          ctx.organizationId,
+          ctx.automationExecutionId,
+          fn,
+        )
+      : deps.tenantContext.runWithTenant(ctx.organizationId, fn);
+
   const resolveSkills = async (
     ctx: Pick<
       AgentActivityCtx,
@@ -426,7 +440,7 @@ export function createAgentReactActivities(deps: {
       tool: ToolCallSpec,
       ctx: AgentActivityCtx,
     ): Promise<ToolExecutionResult> {
-      return deps.tenantContext.runWithTenant(ctx.organizationId, async () => {
+      return runAs(ctx, async () => {
         const customTool = await resolveCustomObjectTool(tool.name, ctx);
         if (customTool) {
           const isQuery = tool.name.startsWith('query_custom_');
@@ -526,7 +540,7 @@ export function createAgentReactActivities(deps: {
     },
 
     async commitToolMutationActivity(tool, ctx) {
-      return deps.tenantContext.runWithTenant(ctx.organizationId, async () => {
+      return runAs(ctx, async () => {
         const customTool = await resolveCustomObjectTool(tool.name, ctx);
         if (customTool) {
           if (!tool.name.startsWith('create_custom_')) {

@@ -1,6 +1,7 @@
 import { QuoteStatus } from '../../quotes/entities/quote.entity';
 import { AiNotConfiguredException } from '../../ai/interfaces/ai-provider.interface';
 import { CHANNEL_SKILLS, PERMISSIONS } from '@saas/shared';
+import { UNSIGNED_STAFF_NOTICE } from './channel-command.service';
 
 import {
   makeService,
@@ -42,6 +43,121 @@ const boardB1 = {
 };
 
 describe('ChannelCommandService', () => {
+  describe('deliveries that cannot act as staff', () => {
+    const liveCode = () => ({
+      id: 'code-1',
+      organizationId: orgId,
+      userId,
+      code: 'ABCD2345',
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    it('takes no command or approval from a linked number on an unsigned webhook', async () => {
+      const prompt = {
+        id: 'conv-approval',
+        organizationId: orgId,
+        provider,
+        senderIdentifier,
+        userId,
+        skillName: CHANNEL_SKILLS.QUOTE_APPROVE,
+        slots: {
+          _approval: { requestId: 'r1', itemType: 'QUOTE', itemId: 'q9' },
+        },
+        status: 'AWAITING_CONFIRM',
+        createdAt: Date.now() - 1000,
+        expiresAt: new Date(Date.now() + 60_000),
+      };
+      const approvalReplies = { handle: jest.fn() };
+      const { service, aiService, conversations } = makeService({
+        identities: [linkedIdentity],
+        quotes: [openQuote],
+        conversations: [prompt],
+        approvalReplies,
+      });
+
+      const result = await service.handleInboundMessage(
+        orgId,
+        provider,
+        senderIdentifier,
+        'YES',
+        undefined,
+        { signed: false },
+      );
+
+      expect(result).toEqual({
+        handled: true,
+        userId,
+        reply: { body: UNSIGNED_STAFF_NOTICE },
+      });
+      expect(approvalReplies.handle).not.toHaveBeenCalled();
+      expect(aiService.generateStructured).not.toHaveBeenCalled();
+      expect(conversations[0].status).toBe('AWAITING_CONFIRM');
+    });
+
+    it('does not consume a link code sent on an unsigned webhook', async () => {
+      const { service, identities, linkCodes } = makeService({
+        linkCodes: [liveCode()],
+      });
+
+      const result = await service.handleInboundMessage(
+        orgId,
+        provider,
+        senderIdentifier,
+        'ABCD2345',
+        undefined,
+        { signed: false },
+      );
+
+      expect(result.reply?.body).toBe(UNSIGNED_STAFF_NOTICE);
+      expect(identities).toHaveLength(0);
+      expect(linkCodes[0].consumedAt).toBeNull();
+    });
+
+    it('treats anyone else on an unsigned webhook as a customer', async () => {
+      const { service } = makeService();
+      const result = await service.handleInboundMessage(
+        orgId,
+        provider,
+        senderIdentifier,
+        'hello',
+        undefined,
+        { signed: false },
+      );
+      expect(result).toEqual({ handled: false });
+    });
+
+    it('never links a group chat, and never takes a command from one', async () => {
+      const { service, identities, linkCodes, aiService } = makeService({
+        identities: [{ ...linkedIdentity, identifier: '-1001234' }],
+        linkCodes: [liveCode()],
+      });
+
+      const linking = await service.handleInboundMessage(
+        orgId,
+        provider,
+        '-1001234',
+        'ABCD2345',
+        undefined,
+        { signed: true, sharedChat: true },
+      );
+      const command = await service.handleInboundMessage(
+        orgId,
+        provider,
+        '-1001234',
+        'approve QT-2026-0004',
+        undefined,
+        { signed: true, sharedChat: true },
+      );
+
+      expect(linking).toEqual({ handled: false });
+      expect(command).toEqual({ handled: false });
+      expect(linkCodes[0].consumedAt).toBeNull();
+      expect(identities).toHaveLength(1);
+      expect(aiService.generateStructured).not.toHaveBeenCalled();
+    });
+  });
+
   describe('linking codes', () => {
     it('links a valid unexpired code and consumes it', async () => {
       const { service, identities, linkCodes } = makeService({

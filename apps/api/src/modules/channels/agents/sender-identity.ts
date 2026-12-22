@@ -131,6 +131,38 @@ const CALLING_CODES: Record<string, string> = {
 };
 
 /**
+ * How many digits a number has after the dialling code (no leading 0), where
+ * that is known. It tells "91 98765 43210" written without its plus from an
+ * Indian national number that happens to start with 91. A country missing
+ * here is read as before: written in full when at least 8 digits follow.
+ */
+const NATIONAL_LENGTHS: Record<string, readonly number[]> = {
+  AE: [8, 9],
+  SA: [8, 9],
+  QA: [8],
+  KW: [8],
+  BH: [8],
+  OM: [8],
+  JO: [8, 9],
+  EG: [8, 9, 10],
+  TR: [10],
+  IR: [10],
+  IN: [10],
+  PK: [9, 10],
+  LK: [9],
+  SG: [8],
+  HK: [8],
+  AU: [9],
+  GB: [9, 10],
+  FR: [9],
+  ES: [9],
+  NL: [9],
+  CH: [9],
+  ZA: [9],
+  KE: [9],
+};
+
+/**
  * The phone number on a record as full international digits, or null.
  *
  * `+971 50 123 4567` and `00971501234567` say their own country. A number
@@ -157,7 +189,11 @@ export function phoneOnRecord(
     const code = country ? CALLING_CODES[country.toUpperCase()] : undefined;
     if (!code) return null;
     const national = digits.replace(/^0/, '');
-    if (digits.startsWith(code) && digits.length >= code.length + 8) {
+    const lengths = NATIONAL_LENGTHS[country!.toUpperCase()];
+    const writtenInFull = lengths
+      ? lengths.includes(digits.length - code.length)
+      : digits.length >= code.length + 8;
+    if (digits.startsWith(code) && writtenInFull) {
       // Already written out in full, only without the plus.
       international = digits;
     } else if (national.length >= 7) {

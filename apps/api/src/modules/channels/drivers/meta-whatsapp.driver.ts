@@ -1,8 +1,11 @@
+import { createHmac, timingSafeEqual } from 'crypto';
 import {
   ChannelDriver,
   InboundMedia,
   OutboundPayload,
   ParsedWebhookMessage,
+  WebhookVerification,
+  WebhookVerificationContext,
 } from '../interfaces/channel-driver.interface';
 
 const FILE_KINDS = ['image', 'document', 'video', 'audio', 'sticker'] as const;
@@ -95,13 +98,73 @@ export class MetaWhatsAppDriver implements ChannelDriver {
     return { externalId: data.messages?.[0]?.id, rawResponse: data };
   }
 
+  /**
+   * Meta signs every delivery: `X-Hub-Signature-256: sha256=<hex>`, the
+   * HMAC-SHA256 of the raw body keyed with the Meta app secret. The secret is
+   * the channel's own `appSecret`, else the deployment's `META_APP_SECRET`.
+   * Without either the delivery is `unsigned`, not rejected, so a channel set
+   * up before the secret existed keeps receiving customer messages.
+   */
+  verifyWebhook(
+    credentials: Record<string, any>,
+    headers: any,
+    rawBody: Buffer | undefined,
+    context: WebhookVerificationContext,
+  ): WebhookVerification {
+    const appSecret =
+      (typeof credentials?.appSecret === 'string' && credentials.appSecret) ||
+      context.metaAppSecret;
+    if (!appSecret) return 'unsigned';
+    const header = (headers as Record<string, unknown> | undefined)?.[
+      'x-hub-signature-256'
+    ];
+    if (typeof header !== 'string' || !rawBody) return 'invalid';
+    const expected = `sha256=${createHmac('sha256', appSecret)
+      .update(rawBody)
+      .digest('hex')}`;
+    const a = Buffer.from(expected);
+    const b = Buffer.from(header.trim().toLowerCase());
+    return a.length === b.length && timingSafeEqual(a, b)
+      ? 'verified'
+      : 'invalid';
+  }
+
   async parseWebhookPayload(
+    credentials: Record<string, any>,
+    headers: any,
+    body: any,
+  ): Promise<ParsedWebhookMessage | null> {
+    const [first] = await this.parseWebhookMessages(credentials, headers, body);
+    return first ?? null;
+  }
+
+  /**
+   * Meta batches: one delivery can carry several entries, each with several
+   * changes, each with several messages. Every one is returned, in order;
+   * each keeps its own id, so each is deduplicated on its own.
+   */
+  async parseWebhookMessages(
     _credentials: Record<string, any>,
     _headers: any,
     body: any,
-  ): Promise<ParsedWebhookMessage | null> {
-    const msg = body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
-    if (!msg) return null;
+  ): Promise<ParsedWebhookMessage[]> {
+    const parsed: ParsedWebhookMessage[] = [];
+    const entries: any[] = Array.isArray(body?.entry) ? body.entry : [];
+    for (const entry of entries) {
+      const changes: any[] = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const messages: any[] = Array.isArray(change?.value?.messages)
+          ? change.value.messages
+          : [];
+        for (const msg of messages) {
+          if (msg?.from) parsed.push(this.parseMessage(msg, body));
+        }
+      }
+    }
+    return parsed;
+  }
+
+  private parseMessage(msg: any, body: any): ParsedWebhookMessage {
     // WhatsApp carries one file per message; an album arrives as several
     // messages, each with its own id.
     const kind = FILE_KINDS.find((k) => k === msg.type);

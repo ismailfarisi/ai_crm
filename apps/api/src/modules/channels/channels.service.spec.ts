@@ -1,3 +1,4 @@
+import { createHmac } from 'crypto';
 import {
   BadRequestException,
   NotFoundException,
@@ -22,6 +23,22 @@ const actorId = '22222222-2222-2222-2222-222222222222';
 const cryptoService = new ChannelCryptoService(
   'secret-key-32-characters-length!!',
 );
+
+/**
+ * What Telegram sends once the webhook is registered with the channel's
+ * secret token — every save registers it, so every delivery carries it.
+ */
+async function telegramHeaders(
+  service: ChannelsService,
+): Promise<Record<string, string>> {
+  const config = await service.getConfigByProvider(
+    orgId,
+    ChannelProviderType.TELEGRAM,
+  );
+  return config?.webhookSecret
+    ? { 'x-telegram-bot-api-secret-token': config.webhookSecret }
+    : {};
+}
 
 function makeService(
   overrides: {
@@ -162,7 +179,9 @@ function makeService(
   const configService =
     overrides.configService ||
     ({
-      get: jest.fn().mockReturnValue('http://localhost:4000/api/v1'),
+      get: jest.fn((key: string) =>
+        key === 'publicApiUrl' ? 'http://localhost:4000/api/v1' : undefined,
+      ),
     } as any);
 
   const channelCommandService =
@@ -245,6 +264,8 @@ describe('ChannelsService', () => {
       expect(telegramConfig.isEnabled).toBe(true);
       expect(telegramConfig.credentials.botToken).toContain('••••');
       expect(telegramConfig.credentials.botUsername).toBe('TestBot');
+      // The secret Telegram echoes back is not shown to settings readers.
+      expect(telegramConfig.webhookSecret).toBe('••••••••');
     });
   });
 
@@ -312,9 +333,11 @@ describe('ChannelsService', () => {
           method: 'POST',
           body: JSON.stringify({
             url: `http://localhost:4000/api/v1/webhooks/channels/${ChannelProviderType.TELEGRAM}/${orgId}`,
+            secret_token: res.webhookSecret,
           }),
         }),
       );
+      expect(res.webhookSecret).toMatch(/^[0-9a-f]{32}$/);
       expect(res.webhookUrl).toBe(
         `http://localhost:4000/api/v1/webhooks/channels/${ChannelProviderType.TELEGRAM}/${orgId}`,
       );
@@ -643,7 +666,7 @@ describe('ChannelsService', () => {
       const res = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         { message: { text: 'hi', chat: { id: 123 } } },
       );
       expect(res).toEqual({ ignored: true });
@@ -657,7 +680,7 @@ describe('ChannelsService', () => {
       const res = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         {},
       );
       expect(res).toEqual({ ignored: true });
@@ -680,7 +703,7 @@ describe('ChannelsService', () => {
       const res = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         body,
       );
 
@@ -713,11 +736,12 @@ describe('ChannelsService', () => {
         chat: { id: '998877', type: 'private' },
         message_id: 423,
       };
-      await service.processInboundWebhook(orgId, channel, {}, { message });
-      await service.processInboundWebhook(orgId, channel, {}, { message });
+      await service.processInboundWebhook(orgId, channel, await telegramHeaders(service), { message });
+      await service.processInboundWebhook(orgId, channel, await telegramHeaders(service), { message });
       expect(channelCommandService.handleInboundMessage).toHaveBeenCalledTimes(1);
       expect(channelCommandService.handleInboundMessage).toHaveBeenCalledWith(
         orgId, channel, '998877', '[Voice message]', { voiceId: 'note-1' },
+        { signed: true, sharedChat: false },
       );
       expect(messages[0].metadata.staffUserId).toBe('staff-user-1');
     });
@@ -734,7 +758,7 @@ describe('ChannelsService', () => {
       global.fetch = jest.fn().mockResolvedValue({
         json: async () => ({ ok: true, result: { message_id: 12, text: 'Private Gmail data' } }),
       } as any);
-      await service.processInboundWebhook(orgId, ChannelProviderType.TELEGRAM, {}, {
+      await service.processInboundWebhook(orgId, ChannelProviderType.TELEGRAM, await telegramHeaders(service), {
         message: { message_id: 11, chat: {id: 42, type: 'private'}, text: 'Check Gmail from Secret' },
       });
       expect(JSON.stringify((global.fetch as jest.Mock).mock.calls)).toContain('Private Gmail data');
@@ -761,7 +785,7 @@ describe('ChannelsService', () => {
       const res = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         {
           message: {
             text: 'approve QT-2026-0004',
@@ -816,7 +840,7 @@ describe('ChannelsService', () => {
       const res = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         {
           message: {
             text: 'Hello from telegram',
@@ -851,7 +875,7 @@ describe('ChannelsService', () => {
       await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         {
           message: {
             text: 'Hello from telegram',
@@ -897,7 +921,7 @@ describe('ChannelsService', () => {
         await service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           telegramUpdate('hello'),
         );
         expect((messages[0] as any).externalMessageId).toBe('777');
@@ -916,13 +940,13 @@ describe('ChannelsService', () => {
         const first = await service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           telegramUpdate('need a quote'),
         );
         const second = await service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           telegramUpdate('need a quote'),
         );
 
@@ -950,13 +974,13 @@ describe('ChannelsService', () => {
         await service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           telegramUpdate('yes'),
         );
         const second = await service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           telegramUpdate('yes'),
         );
 
@@ -985,14 +1009,14 @@ describe('ChannelsService', () => {
           service.processInboundWebhook(
             orgId,
             ChannelProviderType.TELEGRAM,
-            {},
+            await telegramHeaders(service),
             telegramUpdate('hi'),
           ),
         ).rejects.toThrow('db blip');
         const retry = await service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           telegramUpdate('hi'),
         );
 
@@ -1019,7 +1043,7 @@ describe('ChannelsService', () => {
           await svc.processInboundWebhook(
             orgId,
             ChannelProviderType.TELEGRAM,
-            {},
+            await telegramHeaders(svc),
             telegramUpdate('need a quote', 4242),
           );
         }
@@ -1060,7 +1084,7 @@ describe('ChannelsService', () => {
         await service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           { message: { text: 'hello', chat: { id: '998877' }, message_id: 1 } },
         );
       };
@@ -1159,7 +1183,7 @@ describe('ChannelsService', () => {
       const res = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         document,
       );
       await settle();
@@ -1191,7 +1215,7 @@ describe('ChannelsService', () => {
       await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         document,
       );
       await settle();
@@ -1216,7 +1240,7 @@ describe('ChannelsService', () => {
       const res = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         document,
       );
 
@@ -1306,7 +1330,7 @@ describe('ChannelsService', () => {
       await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         document,
       );
       await settle();
@@ -1318,6 +1342,7 @@ describe('ChannelsService', () => {
         '998877',
         '',
         expect.objectContaining({ id: 'tg-doc-1' }),
+        { signed: true, sharedChat: false },
       );
       expect(messages[0].metadata.staffUserId).toBe('staff-user-1');
       expect(messages[0].metadata.files[0].attachmentId).toBe('att-1');
@@ -1338,7 +1363,7 @@ describe('ChannelsService', () => {
         service.processInboundWebhook(
           orgId,
           ChannelProviderType.TELEGRAM,
-          {},
+          await telegramHeaders(service),
           document,
         ),
       ).rejects.toThrow('boom');
@@ -1354,17 +1379,301 @@ describe('ChannelsService', () => {
       const { service } = await enabled({ attachments });
       telegramServes('%PDF-artwork', '%PDF-artwork');
 
-      await service.processInboundWebhook(orgId, ChannelProviderType.TELEGRAM, {}, document);
+      await service.processInboundWebhook(orgId, ChannelProviderType.TELEGRAM, await telegramHeaders(service), document);
       const again = await service.processInboundWebhook(
         orgId,
         ChannelProviderType.TELEGRAM,
-        {},
+        await telegramHeaders(service),
         document,
       );
       await settle();
 
       expect(again.duplicate).toBe(true);
       expect(attachments.storeReceived).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('webhook signatures', () => {
+    const appSecret = 'meta-app-secret';
+    const waBody = (ids: string[][]) => ({
+      object: 'whatsapp_business_account',
+      entry: ids.map((perChange, e) => ({
+        id: `waba-${e}`,
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messages: perChange.map((id) => ({
+                from: '971501234567',
+                id,
+                type: 'text',
+                text: { body: `message ${id}` },
+              })),
+            },
+          },
+        ],
+      })),
+    });
+    const signedRequest = (body: unknown, secret = appSecret) => {
+      const raw = Buffer.from(JSON.stringify(body));
+      const sig = createHmac('sha256', secret).update(raw).digest('hex');
+      return { headers: { 'x-hub-signature-256': `sha256=${sig}` }, raw };
+    };
+    const whatsApp = async (
+      creds: Record<string, string> = {},
+      overrides: Parameters<typeof makeService>[0] = {},
+    ) => {
+      const made = makeService(overrides);
+      await made.service.saveConfig(
+        orgId,
+        ChannelProviderType.WHATSAPP_META,
+        true,
+        {
+          phoneNumberId: '1',
+          accessToken: 'token',
+          verifyToken: 'verify',
+          ...creds,
+        },
+      );
+      return made;
+    };
+
+    it('takes a WhatsApp delivery signed with the channel’s app secret as signed', async () => {
+      const { service, channelCommandService, messages } = await whatsApp({
+        appSecret,
+      });
+      const body = waBody([['wamid.1']]);
+      const { headers, raw } = signedRequest(body);
+
+      const res = await service.processInboundWebhook(
+        orgId,
+        ChannelProviderType.WHATSAPP_META,
+        headers,
+        body,
+        raw,
+      );
+
+      expect(res.success).toBe(true);
+      expect(messages).toHaveLength(1);
+      expect(channelCommandService.handleInboundMessage).toHaveBeenCalledWith(
+        orgId,
+        ChannelProviderType.WHATSAPP_META,
+        '971501234567',
+        'message wamid.1',
+        undefined,
+        { signed: true, sharedChat: false },
+      );
+    });
+
+    it('checks WhatsApp against META_APP_SECRET when the channel stores none', async () => {
+      const configService = {
+        get: jest.fn((key: string) =>
+          key === 'metaAppSecret' ? appSecret : 'http://localhost:4000/api/v1',
+        ),
+      };
+      const { service, channelCommandService } = await whatsApp(
+        {},
+        { configService },
+      );
+      const body = waBody([['wamid.1']]);
+      const { headers, raw } = signedRequest(body);
+
+      await service.processInboundWebhook(
+        orgId,
+        ChannelProviderType.WHATSAPP_META,
+        headers,
+        body,
+        raw,
+      );
+      await expect(
+        service.processInboundWebhook(
+          orgId,
+          ChannelProviderType.WHATSAPP_META,
+          {},
+          body,
+          raw,
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(
+        channelCommandService.handleInboundMessage.mock.calls[0][5],
+      ).toEqual({ signed: true, sharedChat: false });
+    });
+
+    it.each([
+      ['a wrong signature', signedRequest({}, 'someone-else').headers],
+      ['no signature', {}],
+    ])(
+      'refuses a WhatsApp delivery with %s once a secret is set, before storing anything',
+      async (_label, headers) => {
+        const { service, channelCommandService, messages, contactsService } =
+          await whatsApp({ appSecret });
+        const body = waBody([['wamid.1']]);
+
+        await expect(
+          service.processInboundWebhook(
+            orgId,
+            ChannelProviderType.WHATSAPP_META,
+            headers,
+            body,
+            Buffer.from(JSON.stringify(body)),
+          ),
+        ).rejects.toThrow(UnauthorizedException);
+        expect(messages).toHaveLength(0);
+        expect(contactsService.findOrCreateForChannel).not.toHaveBeenCalled();
+        expect(channelCommandService.handleInboundMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still takes a customer’s WhatsApp message with no secret set, but marks it unsigned for the staff path', async () => {
+      const { service, channelCommandService, messages } = await whatsApp();
+      const body = waBody([['wamid.1']]);
+
+      const res = await service.processInboundWebhook(
+        orgId,
+        ChannelProviderType.WHATSAPP_META,
+        {},
+        body,
+        Buffer.from(JSON.stringify(body)),
+      );
+
+      expect(res.success).toBe(true);
+      expect(messages).toHaveLength(1);
+      expect(
+        channelCommandService.handleInboundMessage.mock.calls[0][5],
+      ).toEqual({ signed: false, sharedChat: false });
+    });
+
+    it('refuses a Telegram delivery whose secret token is wrong', async () => {
+      const { service, messages } = makeService();
+      await service.saveConfig(orgId, ChannelProviderType.TELEGRAM, true, {
+        botToken: 'token',
+      });
+
+      await expect(
+        service.processInboundWebhook(
+          orgId,
+          ChannelProviderType.TELEGRAM,
+          { 'x-telegram-bot-api-secret-token': 'not-the-secret' },
+          { message: { text: 'hi', chat: { id: 42 }, message_id: 1 } },
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(messages).toHaveLength(0);
+    });
+
+    it('refuses a Telegram delivery without the token once the webhook was registered with it', async () => {
+      const { service, messages } = makeService();
+      await service.saveConfig(orgId, ChannelProviderType.TELEGRAM, true, {
+        botToken: 'token',
+      });
+
+      await expect(
+        service.processInboundWebhook(
+          orgId,
+          ChannelProviderType.TELEGRAM,
+          {},
+          { message: { text: 'hi', chat: { id: 42 }, message_id: 1 } },
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(messages).toHaveLength(0);
+    });
+
+    it('keeps the registered flag out of the admin’s hands', async () => {
+      const { service, configs } = makeService();
+      global.fetch = jest.fn().mockResolvedValue({
+        json: async () => ({ ok: false, description: 'Bad webhook' }),
+      } as any);
+      await service.saveConfig(orgId, ChannelProviderType.TELEGRAM, true, {
+        botToken: 'token',
+        webhookSecretTokenRegistered: true,
+      } as any);
+
+      const stored = cryptoService.decrypt(configs[0].encryptedCredentials!);
+      expect(stored.webhookSecretTokenRegistered).toBeUndefined();
+    });
+
+    it('takes a Telegram customer from a channel registered before the token, as unsigned', async () => {
+      const { service, channelCommandService, messages } = makeService();
+      // Telegram refused the registration, so it is not sending the token.
+      global.fetch = jest.fn().mockResolvedValue({
+        json: async () => ({ ok: false, description: 'Bad webhook' }),
+      } as any);
+      await service.saveConfig(orgId, ChannelProviderType.TELEGRAM, true, {
+        botToken: 'token',
+      });
+
+      const res = await service.processInboundWebhook(
+        orgId,
+        ChannelProviderType.TELEGRAM,
+        {},
+        { message: { text: 'hi', chat: { id: 42 }, message_id: 1 } },
+      );
+
+      expect(res.success).toBe(true);
+      expect(messages).toHaveLength(1);
+      expect(
+        channelCommandService.handleInboundMessage.mock.calls[0][5],
+      ).toEqual({ signed: false, sharedChat: false });
+    });
+
+    it('tells the command layer a Telegram group is a shared chat', async () => {
+      const { service, channelCommandService } = makeService();
+      await service.saveConfig(orgId, ChannelProviderType.TELEGRAM, true, {
+        botToken: 'token',
+      });
+
+      await service.processInboundWebhook(
+        orgId,
+        ChannelProviderType.TELEGRAM,
+        await telegramHeaders(service),
+        {
+          message: {
+            text: 'ABCD2345',
+            chat: { id: -1001234, type: 'supergroup' },
+            from: { id: 7, first_name: 'Sam' },
+            message_id: 1,
+          },
+        },
+      );
+
+      expect(
+        channelCommandService.handleInboundMessage.mock.calls[0][5],
+      ).toEqual({ signed: true, sharedChat: true });
+    });
+
+    it('handles every message in a batched WhatsApp delivery, each deduplicated on its own id', async () => {
+      const { service, messages } = await whatsApp({ appSecret });
+      const body = waBody([['wamid.1', 'wamid.2'], ['wamid.3']]);
+      const { headers, raw } = signedRequest(body);
+
+      await service.processInboundWebhook(
+        orgId,
+        ChannelProviderType.WHATSAPP_META,
+        headers,
+        body,
+        raw,
+      );
+      expect(messages.map((m) => m.externalMessageId)).toEqual([
+        'wamid.1',
+        'wamid.2',
+        'wamid.3',
+      ]);
+
+      // Meta redelivers the whole batch with one more message in it.
+      const again = waBody([['wamid.1', 'wamid.2'], ['wamid.3', 'wamid.4']]);
+      const signedAgain = signedRequest(again);
+      await service.processInboundWebhook(
+        orgId,
+        ChannelProviderType.WHATSAPP_META,
+        signedAgain.headers,
+        again,
+        signedAgain.raw,
+      );
+      expect(messages.map((m) => m.externalMessageId)).toEqual([
+        'wamid.1',
+        'wamid.2',
+        'wamid.3',
+        'wamid.4',
+      ]);
     });
   });
 });

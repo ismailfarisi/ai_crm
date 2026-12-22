@@ -31,14 +31,19 @@ import { ChannelCryptoService } from './services/channel-crypto.service';
 import {
   ChannelCommandService,
   type ChannelCommandResult,
+  type InboundDelivery,
 } from './services/channel-command.service';
 import {
   ChannelDriver,
   type InboundMedia,
+  type ParsedWebhookMessage,
 } from './interfaces/channel-driver.interface';
 import type { OutboundPayload } from './interfaces/channel-driver.interface';
 import { MetaWhatsAppDriver } from './drivers/meta-whatsapp.driver';
-import { TelegramDriver } from './drivers/telegram.driver';
+import {
+  TELEGRAM_SECRET_REGISTERED,
+  TelegramDriver,
+} from './drivers/telegram.driver';
 import { SlackDriver } from './drivers/slack.driver';
 import { EmailSmtpDriver } from './drivers/email-smtp.driver';
 import { EmailResendDriver } from './drivers/email-resend.driver';
@@ -58,6 +63,14 @@ import {
   filenameFor,
   toMessageFileDtos,
 } from './message-files';
+
+type InboundResult = {
+  ignored?: boolean;
+  success?: boolean;
+  messageId?: string;
+  duplicate?: boolean;
+  challenge?: string;
+};
 
 export interface SendMessageDto {
   contactId?: string;
@@ -218,6 +231,9 @@ export class ChannelsService {
       const { encryptedCredentials: _, ...rest } = config;
       return {
         ...rest,
+        // Telegram echoes this secret on every delivery; whoever holds it can
+        // post as the channel, so readers of the settings never see it.
+        webhookSecret: rest.webhookSecret ? '••••••••' : null,
         credentials,
         webhookUrl: this.buildWebhookUrl(orgId, provider),
       };
@@ -247,6 +263,8 @@ export class ChannelsService {
 
     if (credentials && Object.keys(credentials).length > 0) {
       const finalCreds = { ...credentials };
+      // Only the server says the webhook was registered with its secret.
+      delete finalCreds[TELEGRAM_SECRET_REGISTERED];
       if (config?.encryptedCredentials) {
         try {
           const existingDecrypted = this.cryptoService.decrypt(
@@ -309,10 +327,19 @@ export class ChannelsService {
       webhookRegistration = await driver.registerWebhook(
         finalCreds,
         webhookUrl,
+        saved.webhookSecret ?? undefined,
       );
       saved.status = webhookRegistration.success
         ? ChannelStatus.CONFIGURED
         : ChannelStatus.ERROR;
+      // From now on the provider sends the secret with every delivery, so
+      // one without it is refused instead of taken as unsigned.
+      if (webhookRegistration.success && saved.webhookSecret) {
+        saved.encryptedCredentials = this.cryptoService.encrypt({
+          ...finalCreds,
+          [TELEGRAM_SECRET_REGISTERED]: true,
+        });
+      }
       saved = await this.configRepo.save(saved);
     }
 
@@ -589,13 +616,7 @@ export class ChannelsService {
     headers: any,
     body: any,
     rawBody?: Buffer,
-  ): Promise<{
-    ignored?: boolean;
-    success?: boolean;
-    messageId?: string;
-    duplicate?: boolean;
-    challenge?: string;
-  }> {
+  ): Promise<InboundResult> {
     const run = <T>(fn: () => Promise<T>): Promise<T> =>
       this.tenantContext ? this.tenantContext.runWithTenant(orgId, fn) : fn();
 
@@ -633,200 +654,235 @@ export class ChannelsService {
         return { challenge: slackEnvelope.challenge };
       }
 
-      const parsed = await driver.parseWebhookPayload(
-        credentials,
-        headers,
-        body,
-        rawBody,
+      // A signed provider's request is checked before anything is read from
+      // it. A channel without a secret yet still takes customer messages,
+      // but nothing in the delivery may act as staff.
+      const verification = driver.verifyWebhook
+        ? driver.verifyWebhook(credentials, headers, rawBody, {
+            webhookSecret: config.webhookSecret,
+            metaAppSecret:
+              this.configService.get('metaAppSecret', { infer: true }) ||
+              undefined,
+          })
+        : 'verified';
+      if (verification === 'invalid') {
+        throw new UnauthorizedException(`Invalid ${provider} webhook signature`);
+      }
+
+      const batch = driver.parseWebhookMessages
+        ? await driver.parseWebhookMessages(credentials, headers, body, rawBody)
+        : [await driver.parseWebhookPayload(credentials, headers, body, rawBody)];
+      const messages = batch.filter(
+        (m): m is ParsedWebhookMessage => !!m?.senderIdentifier,
       );
-      if (!parsed || !parsed.senderIdentifier) {
+      if (messages.length === 0) {
         return { ignored: true };
       }
 
-      // A provider redelivers any webhook it believes failed. The inbound row
-      // is the claim: it carries the provider's message id under a partial
-      // unique index, so a second delivery fails to insert and stops here —
-      // before a staff command (quote approval) runs again or a second AI
-      // workflow starts. The contact is resolved first only so the row can
-      // carry it; find-or-create is itself serialised and idempotent.
-      const contact = await this.contactsService.findOrCreateForChannel(
-        orgId,
-        parsed.senderIdentifier,
-        provider,
-        parsed.senderName,
-      );
-
-      const externalMessageId = parsed.externalMessageId
-        ? String(parsed.externalMessageId).slice(0, 255)
-        : null;
-
-      const privateInput = await this.channelCommandService.privateInput?.(
-        orgId, provider, parsed.senderIdentifier, parsed.body, !!parsed.voiceId,
-      );
-      let saved: ChannelMessage;
-      try {
-        saved = await this.messageRepo.save(
-          this.messageRepo.create({
-            organizationId: orgId,
-            contactId: contact.id,
-            provider,
-            direction: MessageDirection.INBOUND,
-            sender: parsed.senderIdentifier,
-            recipient: orgId,
-            body: privateInput ? '[Private assistant request]' : parsed.body,
-            externalMessageId,
-            metadata: {
-              externalId: parsed.externalMessageId,
-              rawPayload: privateInput ? undefined : parsed.rawPayload,
-              ...(!privateInput && parsed.files?.length
-                ? { files: parsed.files.map(toStoredFile) }
-                : {}),
-            },
-            status: MessageStatus.RECEIVED,
-          }),
-        );
-      } catch (err: unknown) {
-        if (isDuplicateInboundError(err)) {
-          this.logger.log(
-            `Ignoring redelivered ${provider} message ${externalMessageId}`,
-          );
-          return { success: true, duplicate: true };
-        }
-        throw err;
+      // One delivery can carry several messages (Meta batches them). Each is
+      // claimed on its own id, so a redelivery after a failure part-way
+      // through skips the ones already handled.
+      let result: InboundResult = { ignored: true };
+      for (const parsed of messages) {
+        result = await this.processInboundMessage(orgId, provider, parsed, {
+          signed: verification !== 'unsigned',
+          sharedChat: !!parsed.sharedChat,
+        });
       }
+      return messages.length === 1 ? result : { success: true };
+    });
+  }
 
-      // Staff commands (quote approval via chat) are routed before any
-      // customer-facing AI work. `handled: false` means this sender has no
-      // linked staff identity and no active linking code — fall through to
-      // the ordinary customer path exactly as before.
-      let commandResult: ChannelCommandResult;
-      try {
-        // A file's `body` is a placeholder for the inbox; the command layer
-        // gets only what the person actually typed with it.
-        commandResult = await this.channelCommandService.handleInboundMessage(
-          orgId,
+  private async processInboundMessage(
+    orgId: string,
+    provider: ChannelProviderType,
+    parsed: ParsedWebhookMessage,
+    delivery: InboundDelivery,
+  ): Promise<InboundResult> {
+    // A provider redelivers any webhook it believes failed. The inbound row
+    // is the claim: it carries the provider's message id under a partial
+    // unique index, so a second delivery fails to insert and stops here —
+    // before a staff command (quote approval) runs again or a second AI
+    // workflow starts. The contact is resolved first only so the row can
+    // carry it; find-or-create is itself serialised and idempotent.
+    const contact = await this.contactsService.findOrCreateForChannel(
+      orgId,
+      parsed.senderIdentifier,
+      provider,
+      parsed.senderName,
+    );
+
+    const externalMessageId = parsed.externalMessageId
+      ? String(parsed.externalMessageId).slice(0, 255)
+      : null;
+
+    const privateInput = await this.channelCommandService.privateInput?.(
+      orgId, provider, parsed.senderIdentifier, parsed.body, !!parsed.voiceId,
+    );
+    let saved: ChannelMessage;
+    try {
+      saved = await this.messageRepo.save(
+        this.messageRepo.create({
+          organizationId: orgId,
+          contactId: contact.id,
           provider,
-          parsed.senderIdentifier,
-          parsed.media ? (parsed.media.caption ?? '') : parsed.body,
-          parsed.voiceId ? { voiceId: parsed.voiceId } : parsed.media,
+          direction: MessageDirection.INBOUND,
+          sender: parsed.senderIdentifier,
+          recipient: orgId,
+          body: privateInput ? '[Private assistant request]' : parsed.body,
+          externalMessageId,
+          metadata: {
+            externalId: parsed.externalMessageId,
+            rawPayload: privateInput ? undefined : parsed.rawPayload,
+            ...(!privateInput && parsed.files?.length
+              ? { files: parsed.files.map(toStoredFile) }
+              : {}),
+          },
+          status: MessageStatus.RECEIVED,
+        }),
+      );
+    } catch (err: unknown) {
+      if (isDuplicateInboundError(err)) {
+        this.logger.log(
+          `Ignoring redelivered ${provider} message ${externalMessageId}`,
         );
-      } catch (err) {
-        // Nothing was done for this message: release the claim so the
-        // provider's retry is processed rather than silently dropped.
-        await this.messageRepo.delete({ id: saved.id });
-        throw err;
+        return { success: true, duplicate: true };
       }
+      throw err;
+    }
 
-      if (commandResult.handled) {
-        saved.metadata = {
-          ...(commandResult.privateReply ? {externalId: parsed.externalMessageId} : saved.metadata),
-          staffUserId: commandResult.userId,
-        };
-        await this.messageRepo.update(
-          { id: saved.id },
-          { metadata: saved.metadata, ...(commandResult.privateReply ? {body:'[Private assistant request]'} : {}) },
-        );
+    // Staff commands (quote approval via chat) are routed before any
+    // customer-facing AI work. `handled: false` means this sender has no
+    // linked staff identity and no active linking code — fall through to
+    // the ordinary customer path exactly as before.
+    let commandResult: ChannelCommandResult;
+    try {
+      // A file's `body` is a placeholder for the inbox; the command layer
+      // gets only what the person actually typed with it.
+      commandResult = await this.channelCommandService.handleInboundMessage(
+        orgId,
+        provider,
+        parsed.senderIdentifier,
+        parsed.media ? (parsed.media.caption ?? '') : parsed.body,
+        parsed.voiceId ? { voiceId: parsed.voiceId } : parsed.media,
+        delivery,
+      );
+    } catch (err) {
+      // Nothing was done for this message: release the claim so the
+      // provider's retry is processed rather than silently dropped.
+      await this.messageRepo.delete({ id: saved.id });
+      throw err;
+    }
 
-        if (commandResult.reply && commandResult.userId) {
-          await this.sendMessage(orgId, commandResult.userId, {
-            contactId: contact.id,
-            provider,
-            recipient: parsed.senderIdentifier,
-            body: commandResult.reply.body,
-          }, commandResult.privateReply);
-        }
-        if (!privateInput && !commandResult.privateReply) this.keepFilesInBackground(orgId, provider, saved.id, parsed.files);
-        return { success: true };
-      }
-
-      // Started only now: a failed command deletes the row above, and the
-      // files would be left belonging to a message that no longer exists.
-      this.keepFilesInBackground(orgId, provider, saved.id, parsed.files);
-
-      // A customer wrote, whoever answers it: a person or the AI.
-      await this.shopEvents?.emit('message.received', orgId, saved.id);
-
-      // A conversation a person holds, or is waiting to be picked up, is
-      // left to them: the AI neither classifies nor replies.
-      if (
-        this.threads &&
-        !(await this.threads.admitInbound(orgId, provider, contact.id))
-      ) {
-        return { success: true };
-      }
-
-      saved.aiProcessingStatus = MessageAiProcessingStatus.PENDING;
+    if (commandResult.handled) {
+      saved.metadata = {
+        ...(commandResult.privateReply ? {externalId: parsed.externalMessageId} : saved.metadata),
+        staffUserId: commandResult.userId,
+      };
       await this.messageRepo.update(
         { id: saved.id },
-        { aiProcessingStatus: MessageAiProcessingStatus.PENDING },
+        { metadata: saved.metadata, ...(commandResult.privateReply ? {body:'[Private assistant request]'} : {}) },
       );
 
-      try {
-        const client = await this.temporalService.getClient();
-        const intentConfig =
-          await this.intentAgentConfigService.getEffective(orgId);
-        if (
-          intentConfig.isEnabled &&
-          intentConfig.eligibleProviders.includes(provider)
-        ) {
-          // Per-contact, long-running conversation — the first message and
-          // every follow-up reply both flow in purely via signal, so this
-          // correlates back to the same in-progress workflow instead of
-          // starting an unrelated one per message. Settings are resolved once,
-          // here, and carried in the workflow's input for its whole lifetime.
-          await client.workflow.signalWithStart(channelConversationWorkflow, {
-            taskQueue: 'channel-ai-queue',
-            workflowId: `channel-conv-${orgId}-${provider}-${contact.id}`,
-            args: [
-              {
-                organizationId: orgId,
-                provider,
-                contactId: contact.id,
-                senderIdentifier: parsed.senderIdentifier,
-                maxTurns: intentConfig.maxTurns,
-                replyTimeoutMinutes: intentConfig.replyTimeoutMinutes,
-                systemPrompt: intentConfig.systemPrompt,
-                model: intentConfig.model,
-                aiProvider: intentConfig.provider,
-              },
-            ],
-            signal: newInboundMessageSignal,
-            signalArgs: [{ messageId: saved.id, body: parsed.body }],
-          });
-        } else {
-          // Keyed on the provider's message rather than the row, and never
-          // reused: a second start for the same message is rejected.
-          await client.workflow.start(channelAiWorkflow, {
-            taskQueue: 'channel-ai-queue',
-            workflowId: channelAiWorkflowId(
-              orgId,
-              provider,
-              parsed.senderIdentifier,
-              externalMessageId,
-              saved.id,
-            ),
-            workflowIdReusePolicy: 'REJECT_DUPLICATE',
-            args: [
-              {
-                messageId: saved.id,
-                organizationId: orgId,
-                contactId: contact.id,
-                provider,
-                senderIdentifier: parsed.senderIdentifier,
-                body: parsed.body,
-                model: intentConfig.model,
-                aiProvider: intentConfig.provider,
-              },
-            ],
-          });
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`Channel AI workflow start deferred/failed: ${msg}`);
+      if (commandResult.reply && commandResult.userId) {
+        await this.sendMessage(orgId, commandResult.userId, {
+          contactId: contact.id,
+          provider,
+          recipient: parsed.senderIdentifier,
+          body: commandResult.reply.body,
+        }, commandResult.privateReply);
       }
+      if (!privateInput && !commandResult.privateReply) this.keepFilesInBackground(orgId, provider, saved.id, parsed.files);
+      return { success: true };
+    }
 
-      return { success: true, messageId: saved.id };
-    });
+    // Started only now: a failed command deletes the row above, and the
+    // files would be left belonging to a message that no longer exists.
+    this.keepFilesInBackground(orgId, provider, saved.id, parsed.files);
+
+    // A customer wrote, whoever answers it: a person or the AI.
+    await this.shopEvents?.emit('message.received', orgId, saved.id);
+
+    // A conversation a person holds, or is waiting to be picked up, is
+    // left to them: the AI neither classifies nor replies.
+    if (
+      this.threads &&
+      !(await this.threads.admitInbound(orgId, provider, contact.id))
+    ) {
+      return { success: true };
+    }
+
+    saved.aiProcessingStatus = MessageAiProcessingStatus.PENDING;
+    await this.messageRepo.update(
+      { id: saved.id },
+      { aiProcessingStatus: MessageAiProcessingStatus.PENDING },
+    );
+
+    try {
+      const client = await this.temporalService.getClient();
+      const intentConfig =
+        await this.intentAgentConfigService.getEffective(orgId);
+      if (
+        intentConfig.isEnabled &&
+        intentConfig.eligibleProviders.includes(provider)
+      ) {
+        // Per-contact, long-running conversation — the first message and
+        // every follow-up reply both flow in purely via signal, so this
+        // correlates back to the same in-progress workflow instead of
+        // starting an unrelated one per message. Settings are resolved once,
+        // here, and carried in the workflow's input for its whole lifetime.
+        await client.workflow.signalWithStart(channelConversationWorkflow, {
+          taskQueue: 'channel-ai-queue',
+          workflowId: `channel-conv-${orgId}-${provider}-${contact.id}`,
+          args: [
+            {
+              organizationId: orgId,
+              provider,
+              contactId: contact.id,
+              senderIdentifier: parsed.senderIdentifier,
+              maxTurns: intentConfig.maxTurns,
+              replyTimeoutMinutes: intentConfig.replyTimeoutMinutes,
+              systemPrompt: intentConfig.systemPrompt,
+              model: intentConfig.model,
+              aiProvider: intentConfig.provider,
+            },
+          ],
+          signal: newInboundMessageSignal,
+          signalArgs: [{ messageId: saved.id, body: parsed.body }],
+        });
+      } else {
+        // Keyed on the provider's message rather than the row, and never
+        // reused: a second start for the same message is rejected.
+        await client.workflow.start(channelAiWorkflow, {
+          taskQueue: 'channel-ai-queue',
+          workflowId: channelAiWorkflowId(
+            orgId,
+            provider,
+            parsed.senderIdentifier,
+            externalMessageId,
+            saved.id,
+          ),
+          workflowIdReusePolicy: 'REJECT_DUPLICATE',
+          args: [
+            {
+              messageId: saved.id,
+              organizationId: orgId,
+              contactId: contact.id,
+              provider,
+              senderIdentifier: parsed.senderIdentifier,
+              body: parsed.body,
+              model: intentConfig.model,
+              aiProvider: intentConfig.provider,
+            },
+          ],
+        });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Channel AI workflow start deferred/failed: ${msg}`);
+    }
+
+    return { success: true, messageId: saved.id };
   }
 
   /**

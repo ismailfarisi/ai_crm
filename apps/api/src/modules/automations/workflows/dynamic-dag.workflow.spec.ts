@@ -996,6 +996,8 @@ describe('DynamicDagWorkflow', () => {
           allowedDomains: undefined,
           approvalTimeout: '3 days',
           maxTurns: 10,
+          // Its tools run as this execution, so they trigger no automations.
+          automationExecutionId: 'exec-ai-1',
         },
       ],
     });

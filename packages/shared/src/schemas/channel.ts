@@ -15,6 +15,13 @@ export const metaWhatsAppConfigSchema = z.object({
   accessToken: z.string().min(1, 'Access Token is required'),
   verifyToken: z.string().min(1, 'Verify Token is required'),
   /**
+   * The Meta app's secret, used to check the X-Hub-Signature-256 Meta puts on
+   * every webhook. Optional so existing channels keep working; without it (or
+   * META_APP_SECRET on the server) customers still get through but staff
+   * commands and approvals sent on WhatsApp are refused.
+   */
+  appSecret: z.string().trim().optional(),
+  /**
    * An approved message template for sending a quote, proof or invoice to a
    * customer who last wrote more than 24 hours ago. Its text takes two
    * blanks: {{1}} what is being sent, {{2}} the link.

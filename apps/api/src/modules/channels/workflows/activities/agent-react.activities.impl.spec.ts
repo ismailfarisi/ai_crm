@@ -9,6 +9,10 @@ jest.mock('@temporalio/activity', () => ({
 }));
 
 import { NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { ClsModule } from 'nestjs-cls';
+import { TenantContextService } from '@/common/context/tenant-context.service';
+import { CrmEventBusService } from '@/common/events/crm-event-bus.service';
 import { ApplicationFailure } from '@temporalio/activity';
 import { AiProviderError } from '@/modules/ai/interfaces/ai-provider.interface';
 import {
@@ -34,7 +38,9 @@ function makeIdempotency() {
   };
 }
 
-function makeActivities() {
+function makeActivities(
+  tenantContext: unknown = { runWithTenant: (_t: string, fn: any) => fn() },
+) {
   const skill = {
     name: 'draft_quote',
     description: 'Draft a quote',
@@ -68,7 +74,7 @@ function makeActivities() {
     customObjectToolFactory: {} as any,
     customObjectsService: {} as any,
     customRecordsService: {} as any,
-    tenantContext: { runWithTenant: (_t: string, fn: any) => fn() } as any,
+    tenantContext: tenantContext as any,
     idempotency: idempotency as any,
   });
   return { activities, skill, idempotency, auditService, skillRegistry, aiService };
@@ -107,6 +113,62 @@ describe('executeToolActivity idempotency', () => {
     const keys = idempotency.runOnce.mock.calls.map((c) => c[1]);
     expect(keys[0]).toContain('agent-wf-1');
     expect(keys[0]).toContain('call-1');
+  });
+});
+
+describe('a run started by an automation', () => {
+  /** A skill that creates a record, publishing as every service does. */
+  async function setup() {
+    const moduleRef = await Test.createTestingModule({
+      imports: [ClsModule.forRoot({ global: true })],
+      providers: [TenantContextService],
+    }).compile();
+    const tenantContext = moduleRef.get(TenantContextService);
+    const enqueue = jest.fn().mockResolvedValue('evt-1');
+    const bus = new CrmEventBusService(
+      { enqueue, registerHandler: jest.fn() } as any,
+      tenantContext,
+    );
+    const made = makeActivities(tenantContext);
+    made.skill.execute.mockImplementation(async () => {
+      await bus.publish({
+        tenantId: 'org-1',
+        eventType: 'record.created',
+        entityType: 'core',
+        entityName: 'quote',
+        entityId: 'quote-1',
+        actorUserId: 'user-1',
+        timestamp: '2026-12-01T00:00:00.000Z',
+        snapshot: { before: null, after: { id: 'quote-1' }, changedFields: [] },
+      } as any);
+      return { reply: 'Drafted', resultType: 'QUOTE', resultId: 'quote-1' };
+    });
+    return { ...made, published: () => enqueue.mock.calls.map((c) => c[0].payload) };
+  }
+
+  it('marks what its tools create as caused by automation, so it cannot trigger automations', async () => {
+    const { activities, published } = await setup();
+    const automationCtx = { ...ctx, automationExecutionId: 'exec-1' };
+
+    await activities.executeToolActivity(tool, automationCtx);
+    await activities.commitToolMutationActivity(
+      { ...tool, id: 'call-2' },
+      automationCtx,
+    );
+
+    expect(published()).toHaveLength(2);
+    for (const event of published()) {
+      expect(event.causedByAutomation).toBe(true);
+    }
+  });
+
+  it('leaves a run nobody automated unmarked', async () => {
+    const { activities, published } = await setup();
+
+    await activities.executeToolActivity(tool, ctx);
+
+    expect(published()).toHaveLength(1);
+    expect(published()[0]).not.toHaveProperty('causedByAutomation');
   });
 });
 
