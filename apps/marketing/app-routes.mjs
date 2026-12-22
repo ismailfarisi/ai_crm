@@ -13,6 +13,8 @@ export const APP_ROUTES = [
   'continue',
   'login',
   'register',
+  // clears a dead session's cookies on its way to /login
+  'session-expired',
   // public quote acceptance and invoice pay links
   'pay',
   'q',
