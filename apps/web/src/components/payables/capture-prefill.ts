@@ -4,6 +4,7 @@ import {
   type BillCaptureWarning,
   type BillableOrderLineDto,
   type CapturedField,
+  todayInDubai,
 } from '@saas/shared';
 import { emptyExtraLine, type ExtraLineDraft } from './bill-extra-lines';
 
@@ -24,7 +25,7 @@ export interface BillPrefill {
   file: File | null;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayInDubai();
 
 /**
  * Fills the form from a capture result for the order the person settled on.

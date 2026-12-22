@@ -10,6 +10,7 @@ import {
   type AgingBucket,
   type BillStatus,
   type SupplierBillDto,
+  todayInDubai,
 } from '@saas/shared';
 import { useBillAging, useBills } from '@/hooks/use-bills';
 import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
@@ -186,7 +187,7 @@ export function BillsView() {
                   type="date"
                   aria-label="As of date"
                   value={asOf}
-                  max={new Date().toISOString().slice(0, 10)}
+                  max={todayInDubai()}
                   onChange={(e) => pickAsOf(e.target.value)}
                   className="h-8 rounded border border-line bg-surface px-2 text-sm text-ink"
                 />

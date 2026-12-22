@@ -39,6 +39,7 @@ import {
   isBillCaptureContentType,
   normaliseExpenseCategory,
   vatIncludedIn,
+  todayInDubai,
 } from '@saas/shared';
 import { useExpenseTaxOptions, useScanReceipt } from '@/hooks/use-expenses';
 import { useOrganization } from '@/hooks/use-organization';
@@ -108,7 +109,8 @@ function useCoarsePointer(): boolean {
 
 const emptyItem = (): FormLineItem => ({ id: '1', description: '', quantity: 1, unitPrice: 0, amount: 0 });
 
-const today = () => new Date().toISOString().split('T')[0];
+// The business day in Dubai, not UTC's: before 4am it was still yesterday.
+const today = () => todayInDubai();
 
 export function SubmitExpenseModal({
   open,

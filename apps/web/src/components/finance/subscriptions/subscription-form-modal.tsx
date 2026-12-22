@@ -13,6 +13,7 @@ import {
   type CreateRecurringExpensePayload,
   type RecurringExpenseDto,
   type RecurringInterval,
+  todayInDubai,
 } from '@saas/shared';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -44,7 +45,7 @@ export interface SubscriptionFormModalProps {
 }
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayInDubai();
 }
 
 function toDefaults(e?: RecurringExpenseDto | null): FormIn {

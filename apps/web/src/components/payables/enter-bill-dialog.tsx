@@ -7,6 +7,7 @@ import {
   summariseMatch,
   type PurchaseOrderDto,
   type SupplierBillDto,
+  todayInDubai,
 } from '@saas/shared';
 import { api } from '@/lib/api/endpoints';
 import { formatMoney } from '@/lib/utils';
@@ -44,7 +45,7 @@ export function EnterBillDialog({ open, onClose, order, prefill, onCreated }: En
   const create = useCreateBill();
 
   const [invoiceNumber, setInvoiceNumber] = useState(prefill?.invoiceNumber ?? '');
-  const [billDate, setBillDate] = useState(() => prefill?.billDate ?? new Date().toISOString().slice(0, 10));
+  const [billDate, setBillDate] = useState(() => prefill?.billDate ?? todayInDubai());
   const [tax, setTax] = useState(prefill?.tax ?? '');
   const [extras, setExtras] = useState<ExtraLineDraft[]>(prefill?.extras ?? []);
   const [edits, setEdits] = useState<Record<string, { qty?: string; unitCost?: string }>>(prefill?.edits ?? {});

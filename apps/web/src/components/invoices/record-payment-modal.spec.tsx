@@ -40,3 +40,17 @@ describe('RecordPaymentModal payment date', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ accountId: 'acc-1', amount: 1050, paidAt: '2026-11-20' }));
   });
 });
+
+describe('RecordPaymentModal default date', () => {
+  // toISOString() is UTC's day, still yesterday in Dubai until 4am.
+  it("defaults to today in Dubai, not UTC's today", () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-21T21:30:00Z')); // 01:30 on the 22nd in Dubai
+    try {
+      open();
+      expect(screen.getByLabelText('Payment Date')).toHaveValue('2026-12-22');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

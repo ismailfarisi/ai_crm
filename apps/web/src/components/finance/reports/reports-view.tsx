@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { AlertTriangle, Download } from 'lucide-react';
 import {
   PERMISSIONS,
+  todayInDubai,
   type BalanceSheetDto,
   type MarginReportDto,
   type ProfitAndLossDto,
@@ -17,16 +18,14 @@ import { useCan } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
+import { previousMonth } from '@/lib/dubai-dates';
 import { FinanceNav } from '../finance-nav';
 import { LabourUtilisation } from './labour-utilisation';
 import { nestStatementLines } from './nest-statement-lines';
 
 const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const lastMonth = () => {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
-};
+// Dubai's day, not UTC's, which is still yesterday there until 4am.
+const lastMonth = () => previousMonth(todayInDubai());
 
 const TABS: { key: FinancialReport; label: string; range: 'period' | 'asOf' | 'month' }[] = [
   { key: 'profit-and-loss', label: 'Profit & loss', range: 'period' },
@@ -42,9 +41,9 @@ export function ReportsView({ initialReport }: { initialReport?: string } = {}) 
   const [tab, setTab] = useState<FinancialReport>(
     () => TABS.find((t) => t.key === initialReport)?.key ?? 'profit-and-loss',
   );
-  const [from, setFrom] = useState(`${new Date().getUTCFullYear()}-01-01`);
-  const [to, setTo] = useState(iso(new Date()));
-  const [asOf, setAsOf] = useState(iso(new Date()));
+  const [from, setFrom] = useState(() => `${todayInDubai().slice(0, 4)}-01-01`);
+  const [to, setTo] = useState(() => todayInDubai());
+  const [asOf, setAsOf] = useState(() => todayInDubai());
   const [period, setPeriod] = useState(lastMonth);
   const [by, setBy] = useState<'customer' | 'template'>('customer');
   const canExport = useCan({ permission: PERMISSIONS.FINANCE_EXPORT });

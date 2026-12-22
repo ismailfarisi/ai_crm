@@ -7,6 +7,7 @@ import {
   PERMISSIONS,
   SUBLEDGER_CONTROLLED_ROLES,
   manualJournalSchema,
+  todayInDubai,
   type JournalEntryDto,
   type JournalEntryListParams,
   type LedgerAccountDto,
@@ -26,14 +27,12 @@ import {
 import { useOrganization } from '@/hooks/use-organization';
 import { useCan } from '@/lib/session-context';
 import { formatDate, formatMoney } from '@/lib/utils';
+import { dubaiDaysAgo } from '@/lib/dubai-dates';
 import { FinanceNav } from '../finance-nav';
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
-const yesterdayIso = () => {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-};
+// Days in Dubai, not UTC: before 4am UTC's "today" is still yesterday there.
+const todayIso = () => todayInDubai();
+const yesterdayIso = () => dubaiDaysAgo(1);
 
 const SOURCES: { value: string; label: string }[] = [
   { value: '', label: 'All sources' },
