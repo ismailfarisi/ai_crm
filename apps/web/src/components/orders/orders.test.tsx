@@ -105,6 +105,22 @@ describe('OrderDetail', () => {
   });
 });
 
+describe('OrderDetail: cancelling', () => {
+  // The API refuses to cancel a fulfilled or closed order; the button
+  // used to show for a fulfilled one anyway.
+  it.each(['OPEN', 'IN_PRODUCTION'] as const)('offers Cancel order on an %s order', (status) => {
+    order = { ...order, status };
+    render(<OrderDetail id="so-1" />);
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeNull();
+  });
+
+  it.each(['FULFILLED', 'CLOSED', 'CANCELLED'] as const)('offers no Cancel order on a %s order', (status) => {
+    order = { ...order, status };
+    render(<OrderDetail id="so-1" />);
+    expect(screen.queryByRole('button', { name: 'Cancel order' })).toBeNull();
+  });
+});
+
 describe('OrderStatusPill', () => {
   it('uses the shared badge with a real token', () => {
     render(<OrderStatusPill status="OPEN" />);

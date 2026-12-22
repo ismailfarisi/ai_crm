@@ -361,6 +361,10 @@ describe('PurchasingService — paging is stable when sort keys tie', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
     );
     await service.listSuppliers(tenantId, {
       page: 2,
@@ -380,6 +384,10 @@ describe('PurchasingService — paging is stable when sort keys tie', () => {
       {} as any,
       {} as any,
       repo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
       {} as any,
     );
     await service.listPurchaseOrders(tenantId, {
