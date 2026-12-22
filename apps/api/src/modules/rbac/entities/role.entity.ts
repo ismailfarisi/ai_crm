@@ -51,6 +51,15 @@ export class Role extends TenantBaseEntity {
   @Column({ type: 'boolean', default: false })
   grantsAllPermissions: boolean;
 
+  /**
+   * System roles only: the code definition's permission keys as of the last
+   * boot sync. The sync adds what the definition has gained since and removes
+   * what it has lost, so hand edits to the role survive. Null on custom roles
+   * and the owner.
+   */
+  @Column({ type: 'text', array: true, nullable: true })
+  syncedPermissions: string[] | null;
+
   @ManyToMany(() => Permission, (permission) => permission.roles, {
     cascade: false,
   })
