@@ -3,6 +3,7 @@ import { Repository } from 'typeorm';
 import {
   PERMISSIONS,
   RIGID_BOX_TEMPLATE,
+  withLineSubtotals,
   type QuoteLineItem,
   type ResolveLinesPayload,
 } from '@saas/shared';
@@ -391,6 +392,139 @@ describe('CostingService', () => {
     });
   });
 
+  describe('template line totals', () => {
+    const templateLine = (
+      quantity: number,
+      toolingAlreadyOwned: string[] = [],
+    ) => ({
+      kind: 'TEMPLATE' as const,
+      templateId,
+      quantity,
+      parameters: BOX_PARAMS,
+      toolingAlreadyOwned,
+      discount: 0,
+    });
+
+    it('prices the quote line at the engine total when the unit price is finer than a cent', async () => {
+      // Priced to the tenth of a fil, as labels are.
+      templates.findOne = jest.fn().mockResolvedValue({
+        ...templateRow(),
+        pricing: { ...SAMPLE.pricing, roundUnitPriceTo: 0.001 },
+      });
+      for (const quantity of [10_000, 50_000]) {
+        const { lines } = await resolve({ lines: [templateLine(quantity)] });
+        const { breakdown } = await service.breakdownForTemplate(
+          tenantId,
+          templateId,
+          BOX_PARAMS,
+          quantity,
+        );
+        const [stored] = withLineSubtotals(lines);
+        expect(stored.subtotal).toBe(breakdown.price.totalPrice);
+      }
+    });
+
+    it('keeps an owned die uncharged when the quote is saved again', async () => {
+      const owned = [uuidFor('cutting-die')];
+      const { lines } = await resolve({ lines: [templateLine(500, owned)] });
+      expect(lines[0].toolingAlreadyOwned).toEqual(owned);
+
+      const { items: recosted, templatePrices } = await service.recostLines(
+        tenantId,
+        lines,
+      );
+      expect(recosted[0].cost?.toolingCost).toBe(0);
+      expect(recosted[0].cost?.totalCost).toBe(lines[0].cost?.totalCost);
+      // Re-pricing ("costs and prices") must not put the die back either.
+      expect(templatePrices[lines[0].id]).toBe(lines[0].unitPrice);
+    });
+
+    describe('tooling billed in full on the first order', () => {
+      beforeEach(() => {
+        tooling.find = jest.fn().mockResolvedValue([
+          {
+            id: uuidFor('cutting-die'),
+            tenantId,
+            name: 'Cutting die',
+            cost: 180,
+            amortize: false,
+            reusable: true,
+            isActive: true,
+          } as Tooling,
+        ]);
+      });
+
+      it('adds a line for the die, at cost', async () => {
+        const { lines, totals } = await resolve({
+          lines: [templateLine(500)],
+        });
+        expect(lines).toHaveLength(2);
+        const [product, die] = lines;
+        expect(product.cost?.toolingCost).toBe(0);
+        expect(die).toMatchObject({
+          type: 'product',
+          quantity: 1,
+          unitPrice: 180,
+          subtotal: 180,
+          toolingForLineId: product.id,
+          cost: { totalCost: 180, toolingCost: 180, source: 'COMPUTED' },
+        });
+        expect(die.templateId).toBeUndefined();
+        expect(totals.subtotalAmount).toBeCloseTo(
+          product.unitPrice! * 500 + 180,
+          2,
+        );
+        expect(totals.costAmount).toBeCloseTo(product.cost!.totalCost + 180, 2);
+      });
+
+      it('adds no die line when the customer already owns it', async () => {
+        const { lines } = await resolve({
+          lines: [templateLine(500, [uuidFor('cutting-die')])],
+        });
+        expect(lines).toHaveLength(1);
+      });
+
+      it('re-costs the die line on save without adding another', async () => {
+        const { lines } = await resolve({ lines: [templateLine(500)] });
+        const first = await service.recostLines(tenantId, lines);
+        const second = await service.recostLines(tenantId, first.items);
+        expect(second.items).toHaveLength(2);
+        expect(second.items[1].cost?.totalCost).toBe(180);
+        expect(second.templatePrices[lines[1].id]).toBe(180);
+        expect(second.staleLineIds).toEqual([]);
+      });
+
+      it('stops claiming a cost for the die line once its product line is gone', async () => {
+        const { lines } = await resolve({ lines: [templateLine(500)] });
+        const { items: recosted, staleLineIds } = await service.recostLines(
+          tenantId,
+          [lines[1]],
+        );
+        expect(recosted[0].cost).toBeUndefined();
+        expect(recosted[0].unitPrice).toBe(180);
+        expect(staleLineIds).toEqual([lines[1].id]);
+      });
+
+      it('does not hold the die line, billed at cost, against the margin floor', async () => {
+        policies.findOne = jest.fn().mockResolvedValue({
+          tenantId,
+          minMarginPct: 0.3,
+          maxDiscountPct: 20,
+          requireKnownCost: true,
+          enforce: true,
+        });
+        // The rigid box prices at 35% margin; a die at cost would pull the
+        // blended figure under 30% on a short run.
+        const { lines, violations, totals } = await resolve({
+          lines: [templateLine(100)],
+        });
+        expect(totals.marginPct).toBeLessThan(0.3);
+        expect(violations).toEqual([]);
+        expect(lines).toHaveLength(2);
+      });
+    });
+  });
+
   describe('catalog item lines', () => {
     beforeEach(() => {
       items.findOne = jest.fn().mockResolvedValue({
@@ -610,7 +744,11 @@ describe('CostingService', () => {
     });
 
     it('flags a quick costing whose catalog rates have moved since it was saved', async () => {
-      const saved = { unitCost: 30.105, totalCost: 120.42, source: 'QUICK' as const };
+      const saved = {
+        unitCost: 30.105,
+        totalCost: 120.42,
+        source: 'QUICK' as const,
+      };
       const same = await service.recostLines(tenantId, [
         typedLine({ quickCost, cost: saved }),
       ]);

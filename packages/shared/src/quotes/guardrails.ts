@@ -1,5 +1,5 @@
 import type { OverheadRateBasis } from '../costing/overhead';
-import type { QuoteLineItem, QuoteTotals } from './types';
+import { calculateQuoteTotals, quoteLineSubtotal, type QuoteLineItem, type QuoteTotals } from './types';
 
 /**
  * Commercial floors a tenant sets on its own quoting.
@@ -111,20 +111,36 @@ export function evaluateGuardrails(
       });
     }
 
+    // Tooling billed in full on its own line passes through at cost and is
+    // never margin (see the costing engine), so it must not drag the quote
+    // under the floor: the floor is checked on everything else. Only a line
+    // billed at or above its cost is set aside, so one cannot hide a loss.
+    const passThrough = (items || []).filter(isToolingPassThrough);
+    const margin = passThrough.length
+      ? calculateQuoteTotals(items.filter((item) => !passThrough.includes(item)))
+      : totals;
+
     // A quote with unknown cost reports an overstated margin, so checking it
     // against the floor would pass something nobody has actually verified.
     const marginIsTrustworthy = totals.hasCompleteCost;
-    if (marginIsTrustworthy && totals.marginPct < policy.minMarginPct) {
+    if (marginIsTrustworthy && margin.subtotalAmount > 0 && margin.marginPct < policy.minMarginPct) {
       violations.push({
         code: 'MARGIN_BELOW_FLOOR',
-        message: `Margin is ${asPercent(totals.marginPct)}, below the ${asPercent(policy.minMarginPct)} floor`,
-        actual: totals.marginPct,
+        message: `Margin is ${asPercent(margin.marginPct)}, below the ${asPercent(policy.minMarginPct)} floor`,
+        actual: margin.marginPct,
         limit: policy.minMarginPct,
       });
     }
   }
 
   return violations;
+}
+
+/** A line billing a template line's tooling at cost, not below it. */
+function isToolingPassThrough(item: QuoteLineItem): boolean {
+  if (!item.toolingForLineId || item.type !== 'product' || !item.cost) return false;
+  const cost = Number(item.cost.totalCost);
+  return Number.isFinite(cost) && cost > 0 && quoteLineSubtotal(item) >= cost - 0.005;
 }
 
 /** True when nothing blocks this quote from being approved as it stands. */

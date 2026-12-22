@@ -16,6 +16,15 @@ function formatMoney(amount: number, currency: string): string {
   }).format(amount);
 }
 
+/** A unit price keeps up to four places, so 0.074 a label does not print as 0.07. */
+function formatUnitPrice(amount: number, currency: string): string {
+  return new Intl.NumberFormat(CURRENCY_LOCALE, {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 4,
+  }).format(amount);
+}
+
 @Injectable()
 export class InvoicePdfService {
   generate(invoice: Invoice, organizationName: string): Promise<Buffer> {
@@ -113,7 +122,7 @@ export class InvoicePdfService {
         .text(String(item.quantity ?? ''), columns.qty, y)
         .text(
           item.unitPrice != null
-            ? formatMoney(item.unitPrice, invoice.currency)
+            ? formatUnitPrice(item.unitPrice, invoice.currency)
             : '',
           columns.unitPrice,
           y,

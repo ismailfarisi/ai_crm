@@ -57,7 +57,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
               templateId: line.templateId!,
               quantity,
               parameters: line.parameters ?? {},
-              toolingAlreadyOwned: [],
+              toolingAlreadyOwned: line.toolingAlreadyOwned ?? [],
               discount: 0,
             },
           ],

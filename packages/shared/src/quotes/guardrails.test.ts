@@ -112,4 +112,26 @@ describe('evaluateGuardrails', () => {
   it('defaults to enforcement off, so turning the engine on breaks nothing', () => {
     expect(DEFAULT_COSTING_POLICY.enforce).toBe(false);
   });
+
+  describe('tooling billed at cost on its own line', () => {
+    // 2000 against 1500 cost = 25% margin; a 2000 die at cost halves it.
+    const product = line({ unitPrice: 4, cost: { unitCost: 3, totalCost: 1500, source: 'COMPUTED' } });
+    const die = (unitPrice: number) =>
+      line({
+        id: 'line-1_tooling',
+        quantity: 1,
+        unitPrice,
+        toolingForLineId: 'line-1',
+        cost: { unitCost: 2000, totalCost: 2000, source: 'COMPUTED' },
+      });
+
+    it('checks the floor without the die', () => {
+      expect(calculateQuoteTotals([product, die(2000)]).marginPct).toBeLessThan(0.2);
+      expect(check([product, die(2000)])).toEqual([]);
+    });
+
+    it('still counts a die billed below its cost', () => {
+      expect(check([product, die(100)]).map((v) => v.code)).toEqual(['MARGIN_BELOW_FLOOR']);
+    });
+  });
 });

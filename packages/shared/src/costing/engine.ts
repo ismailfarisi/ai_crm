@@ -23,6 +23,20 @@ import type {
 const money = (value: number): number => Math.round(value * 100) / 100;
 const cost4 = (value: number): number => Math.round(value * 10000) / 10000;
 
+/** The finest unit price a quote line carries: four decimal places. */
+export const UNIT_PRICE_STEP = 0.0001;
+
+/**
+ * Rounds up to a whole number of `step`s without float noise: 0.07 / 0.01 is
+ * 7.000000000000001 in floating point, which a bare `Math.ceil` turns into 8.
+ */
+export function ceilToStep(value: number, step: number): number {
+  const ratio = value / step;
+  const steps = Math.ceil(ratio - 1e-9 * Math.max(1, Math.abs(ratio)));
+  // Multiply back and trim the float tail (7 × 0.01 can print as 0.07000000000000001).
+  return Number((steps * step).toFixed(10));
+}
+
 export class CostingError extends Error {
   readonly detail?: string;
   constructor(message: string, detail?: string) {
@@ -489,12 +503,16 @@ function applyPricing(
 
   let unitPrice = totalPrice / quantity;
   if (roundUnitPriceTo && roundUnitPriceTo > 0) {
-    unitPrice = Math.ceil(unitPrice / roundUnitPriceTo) * roundUnitPriceTo;
-    totalPrice = unitPrice * quantity;
+    unitPrice = ceilToStep(unitPrice, roundUnitPriceTo);
   }
 
-  totalPrice = money(totalPrice);
-  unitPrice = money(unitPrice);
+  // A quote line stores a unit price, and its total is quantity × that price
+  // to the cent. So the unit price is kept to four places (what the order and
+  // credit-note lines hold) rather than the cent — a 0.074 label is not a
+  // 0.07 one — and the total is worked out from it, never the other way
+  // round, so the engine's total and the quote line's are the same figure.
+  unitPrice = ceilToStep(unitPrice, UNIT_PRICE_STEP);
+  totalPrice = money(unitPrice * quantity);
 
   const marginAmount = money(totalPrice - totalCost);
 
