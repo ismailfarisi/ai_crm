@@ -1,6 +1,10 @@
+import { createHmac } from 'crypto';
 import * as nodemailer from 'nodemailer';
 import { Resend } from 'resend';
-import { TelegramDriver } from './telegram.driver';
+import {
+  TELEGRAM_SECRET_REGISTERED,
+  TelegramDriver,
+} from './telegram.driver';
 import { MetaWhatsAppDriver } from './meta-whatsapp.driver';
 import { EmailSmtpDriver } from './email-smtp.driver';
 import { EmailResendDriver } from './email-resend.driver';
@@ -366,7 +370,88 @@ describe('Channel Drivers', () => {
       });
     });
 
+    describe('group chats', () => {
+      it('marks a group, supergroup or channel as a shared chat, never a private one', async () => {
+        const read = (chat: Record<string, unknown>) =>
+          driver.parseWebhookPayload(
+            {},
+            {},
+            { message: { chat, text: 'ABCD2345', message_id: 1 } },
+          );
+        expect((await read({ id: -88, type: 'group' }))?.sharedChat).toBe(true);
+        expect(
+          (await read({ id: -1001234, type: 'supergroup' }))?.sharedChat,
+        ).toBe(true);
+        expect((await read({ id: -1009, type: 'channel' }))?.sharedChat).toBe(
+          true,
+        );
+        // No type given: Telegram's group ids are negative.
+        expect((await read({ id: -77 }))?.sharedChat).toBe(true);
+        expect(
+          (await read({ id: 88, type: 'private' }))?.sharedChat,
+        ).toBeUndefined();
+      });
+    });
+
+    describe('verifyWebhook', () => {
+      const ctx = { webhookSecret: 'channel-secret' };
+      const header = (value: string) => ({
+        'x-telegram-bot-api-secret-token': value,
+      });
+
+      it('accepts the channel’s own secret token', () => {
+        expect(
+          driver.verifyWebhook({}, header('channel-secret'), undefined, ctx),
+        ).toBe('verified');
+      });
+
+      it('refuses a token that is not the channel’s', () => {
+        expect(
+          driver.verifyWebhook({}, header('channel-secreT'), undefined, ctx),
+        ).toBe('invalid');
+        expect(
+          driver.verifyWebhook({}, header('x'), undefined, {
+            webhookSecret: null,
+          }),
+        ).toBe('invalid');
+      });
+
+      it('calls a delivery without a token unsigned until the webhook is registered with one', () => {
+        expect(driver.verifyWebhook({}, {}, undefined, ctx)).toBe('unsigned');
+        expect(
+          driver.verifyWebhook(
+            { [TELEGRAM_SECRET_REGISTERED]: true },
+            {},
+            undefined,
+            ctx,
+          ),
+        ).toBe('invalid');
+      });
+    });
+
     describe('registerWebhook', () => {
+      it('registers the secret token Telegram sends back with each delivery', async () => {
+        global.fetch = jest.fn().mockResolvedValue({
+          json: jest.fn().mockResolvedValue({ ok: true, result: true }),
+        } as any);
+
+        await driver.registerWebhook(
+          { botToken: '12345:ABC' },
+          'https://example.com/hook',
+          'channel-secret',
+        );
+
+        expect(global.fetch).toHaveBeenCalledWith(
+          'https://api.telegram.org/bot12345:ABC/setWebhook',
+          expect.objectContaining({
+            body: JSON.stringify({
+              url: 'https://example.com/hook',
+              secret_token: 'channel-secret',
+            }),
+          }),
+        );
+      });
+
       it('calls Telegram setWebhook with the given URL', async () => {
         global.fetch = jest.fn().mockResolvedValue({
           json: jest.fn().mockResolvedValue({ ok: true, result: true }),
@@ -641,6 +726,107 @@ describe('Channel Drivers', () => {
         expect(voice?.files).toEqual([
           { id: 'media-3', mimeType: 'audio/ogg' },
         ]);
+      });
+    });
+
+    describe('parseWebhookMessages', () => {
+      it('returns every message of every entry and change, in order', async () => {
+        const text = (id: string) => ({
+          from: '971501234567',
+          id,
+          type: 'text',
+          text: { body: id },
+        });
+        const body = {
+          entry: [
+            {
+              changes: [
+                { value: { messages: [text('m1'), text('m2')] } },
+                { value: { statuses: [{ id: 'm0', status: 'read' }] } },
+                { value: { messages: [text('m3')] } },
+              ],
+            },
+            { changes: [{ value: { messages: [text('m4')] } }] },
+          ],
+        };
+
+        const parsed = await driver.parseWebhookMessages({}, {}, body);
+
+        expect(parsed.map((m) => m.externalMessageId)).toEqual([
+          'm1',
+          'm2',
+          'm3',
+          'm4',
+        ]);
+        expect(parsed.map((m) => m.body)).toEqual(['m1', 'm2', 'm3', 'm4']);
+      });
+
+      it('returns nothing for a delivery that only reports statuses', async () => {
+        const body = {
+          entry: [{ changes: [{ value: { statuses: [{ id: 'm0' }] } }] }],
+        };
+        expect(await driver.parseWebhookMessages({}, {}, body)).toEqual([]);
+      });
+    });
+
+    describe('verifyWebhook', () => {
+      const raw = Buffer.from('{"entry":[]}');
+      const signature = (secret: string) =>
+        `sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`;
+      const ctx = { webhookSecret: 'unused' };
+
+      it('accepts a body signed with the channel’s app secret', () => {
+        expect(
+          driver.verifyWebhook(
+            { appSecret: 'app-secret' },
+            { 'x-hub-signature-256': signature('app-secret') },
+            raw,
+            ctx,
+          ),
+        ).toBe('verified');
+      });
+
+      it('falls back to the deployment’s app secret', () => {
+        expect(
+          driver.verifyWebhook(
+            {},
+            { 'x-hub-signature-256': signature('deploy-secret') },
+            raw,
+            { ...ctx, metaAppSecret: 'deploy-secret' },
+          ),
+        ).toBe('verified');
+      });
+
+      it('refuses a wrong, missing or bodiless signature once a secret is set', () => {
+        const creds = { appSecret: 'app-secret' };
+        expect(
+          driver.verifyWebhook(
+            creds,
+            { 'x-hub-signature-256': signature('other') },
+            raw,
+            ctx,
+          ),
+        ).toBe('invalid');
+        expect(driver.verifyWebhook(creds, {}, raw, ctx)).toBe('invalid');
+        expect(
+          driver.verifyWebhook(
+            creds,
+            { 'x-hub-signature-256': signature('app-secret') },
+            undefined,
+            ctx,
+          ),
+        ).toBe('invalid');
+      });
+
+      it('calls a delivery unsigned when no app secret is configured', () => {
+        expect(
+          driver.verifyWebhook(
+            {},
+            { 'x-hub-signature-256': signature('x') },
+            raw,
+            ctx,
+          ),
+        ).toBe('unsigned');
       });
     });
   });

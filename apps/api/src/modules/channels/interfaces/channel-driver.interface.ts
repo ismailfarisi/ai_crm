@@ -30,6 +30,11 @@ export interface ParsedWebhookMessage {
    * handle, or the channel's word for someone anonymous. Never the bare id.
    */
   senderName?: string;
+  /**
+   * The sender is a chat several people write in (a Telegram group), so the
+   * identifier does not name one person. Never linked to or acted on as staff.
+   */
+  sharedChat?: boolean;
   /** What the inbox shows. For a file, its caption or a placeholder naming it. */
   body: string;
   externalMessageId?: string;
@@ -43,6 +48,23 @@ export interface ParsedWebhookMessage {
   voiceId?: string;
   /** Every file that came with the message, to be kept and shown in the inbox. */
   files?: InboundMedia[];
+}
+
+/**
+ * What a driver could establish about who sent a webhook:
+ * - `verified`: the provider's signature (or secret header) checked out.
+ * - `unsigned`: no secret is configured for this channel yet, so the
+ *   delivery cannot be told apart from a forged one. Customer messages are
+ *   still taken; staff commands and approval replies are not.
+ * - `invalid`: a secret is configured and the request does not match it.
+ */
+export type WebhookVerification = 'verified' | 'unsigned' | 'invalid';
+
+export interface WebhookVerificationContext {
+  /** The channel's own generated secret (`channel_configs.webhookSecret`). */
+  webhookSecret: string | null;
+  /** Deployment-wide Meta app secret (`META_APP_SECRET`), if set. */
+  metaAppSecret?: string;
 }
 
 export interface ChannelDriver {
@@ -59,10 +81,32 @@ export interface ChannelDriver {
     body: any,
     rawBody?: Buffer,
   ): Promise<ParsedWebhookMessage | null>;
+  /**
+   * Providers that deliver several messages in one webhook (Meta batches
+   * them per entry and change) implement this; the caller then handles each.
+   */
+  parseWebhookMessages?(
+    credentials: Record<string, any>,
+    headers: any,
+    body: any,
+    rawBody?: Buffer,
+  ): Promise<ParsedWebhookMessage[]>;
+  /**
+   * Providers that sign their webhooks implement this. A driver without it
+   * is treated as before (Slack verifies inside `parseWebhookPayload`).
+   */
+  verifyWebhook?(
+    credentials: Record<string, any>,
+    headers: any,
+    rawBody: Buffer | undefined,
+    context: WebhookVerificationContext,
+  ): WebhookVerification;
   /** Providers whose webhook is registered via API call (e.g. Telegram's setWebhook) implement this. */
   registerWebhook?(
     credentials: Record<string, any>,
     webhookUrl: string,
+    /** Sent back by the provider on every delivery, so it can be checked. */
+    secretToken?: string,
   ): Promise<{ success: boolean; message: string }>;
   /** Providers that deliver files by reference implement this. */
   downloadMedia?(
