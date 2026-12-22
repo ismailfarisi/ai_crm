@@ -86,6 +86,12 @@ export interface AgentReActWorkflowInput {
    * each turn, and its tools narrow what `userId` may use.
    */
   agentId?: string;
+  /**
+   * The automation execution that started this run, when one did. Changes
+   * the agent's tools make are then marked as caused by automation, so they
+   * cannot start another run (or this one again).
+   */
+  automationExecutionId?: string;
 }
 
 export interface AgentReActWorkflowOutput {
@@ -231,6 +237,9 @@ async function runAgentLoop(
     ...(input.audit ? { audit: input.audit } : {}),
     ...surface,
     ...agentRef,
+    ...(input.automationExecutionId
+      ? { automationExecutionId: input.automationExecutionId }
+      : {}),
   };
   // Bookkeeping for the caller: plain state, no Temporal commands.
   const actions: AiAgentActionRecord[] = [];

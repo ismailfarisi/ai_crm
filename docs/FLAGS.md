@@ -1770,8 +1770,8 @@ schedule itself is in the automation's own time zone.
 
 ### No automation chaining — by design, this round
 
-Changes made by an automation step (an Update CRM record step, for instance)
-never start other automations. Chaining invites loops; revisit it with an
+Changes made by an automation step (an Update CRM record step, for instance,
+or a tool the AI agent step uses) never start other automations. Chaining invites loops; revisit it with an
 explicit depth limit.
 
 ### The automation AI agent step acts as the triggering user when there is one, otherwise the owner — by design

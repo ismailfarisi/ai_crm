@@ -616,6 +616,8 @@ export async function dynamicDagWorkflow(
                     : (aiConfig.allowedDomains ?? undefined),
                   approvalTimeout: timeoutDuration,
                   maxTurns: 10,
+                  // What its tools change must not trigger automations.
+                  automationExecutionId: input.executionId,
                   // The agent's tools narrow what `userId` may use; the
                   // activities look the agent up inside this tenant.
                   ...(agentId ? { agentId } : {}),

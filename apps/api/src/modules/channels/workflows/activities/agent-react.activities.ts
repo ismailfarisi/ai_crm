@@ -44,6 +44,11 @@ export interface AgentActivityCtx {
    * recomputes it and refuses if the action no longer matches.
    */
   approvedPreview?: Record<string, unknown>;
+  /**
+   * Set when an automation started the run: the tool runs as that
+   * automation, so what it publishes cannot trigger automations.
+   */
+  automationExecutionId?: string;
 }
 
 export interface AssistantEventInput {
