@@ -1,5 +1,6 @@
 import {
   condition,
+  continueAsNew,
   patched,
   proxyActivities,
   setHandler,
@@ -314,11 +315,58 @@ export async function channelAiWorkflow(
 export async function channelConversationWorkflow(
   input: ChannelConversationWorkflowInput,
 ): Promise<ChannelAiWorkflowResult> {
-  const queue: NewInboundMessagePayload[] = [];
+  const queue: NewInboundMessagePayload[] = [...(input.pending ?? [])];
   setHandler(newInboundMessageSignal, (payload) => {
     queue.push(payload);
   });
+  const { result, withPerson } = await converse(input, queue);
+  return settleLeftovers(input, queue, result, withPerson);
+}
 
+/**
+ * Messages can arrive while a turn is being classified or dispatched, after
+ * the loop has taken the message it is working on. The run must not end with
+ * them still queued: each is stored as PENDING and nothing else would ever
+ * pick it up. A conversation that is now a person's leaves them to that
+ * person (they are marked SKIPPED, not answered by the AI); otherwise the run
+ * continues as new with them, so they are answered like any other message.
+ * `patched` keeps runs that ended before this replaying as they did.
+ */
+async function settleLeftovers(
+  input: ChannelConversationWorkflowInput,
+  queue: NewInboundMessagePayload[],
+  result: ChannelAiWorkflowResult,
+  withPerson: boolean,
+): Promise<ChannelAiWorkflowResult> {
+  if (queue.length === 0 || !patched('drain-queue-v1')) return result;
+  if (!withPerson) {
+    const { pending: _done, ...rest } = input;
+    return continueAsNew<typeof channelConversationWorkflow>({
+      ...rest,
+      pending: queue.splice(0),
+    });
+  }
+  // A message that arrives while these are being marked is marked too.
+  while (queue.length > 0) {
+    const left = queue.shift()!;
+    await persistClassificationActivity({
+      organizationId: input.organizationId,
+      messageId: left.messageId,
+      status: 'SKIPPED',
+    });
+  }
+  return result;
+}
+
+/**
+ * The conversation itself. `withPerson` says whether it ended with a person
+ * holding it (handed over, or failed into their hands), which decides what
+ * happens to messages that arrived too late for it.
+ */
+async function converse(
+  input: ChannelConversationWorkflowInput,
+  queue: NewInboundMessagePayload[],
+): Promise<{ result: ChannelAiWorkflowResult; withPerson: boolean }> {
   const transcript: ChannelTranscriptTurn[] = [];
   let lastSummary: string | null = null;
   // False when the customer went quiet: no point telling them anything.
@@ -360,9 +408,12 @@ export async function channelConversationWorkflow(
       // answering is dealt with first, without spending a clarifying turn.
       if (byAgent.handedOver || queue.length === 0) {
         return {
-          status: 'COMPLETED',
-          autoAcked: !byAgent.handedOver,
-          createdQuoteId: byAgent.createdQuoteId,
+          result: {
+            status: 'COMPLETED',
+            autoAcked: !byAgent.handedOver,
+            createdQuoteId: byAgent.createdQuoteId,
+          },
+          withPerson: byAgent.handedOver,
         };
       }
       turn--;
@@ -388,7 +439,10 @@ export async function channelConversationWorkflow(
         status: 'FAILED',
       });
       await handOver(input, 'ERROR', null, true);
-      return { status: 'FAILED', autoAcked: false };
+      return {
+        result: { status: 'FAILED', autoAcked: false },
+        withPerson: true,
+      };
     }
 
     if (classified.skipped) {
@@ -397,7 +451,10 @@ export async function channelConversationWorkflow(
         messageId: message.messageId,
         status: 'SKIPPED',
       });
-      return { status: 'SKIPPED', autoAcked: false };
+      return {
+        result: { status: 'SKIPPED', autoAcked: false },
+        withPerson: false,
+      };
     }
 
     await persistClassificationActivity({
@@ -414,7 +471,10 @@ export async function channelConversationWorkflow(
 
     if (classified.intent === HUMAN_REQUEST) {
       await handOver(input, 'HUMAN_REQUESTED', classified.summary, true);
-      return { status: 'COMPLETED', autoAcked: false };
+      return {
+        result: { status: 'COMPLETED', autoAcked: false },
+        withPerson: true,
+      };
     }
 
     let dispatchResult: Awaited<ReturnType<typeof dispatchAgentActivity>>;
@@ -434,7 +494,10 @@ export async function channelConversationWorkflow(
       // Classification already succeeded and is persisted — leave it for a
       // human rather than failing the whole conversation over the action step.
       await handOver(input, 'ERROR', classified.summary, true);
-      return { status: 'COMPLETED', autoAcked: false };
+      return {
+        result: { status: 'COMPLETED', autoAcked: false },
+        withPerson: true,
+      };
     }
 
     if (classified.intent === COMPLAINT) {
@@ -456,14 +519,21 @@ export async function channelConversationWorkflow(
         createdQuoteId: dispatchResult.createdQuoteId,
       });
       return {
-        status: 'COMPLETED',
-        autoAcked: dispatchResult.autoAcked,
-        createdQuoteId: dispatchResult.createdQuoteId,
+        result: {
+          status: 'COMPLETED',
+          autoAcked: dispatchResult.autoAcked,
+          createdQuoteId: dispatchResult.createdQuoteId,
+        },
+        // A complaint was handed over above, whatever its rule did.
+        withPerson: classified.intent === COMPLAINT,
       };
     }
 
     if (classified.intent === COMPLAINT) {
-      return { status: 'COMPLETED', autoAcked: false };
+      return {
+        result: { status: 'COMPLETED', autoAcked: false },
+        withPerson: true,
+      };
     }
 
     if (!classified.clarifyingQuestion) {
@@ -482,7 +552,10 @@ export async function channelConversationWorkflow(
         classified.summary,
         true,
       );
-      return { status: 'COMPLETED', autoAcked: false };
+      return {
+        result: { status: 'COMPLETED', autoAcked: false },
+        withPerson: true,
+      };
     }
 
     try {
@@ -498,7 +571,10 @@ export async function channelConversationWorkflow(
       });
     } catch {
       await handOver(input, 'ERROR', classified.summary, false);
-      return { status: 'COMPLETED', autoAcked: false };
+      return {
+        result: { status: 'COMPLETED', autoAcked: false },
+        withPerson: true,
+      };
     }
 
     await persistClassificationActivity({
@@ -511,5 +587,8 @@ export async function channelConversationWorkflow(
 
   // Out of turns, or no reply to the last question: a person takes it from here.
   await handOver(input, 'UNRESOLVED', lastSummary, customerStillThere);
-  return { status: 'COMPLETED', autoAcked: false };
+  return {
+    result: { status: 'COMPLETED', autoAcked: false },
+    withPerson: true,
+  };
 }

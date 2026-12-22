@@ -32,7 +32,15 @@ jest.mock('@temporalio/workflow', () => ({
   },
   patched: () => true,
   defineSignal: (name: string) => ({ name }),
+  // Ends the run as Temporal's does: by throwing, with the next run's input.
+  continueAsNew: async (next: unknown) => {
+    throw new ContinuedAsNew(next);
+  },
 }));
+
+class ContinuedAsNew {
+  constructor(readonly next: any) {}
+}
 
 (global as any).__channelAiActivities = mockActivities;
 (global as any).__channelAiHandlers = mockHandlers;
@@ -293,6 +301,58 @@ describe('channel AI workflows: handover', () => {
       await channelAiWorkflow(oneShot);
 
       expect(handover()).toMatchObject({ reason: 'ERROR', notifyCustomer: false });
+    });
+  });
+
+  describe('messages that arrive while a turn is being worked', () => {
+    const deliver = (messageId: string, body: string) =>
+      mockHandlers.get(newInboundMessageSignal)!({ messageId, body });
+
+    it('carries a message that arrived during dispatch into the next run, which answers it', async () => {
+      mockActivities.classifyMessageActivity.mockResolvedValue(classified());
+      mockActivities.dispatchAgentActivity.mockImplementationOnce(async () => {
+        deliver('m-2', 'and 200 more');
+        return { autoAcked: true, reason: 'DISPATCHED' };
+      });
+
+      const ended = await converse(['500 boxes please']).catch((e) => e);
+
+      expect(ended).toBeInstanceOf(ContinuedAsNew);
+      expect(ended.next).toEqual({
+        ...conversation,
+        pending: [{ messageId: 'm-2', body: 'and 200 more' }],
+      });
+
+      // The next run starts with it, without waiting for another signal.
+      mockActivities.dispatchAgentActivity.mockResolvedValue({
+        autoAcked: true,
+        reason: 'DISPATCHED',
+      });
+      const next = await channelConversationWorkflow(ended.next);
+      expect(next).toMatchObject({ status: 'COMPLETED', autoAcked: true });
+      expect(mockActivities.dispatchAgentActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messageId: 'm-2', messageBody: 'and 200 more' }),
+      );
+      expect(mockActivities.persistDispatchResultActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ messageId: 'm-2' }),
+      );
+    });
+
+    it('leaves a late message to the person a conversation was handed to, never pending', async () => {
+      mockActivities.classifyMessageActivity.mockImplementationOnce(async () => {
+        deliver('m-2', 'hello?');
+        return classified({ intent: 'HUMAN_REQUEST' });
+      });
+
+      const result = await converse(['can I talk to someone?']);
+
+      expect(result).toMatchObject({ status: 'COMPLETED' });
+      expect(mockActivities.persistClassificationActivity).toHaveBeenLastCalledWith({
+        organizationId: 'org-1',
+        messageId: 'm-2',
+        status: 'SKIPPED',
+      });
+      expect(mockActivities.classifyMessageActivity).toHaveBeenCalledTimes(1);
     });
   });
 });

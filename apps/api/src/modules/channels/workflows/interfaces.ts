@@ -105,6 +105,11 @@ export interface ChannelConversationWorkflowInput {
   model: string | null;
   /** Null or absent runs on the organization's default AI provider. */
   aiProvider?: string | null;
+  /**
+   * Messages the previous run received but had not reached when it ended;
+   * a run continued-as-new handles them first.
+   */
+  pending?: NewInboundMessagePayload[];
 }
 
 export interface NewInboundMessagePayload {
