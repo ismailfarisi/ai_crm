@@ -4,6 +4,7 @@ import {
   importKeys,
   importTemplate,
   normaliseHeader,
+  numberFormatForDelimiter,
   readRow,
   suggestMapping,
   validateImportRow,
@@ -88,6 +89,53 @@ describe('row validation uses the form schemas', () => {
     if (result.ok) {
       expect(result.value).toMatchObject({ uom: 'SHEET', costPerUom: 1250.5, wastePct: 0.05, isActive: false });
     }
+  });
+
+  // The column is "Waste (%)": "1" used to read as 100% and "0.5" as 50%.
+  it('reads every waste and scrap cell as a percentage', () => {
+    const waste = (wastePct: string) => {
+      const result = validateImportRow('materials', { name: 'Vinyl', uom: 'Metre', costPerUom: '1', wastePct });
+      return result.ok ? result.value.wastePct : result.issues;
+    };
+    expect(waste('1')).toBe(0.01);
+    expect(waste('0.5')).toBe(0.005);
+    expect(waste('5')).toBe(0.05);
+    expect(waste('5%')).toBe(0.05);
+    expect(waste('2.5 %')).toBe(0.025);
+    const scrap = validateImportRow('work-centres', { name: 'Die cutter', scrapPct: '1' });
+    expect(scrap.ok && scrap.value.scrapPct).toBe(0.01);
+  });
+
+  it('reads the template example row as the percentages it shows', () => {
+    for (const entity of ['materials', 'work-centres'] as const) {
+      const { headers, example } = importTemplate(entity);
+      const mapping = suggestMapping(entity, headers);
+      const result = validateImportRow(entity, readRow(entity, example, mapping));
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        const pct = entity === 'materials' ? result.value.wastePct : result.value.scrapPct;
+        expect(pct).toBe(entity === 'materials' ? 0.05 : 0.02);
+      }
+    }
+  });
+
+  // Excel writes ';' CSVs where decimals take a comma: "2,5;4,80" was read as 25 and 480.
+  it('reads comma decimals when the file writes them', () => {
+    const comma = numberFormatForDelimiter(';');
+    const read = (costPerUom: string, wastePct = '') => {
+      const result = validateImportRow('materials', { name: 'Vinyl', uom: 'Metre', costPerUom, wastePct }, comma);
+      return result.ok ? [result.value.costPerUom, result.value.wastePct] : result.issues;
+    };
+    expect(read('4,80', '2,5')).toEqual([4.8, 0.025]);
+    expect(read('1.250,50')).toEqual([1250.5, 0]);
+    expect(read('AED 1 250,50')).toEqual([1250.5, 0]);
+    expect(read('12.345.678,9')).toEqual([12345678.9, 0]);
+    // A dot that cannot group thousands is a decimal point.
+    expect(read('4.80')).toEqual([4.8, 0]);
+    expect(read('0.500')).toEqual([0.5, 0]);
+    // Point-decimal files keep reading commas as thousands.
+    expect(numberFormatForDelimiter(',')).toEqual({ decimal: '.' });
+    expect(numberFormatForDelimiter('\t')).toEqual({ decimal: '.' });
   });
 
   it('says what a blank or unknown unit should be', () => {
