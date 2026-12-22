@@ -22,7 +22,7 @@ import {
   resolveVatStatus,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { Material } from '../catalog/entities/material.entity';
@@ -708,7 +708,7 @@ ${from}`,
         tenantId,
         input.salesOrderId,
       );
-      const sequenceValue = await allocateNextSequenceValue(
+      const sequenceValue = await allocateNextSequence(
         manager,
         tenantId,
         'purchase_order_number',

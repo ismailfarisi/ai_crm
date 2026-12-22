@@ -10,6 +10,7 @@ import {
   UpdateExpenseStatusParams,
   UpdateExpenseStatusResult,
 } from '../interfaces';
+import { documentYear } from '../../../../database/tenant-sequence.util';
 
 /**
  * Activity: Posts a double-entry journal entry for an expense approval or payout.
@@ -21,7 +22,7 @@ export async function postJournalEntryActivity(
   const randomSuffix = Math.floor(Math.random() * 1000)
     .toString()
     .padStart(3, '0');
-  const entryNumber = `JE-${new Date().getFullYear()}-${timestamp.toString().slice(-4)}${randomSuffix}`;
+  const entryNumber = `JE-${documentYear()}-${timestamp.toString().slice(-4)}${randomSuffix}`;
   const id = `je_${timestamp}_${randomSuffix}`;
 
   console.log(

@@ -12,3 +12,4 @@ allowBuilds:
   sharp: true
   '@swc/core': true
   protobufjs: true
+  '@parcel/watcher': false

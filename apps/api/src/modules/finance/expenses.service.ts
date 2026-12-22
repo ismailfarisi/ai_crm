@@ -59,7 +59,7 @@ import {
 import { TaxCode } from '../tax/entities/tax.entity';
 import { Organization } from '../organizations/entities/organization.entity';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '../../database/tenant-sequence.util';
 import { ShopEventsService } from '@/common/events';
@@ -125,7 +125,7 @@ export class ExpensesService {
   ) {}
 
   async generateNextClaimNumber(tenantId: string): Promise<string> {
-    const value = await allocateNextSequenceValue(
+    const value = await allocateNextSequence(
       this.expenseRepository.manager,
       tenantId,
       'claim_number',

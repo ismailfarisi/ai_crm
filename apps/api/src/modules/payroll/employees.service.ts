@@ -16,7 +16,7 @@ import {
   type UpdateEmployeePayload,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { User } from '../users/entities/user.entity';
@@ -116,7 +116,7 @@ export class EmployeesService {
         await this.assertUserLinkable(manager, tenantId, input.userId);
       }
       const repo = manager.getRepository(Employee);
-      const seq = await allocateNextSequenceValue(
+      const seq = await allocateNextSequence(
         manager,
         tenantId,
         'employee_number',

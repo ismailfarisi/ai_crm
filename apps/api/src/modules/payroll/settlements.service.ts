@@ -27,7 +27,7 @@ import {
   type UpdateSettlementPayload,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { FinanceAccount } from '../finance/entities/finance-account.entity';
@@ -191,7 +191,7 @@ export class SettlementsService {
           );
         }
 
-        const seq = await allocateNextSequenceValue(manager, tenantId, 'settlement_number');
+        const seq = await allocateNextSequence(manager, tenantId, 'settlement_number');
         const repo = manager.getRepository(Settlement);
         // The partial unique index rejects a racing second live settlement here.
         const saved = await repo.save(

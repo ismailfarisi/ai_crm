@@ -34,7 +34,7 @@ import {
   type WorkOrderQueryPayload,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { CostingService } from '../catalog/costing.service';
@@ -357,7 +357,7 @@ export class ProductionService {
     },
   ): Promise<WorkOrder> {
     const { breakdown, template, catalog } = p.planned;
-    const number = await allocateNextSequenceValue(
+    const number = await allocateNextSequence(
       manager,
       p.tenantId,
       'work_order_number',

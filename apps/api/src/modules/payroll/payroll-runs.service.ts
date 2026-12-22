@@ -21,7 +21,7 @@ import {
   type UpdatePayrollLinePayload,
 } from '@saas/shared';
 import {
-  allocateNextSequenceValue,
+  allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
 import { Organization } from '../organizations/entities/organization.entity';
@@ -239,7 +239,7 @@ export class PayrollRunsService {
           );
         }
 
-        const seq = await allocateNextSequenceValue(
+        const seq = await allocateNextSequence(
           manager,
           tenantId,
           'payroll_run_number',
