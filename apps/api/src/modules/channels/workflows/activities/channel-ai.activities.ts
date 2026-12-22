@@ -263,8 +263,8 @@ export function createChannelAiActivities(deps: {
     async sendClarifyingQuestionActivity(
       params: SendClarifyingQuestionParams,
     ): Promise<void> {
-      await deps.tenantContext.runWithTenant(params.organizationId, () =>
-        deps.channelsService.sendMessage(
+      const send = async () => {
+        await deps.channelsService.sendMessage(
           params.organizationId,
           'system:ai-clarify',
           {
@@ -273,7 +273,20 @@ export function createChannelAiActivities(deps: {
             contactId: params.contactId,
             body: params.question,
           },
-        ),
+        );
+        return true;
+      };
+      // Retried up to three times, including after an attempt that timed out
+      // while the send was still going out: keyed on the message it answers,
+      // the customer is asked once.
+      await deps.tenantContext.runWithTenant(params.organizationId, () =>
+        params.messageId
+          ? deps.idempotency.runOnce(
+              params.organizationId,
+              `channel-ai:clarify:${params.messageId}`,
+              send,
+            )
+          : send(),
       );
     },
 

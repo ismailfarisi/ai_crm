@@ -568,6 +568,7 @@ async function converse(
         senderIdentifier: input.senderIdentifier,
         contactId: input.contactId,
         question: classified.clarifyingQuestion,
+        messageId: message.messageId,
       });
     } catch {
       await handOver(input, 'ERROR', classified.summary, false);

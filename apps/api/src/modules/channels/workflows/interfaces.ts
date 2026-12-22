@@ -126,6 +126,11 @@ export interface SendClarifyingQuestionParams {
   senderIdentifier: string;
   contactId: string;
   question: string;
+  /**
+   * The inbound message the question answers. Keys the send so a retried
+   * activity does not ask twice; absent only in runs started before it.
+   */
+  messageId?: string;
 }
 
 export interface HandOverToHumanParams {
