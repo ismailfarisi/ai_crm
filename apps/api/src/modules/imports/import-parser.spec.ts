@@ -60,6 +60,11 @@ describe('parseSpreadsheet', () => {
   it('reads the semicolon CSV that Excel writes in some locales', async () => {
     const parsed = await parseSpreadsheet(csv('Name;Price\nBox;12,5\n'));
     expect(parsed.rows).toEqual([['Box', '12,5']]);
+    // That locale writes decimals with a comma, so the rows are read with it.
+    expect(parsed.numberFormat).toEqual({ decimal: ',' });
+    expect(
+      (await parseSpreadsheet(csv('Name,Price\nBox,"1,250.5"\n'))).numberFormat,
+    ).toEqual({ decimal: '.' });
   });
 
   it('reads the first sheet of an xlsx, including numbers and formulas', async () => {

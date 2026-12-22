@@ -242,6 +242,7 @@ export class AuditService {
       .createQueryBuilder('log')
       .where('log.tenant_id = :tenantId', { tenantId })
       .orderBy('log.created_at', 'DESC')
+      .addOrderBy('log.id', 'DESC') // stable paging when timestamps tie
       .take(query.limit)
       .skip(query.offset);
 

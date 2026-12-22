@@ -262,6 +262,7 @@ export class PurchasingService {
 
     const [data, total] = await qb
       .orderBy(sortColumn, query.sortOrder)
+      .addOrderBy('s.id', 'ASC') // stable paging when sort keys tie
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();
@@ -464,6 +465,7 @@ export class PurchasingService {
 
     const [items, total] = await qb
       .orderBy(sortColumn, query.sortOrder)
+      .addOrderBy('po.id', 'ASC') // stable paging when sort keys tie
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();

@@ -345,3 +345,101 @@ describe('OrdersService.setStatus — marking fulfilled', () => {
     expect(log).toContain('rollback');
   });
 });
+
+/**
+ * Cancel used to guard only against an order that was already cancelled, so a
+ * fulfilled or closed order could be cancelled, and the order's work orders
+ * kept running on the floor against a cancelled order.
+ */
+describe('OrdersService.cancel', () => {
+  function build(status: string) {
+    const order = {
+      id: 'so-1',
+      tenantId,
+      orderNumber: 'SO-2026-0001',
+      status,
+    };
+    const saved: unknown[] = [];
+    const manager = {
+      getRepository: () => ({
+        createQueryBuilder: () => {
+          const qb: any = {
+            setLock: () => qb,
+            where: () => qb,
+            andWhere: () => qb,
+            getOne: async () => ({ ...order }),
+          };
+          return qb;
+        },
+        count: async () => 0,
+        save: async (row: unknown) => (saved.push(row), row),
+      }),
+      query: async () => [],
+    };
+    const dataSource = {
+      transaction: async (cb: (m: unknown) => unknown) => cb(manager),
+    };
+    const production = {
+      cancelForSalesOrder: jest.fn(async () => undefined),
+    };
+    const service = new OrdersService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      dataSource as never,
+      {} as never,
+      production as never,
+    );
+    jest
+      .spyOn(service, 'get')
+      .mockResolvedValue({ ...order, status: 'CANCELLED' } as never);
+    return { service, production, saved, manager };
+  }
+
+  it.each(['FULFILLED', 'CLOSED'])(
+    'refuses a %s order and leaves its jobs alone',
+    async (status) => {
+      const { service, production, saved } = build(status);
+
+      await expect(service.cancel(tenantId, 'so-1', null)).rejects.toThrow(
+        /cannot be cancelled/,
+      );
+      expect(production.cancelForSalesOrder).not.toHaveBeenCalled();
+      expect(saved).toHaveLength(0);
+    },
+  );
+
+  it.each(['OPEN', 'IN_PRODUCTION'])(
+    'cancels a %s order together with its work orders, in one transaction',
+    async (status) => {
+      const { service, production, saved, manager } = build(status);
+
+      await service.cancel(tenantId, 'so-1', 'Customer withdrew');
+
+      expect(production.cancelForSalesOrder).toHaveBeenCalledWith(
+        manager,
+        tenantId,
+        expect.objectContaining({ id: 'so-1' }),
+        'Customer withdrew',
+      );
+      expect(saved).toEqual([
+        expect.objectContaining({ status: 'CANCELLED' }),
+      ]);
+    },
+  );
+
+  it('stays uncancelled when a work order refuses', async () => {
+    const { service, production, saved } = build('IN_PRODUCTION');
+    production.cancelForSalesOrder.mockRejectedValueOnce(
+      new BadRequestException('WO-0001 is already complete'),
+    );
+
+    await expect(service.cancel(tenantId, 'so-1', null)).rejects.toThrow(
+      /already complete/,
+    );
+    expect(saved).toHaveLength(0);
+  });
+});

@@ -39,6 +39,9 @@ const NEXT_STATUS: Record<SalesOrderStatus, SalesOrderStatus[]> = {
   CANCELLED: [],
 };
 
+/** Statuses an order can be cancelled from; the web app's Cancel button matches. */
+const CANCELLABLE: SalesOrderStatus[] = ['OPEN', 'IN_PRODUCTION'];
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -357,9 +360,10 @@ export class OrdersService {
   }
 
   /**
-   * Cancels an order nothing has been billed on. Once an invoice exists the
-   * customer owes money on it, and unwinding that is a credit note, not a
-   * cancellation.
+   * Cancels an open or in-production order nothing has been billed on. Once
+   * an invoice exists the customer owes money on it, and unwinding that is a
+   * credit note, not a cancellation. Its live work orders are cancelled with
+   * it.
    */
   async cancel(
     tenantId: string,
@@ -379,6 +383,13 @@ export class OrdersService {
         if (order.status === 'CANCELLED') {
           throw new BadRequestException(
             `${order.orderNumber} is already cancelled`,
+          );
+        }
+        // A fulfilled or closed order has been made and handed over; undoing
+        // it is a return or a credit note, not a cancellation.
+        if (!CANCELLABLE.includes(order.status)) {
+          throw new BadRequestException(
+            `${order.orderNumber} is ${order.status.toLowerCase().replace('_', ' ')} and cannot be cancelled.`,
           );
         }
         const live = await manager.getRepository(Invoice).count({
@@ -405,6 +416,14 @@ export class OrdersService {
             `${order.orderNumber} has been invoiced. Void its invoices first.`,
           );
         }
+        // Its jobs go with it, under production's own rules; a completed job
+        // or material still on one refuses the cancellation.
+        await this.production.cancelForSalesOrder(
+          manager,
+          tenantId,
+          order,
+          reason,
+        );
         order.status = 'CANCELLED';
         order.cancelledAt = new Date();
         order.cancelReason = reason;

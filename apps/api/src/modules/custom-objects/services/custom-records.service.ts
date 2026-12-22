@@ -80,7 +80,10 @@ export class CustomRecordsService {
 
     const page = Math.max(1, Number(params?.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params?.limit) || 25));
-    qb.skip((page - 1) * limit).take(limit).orderBy('r.createdAt', 'DESC');
+    qb.skip((page - 1) * limit)
+      .take(limit)
+      .orderBy('r.createdAt', 'DESC')
+      .addOrderBy('r.id', 'ASC'); // stable paging when timestamps tie
 
     const [items, total] = await qb.getManyAndCount();
     return { items, total, page, limit, object };

@@ -30,6 +30,7 @@ describe('CustomRecordsService', () => {
       skip: vi.fn().mockReturnThis(),
       take: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockReturnThis(),
+      addOrderBy: vi.fn().mockReturnThis(),
       getManyAndCount: vi.fn().mockResolvedValue([[{ id: 'rec-1', values: { serial: '123' } }], 1]),
     };
 
@@ -247,6 +248,9 @@ describe('CustomRecordsService', () => {
       );
       expect(mockQueryBuilder.skip).toHaveBeenCalledWith(0);
       expect(mockQueryBuilder.take).toHaveBeenCalledWith(10);
+      // createdAt ties (a bulk import) must not shuffle rows between pages.
+      expect(mockQueryBuilder.orderBy).toHaveBeenCalledWith('r.createdAt', 'DESC');
+      expect(mockQueryBuilder.addOrderBy).toHaveBeenCalledWith('r.id', 'ASC');
       expect(result.total).toBe(1);
       expect(result.items).toHaveLength(1);
     });

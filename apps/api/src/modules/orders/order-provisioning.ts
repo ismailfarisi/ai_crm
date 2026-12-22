@@ -166,7 +166,9 @@ export async function provisionOrderForQuoteInTransaction(
             : null,
           description: item.description || 'Item',
           uom: item.uom?.slice(0, 40) ?? null,
-          qtyOrdered: Number(item.quantity) || 1,
+          // Read as quoteLineSubtotal reads it, so quantity × price agrees
+          // with the line total: a zero-quantity line stays zero, not one.
+          qtyOrdered: Number(item.quantity) || 0,
           unitPrice: Number(item.unitPrice) || 0,
           // Derived, not read from the line: a quote saved before lines
           // were given their subtotal on the way in may carry none, or a

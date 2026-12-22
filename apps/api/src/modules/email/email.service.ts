@@ -346,6 +346,7 @@ export class EmailService {
 
     const [items, total] = await qb
       .orderBy('thread.lastMessageAt', 'DESC')
+      .addOrderBy('thread.id', 'ASC') // stable paging when timestamps tie
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();

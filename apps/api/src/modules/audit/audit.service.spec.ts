@@ -174,3 +174,29 @@ describe('AuditService.snapshot', () => {
     expect(snap).toEqual({ id: 's1', provider: 'STRIPE', tenantId: TENANT });
   });
 });
+
+describe('AuditService.list', () => {
+  // A bulk change writes many rows in the same instant; offset paging needs
+  // an order among them or rows repeat and go missing between pages.
+  it('breaks created_at ties on the id so paging is stable', async () => {
+    const orderBys: unknown[][] = [];
+    const qb: any = {
+      where: () => qb,
+      andWhere: () => qb,
+      orderBy: (...args: unknown[]) => (orderBys.push(args), qb),
+      addOrderBy: (...args: unknown[]) => (orderBys.push(args), qb),
+      take: () => qb,
+      skip: () => qb,
+      getManyAndCount: async () => [[], 0],
+    };
+    const service = new AuditService(
+      { createQueryBuilder: () => qb } as unknown as Repository<AuditLog>,
+      {} as DataSource,
+    );
+    await service.list(TENANT, { limit: 50, offset: 50 } as any);
+    expect(orderBys).toEqual([
+      ['log.created_at', 'DESC'],
+      ['log.id', 'DESC'],
+    ]);
+  });
+});
