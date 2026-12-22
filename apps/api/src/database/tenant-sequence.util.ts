@@ -63,6 +63,12 @@ export interface AllocatedSequence {
  * A row from before years were tracked (`period_year` NULL) carries on
  * counting and is stamped with this year.
  *
+ * The year only moves forward. Two allocations racing across midnight on
+ * 31 December can reach the row out of order: one that read 2026 from the
+ * clock but commits after a 2027 number carries on the 2027 count and is
+ * numbered in 2027 (the returned year is the row's, never the caller's), so
+ * it can neither restart the count backwards nor reissue a number.
+ *
  * Plain function (no DI) so it works from a Nest service's `repository.manager`
  * and from the DI-free Temporal activity's `AppDataSource.manager` alike.
  */
@@ -83,12 +89,12 @@ export async function allocateNextSequence(
        "current_value" = CASE
          WHEN $4::boolean
           AND "tenant_sequences"."period_year" IS NOT NULL
-          AND "tenant_sequences"."period_year" <> EXCLUDED."period_year"
+          AND EXCLUDED."period_year" > "tenant_sequences"."period_year"
           AND ("tenant_sequences"."number_pattern" IS NULL OR "tenant_sequences"."number_pattern" LIKE '%{Y}%')
          THEN 1
          ELSE "tenant_sequences"."current_value" + 1
        END,
-       "period_year" = EXCLUDED."period_year",
+       "period_year" = GREATEST("tenant_sequences"."period_year", EXCLUDED."period_year"),
        "updated_at" = now()
      RETURNING "current_value", "period_year"`,
       [tenantId, sequenceName, year, yearly],
@@ -134,9 +140,12 @@ export async function peekNextSequence(
   const restarts =
     !CONTINUOUS_SEQUENCES.has(sequenceName) &&
     storedYear !== null &&
-    storedYear !== year &&
+    year > storedYear &&
     (!row.number_pattern || row.number_pattern.includes('{Y}'));
-  return { value: restarts ? 1 : Number(row.current_value ?? 0) + 1, year };
+  return {
+    value: restarts ? 1 : Number(row.current_value ?? 0) + 1,
+    year: storedYear !== null && storedYear > year ? storedYear : year,
+  };
 }
 
 /** {@link peekNextSequence} for callers that only need the integer. */

@@ -36,7 +36,7 @@ describe('allocateNextSequence', () => {
     );
     expect(got).toEqual({ value: 1, year: 2027 });
     const [sql, params] = m.query.mock.calls[0];
-    expect(sql).toContain('"period_year" <> EXCLUDED."period_year"');
+    expect(sql).toContain('EXCLUDED."period_year" > "tenant_sequences"."period_year"');
     expect(sql).toContain(`LIKE '%{Y}%'`);
     expect(params).toEqual([TENANT, 'invoice_number', 2027, true]);
   });
@@ -61,6 +61,74 @@ describe('allocateNextSequence', () => {
       NEW_YEAR_IN_DUBAI,
     );
     expect(got).toEqual({ value: 5, year: 2027 });
+  });
+});
+
+describe('allocateNextSequence across midnight on 31 December', () => {
+  // A small model of the row the upsert works on, evaluating the same CASE
+  // the SQL does, so the order the allocations reach the row can be replayed.
+  function rowModel(sql: string) {
+    let row: { current_value: number; period_year: number | null } | null = null;
+    const forwardOnly = sql.includes('EXCLUDED."period_year" > "tenant_sequences"."period_year"');
+    const keepsLatestYear = sql.includes('GREATEST("tenant_sequences"."period_year", EXCLUDED."period_year")');
+    return (incomingYear: number, yearly: boolean) => {
+      if (!row) {
+        row = { current_value: 1, period_year: incomingYear };
+      } else {
+        const restart =
+          yearly &&
+          row.period_year !== null &&
+          (forwardOnly ? incomingYear > row.period_year : incomingYear !== row.period_year);
+        row = {
+          current_value: restart ? 1 : row.current_value + 1,
+          period_year: keepsLatestYear
+            ? Math.max(row.period_year ?? incomingYear, incomingYear)
+            : incomingYear,
+        };
+      }
+      return [{ ...row }];
+    };
+  }
+
+  it('never restarts backwards when a late 2026 caller commits after a 2027 number', async () => {
+    const query = jest.fn();
+    let apply: ReturnType<typeof rowModel> | undefined;
+    query.mockImplementation(async (sql: string, params: unknown[]) => {
+      apply ??= rowModel(sql);
+      return apply(params[2] as number, params[3] as boolean);
+    });
+    const m = { query } as never;
+    const numbers: string[] = [];
+    const take = async (now: Date) => {
+      const got = await allocateNextSequence(m, TENANT, 'invoice_number', now);
+      numbers.push(formatSequenceNumber('INV', got.value, 4, got.year));
+    };
+    await take(LAST_EVENING_IN_DUBAI); // INV-2026-0001
+    await take(NEW_YEAR_IN_DUBAI); // INV-2027-0001
+    await take(LAST_EVENING_IN_DUBAI); // read 2026 before midnight, committed after
+    await take(NEW_YEAR_IN_DUBAI);
+    expect(numbers).toEqual([
+      'INV-2026-0001',
+      'INV-2027-0001',
+      'INV-2027-0002',
+      'INV-2027-0003',
+    ]);
+    expect(new Set(numbers).size).toBe(numbers.length);
+  });
+
+  it('keeps counting employee numbers whatever order the years arrive in', async () => {
+    const query = jest.fn();
+    let apply: ReturnType<typeof rowModel> | undefined;
+    query.mockImplementation(async (sql: string, params: unknown[]) => {
+      apply ??= rowModel(sql);
+      return apply(params[2] as number, params[3] as boolean);
+    });
+    const m = { query } as never;
+    const values: number[] = [];
+    for (const now of [LAST_EVENING_IN_DUBAI, NEW_YEAR_IN_DUBAI, LAST_EVENING_IN_DUBAI]) {
+      values.push((await allocateNextSequence(m, TENANT, 'employee_number', now)).value);
+    }
+    expect(values).toEqual([1, 2, 3]);
   });
 });
 
