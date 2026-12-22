@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import request from 'supertest';
 import { SavedViewsController } from './saved-views.controller';
 import { SavedViewsService } from './saved-views.service';
 
@@ -72,5 +73,30 @@ describe('SavedViewsController', () => {
     };
     await controller.list(userWithIdOnly, 'contacts');
     expect(service.findAccessible).toHaveBeenCalledWith('tenant-1', 'user-2', 'contacts');
+  });
+});
+
+describe('SavedViewsController routes', () => {
+  it('answers 400, not 500, for an id that is not a UUID', async () => {
+    const service = { update: jest.fn(), delete: jest.fn() };
+    const module = await Test.createTestingModule({
+      controllers: [SavedViewsController],
+      providers: [{ provide: SavedViewsService, useValue: service }],
+    }).compile();
+    const app = module.createNestApplication();
+    await app.init();
+    try {
+      await request(app.getHttpServer())
+        .patch('/saved-views/not-a-uuid')
+        .send({ name: 'x' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .delete('/saved-views/not-a-uuid')
+        .expect(400);
+      expect(service.update).not.toHaveBeenCalled();
+      expect(service.delete).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
   });
 });
