@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { EXPIRED_PARAM, SESSION_EXPIRED_ROUTE } from '@/lib/session-expiry';
 
 const ACCESS_TOKEN_COOKIE = 'crm_access_token';
 const REFRESH_TOKEN_COOKIE = 'crm_refresh_token';
@@ -26,9 +27,10 @@ const PUBLIC_ROUTES = ['/login', '/register'];
  * need to open an invite for a different account.
  *
  * `/q` is a customer's quote acceptance link, `/pay` an invoice's pay link
- * and the test checkout.
+ * and the test checkout. `/session-expired` clears a cookie the API has
+ * turned down, so it must be reachable while that cookie is still held.
  */
-const OPEN_ROUTES = ['/accept-invite', '/pay', '/q', CONTINUE_ROUTE];
+const OPEN_ROUTES = ['/accept-invite', '/pay', '/q', CONTINUE_ROUTE, SESSION_EXPIRED_ROUTE];
 
 const matches = (pathname: string, routes: string[]) =>
   routes.some((route) => pathname === route || pathname.startsWith(`${route}/`));
@@ -78,7 +80,16 @@ export function proxy(request: NextRequest) {
     return response;
   }
 
-  if (hasSession && isPublicRoute) {
+  /*
+   * A cookie is not a session: the API may have turned it down (deactivated
+   * account, password changed on another device) long before it expires.
+   * `requireSession` then sends the person to /login?expired=1, and sending
+   * them back to /dashboard from here looped until the cookie ran out.
+   */
+  const sessionRejected =
+    pathname === '/login' && request.nextUrl.searchParams.has(EXPIRED_PARAM);
+
+  if (hasSession && isPublicRoute && !sessionRejected) {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
