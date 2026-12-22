@@ -1329,6 +1329,14 @@ What payroll leaves for compliance and job costing, and the choices behind it.
 - **Approval re-checks every line — by design.** Net pay >= 0, unpaid leave <=
   days employed, and advance recovery <= outstanding across drafts, because
   refresh keeps stale extras.
+- **Unpaid leave uses the UAE ÷ 30 daily rate, capped at the month's
+  prorated pay — by design.** Pay is prorated over the month's calendar days,
+  but each unpaid day deducts gross ÷ 30, so a fully unpaid 31-day month
+  would deduct more than it paid (negative net pay, which blocks the run) and
+  a fully unpaid February less (two days' pay for no work). Unpaid leave never
+  deducts more than the prorated gross, and when every day employed in the
+  month is unpaid it deducts exactly that, so nothing is paid for the month.
+  Half-pay days come off only what is left after unpaid leave.
 - **Gratuity for leavers is computed to the leaving date — by design.**
   Service stops at the leaving date, but unpaid leave recorded on the final
   month's run (which ends after it) still reduces it.
