@@ -22,6 +22,7 @@ interface Seed {
   existingBills?: any[];
   savedSchedules?: any[];
   fxRate?: number;
+  taxCode?: any;
 }
 
 function draftBill(overrides: any = {}) {
@@ -129,6 +130,7 @@ function makeService(seed: Seed = {}) {
           : { varianceTolerancePct: seed.tolerance };
       if (name === 'FinanceAccount')
         return { id: 'acc-1', name: 'Operating Bank', tenantId };
+      if (name === 'TaxCode') return seed.taxCode ?? null;
       if (name === 'SupplierBill') {
         if (where.supplierInvoiceNumber) {
           return (
@@ -186,7 +188,9 @@ function makeService(seed: Seed = {}) {
     ledger as any,
     { manager, transaction: jest.fn(async (cb: any) => cb(manager)) } as any,
     {
-      findCode: jest.fn(async (_t: string, id: string) => ({ id })),
+      findCode: jest.fn(async (_t: string, id: string) =>
+        seed.taxCode?.id === id ? seed.taxCode : { id },
+      ),
       purchaseCodeForSupplier: jest.fn(async () => null),
     } as any,
     {
@@ -570,5 +574,72 @@ describe('spread lines', () => {
     const sum = saved.reduce((t, r) => t + r.totalBase, 0);
     expect(saved).toHaveLength(2);
     expect(Math.round(sum * 100)).toBe(Math.round(debit * 100));
+  });
+});
+
+describe('supplier VAT on a reverse-charge or import bill', () => {
+  const reverseCharge = {
+    id: 'rc',
+    tenantId,
+    code: 'RC',
+    kind: 'PURCHASE',
+    rate: 5,
+    isReverseCharge: true,
+    treatment: 'REVERSE_CHARGE',
+  };
+  const input = (taxAmount: number) => ({
+    supplierId: 'sup-1',
+    purchaseOrderId: null,
+    supplierInvoiceNumber: 'INV-RC',
+    billDate: new Date('2026-09-01T00:00:00Z'),
+    dueDate: null,
+    taxAmount,
+    taxCodeId: 'rc',
+    notes: null,
+    salesOrderId: null,
+    lines: [
+      {
+        purchaseOrderLineId: null,
+        description: 'Cloud hosting',
+        qty: 1,
+        unitCost: 1000,
+        category: null,
+        servicePeriodStart: null,
+        servicePeriodEnd: null,
+      },
+    ],
+  });
+
+  it('refuses a typed tax amount, which would be reclaimed on top of the self-assessed VAT', async () => {
+    const { service } = makeService({ taxCode: reverseCharge });
+    await expect(service.create(tenantId, 'u', input(50))).rejects.toThrow(
+      /RC is a reverse-charge or import tax code/,
+    );
+    await expect(
+      service.create(tenantId, 'u', input(50)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('takes the bill with no tax typed', async () => {
+    const { service } = makeService({ taxCode: reverseCharge });
+    const bill = await service.create(tenantId, 'u', input(0));
+    expect(bill.taxCodeId).toBe('rc');
+  });
+
+  it('will not approve a draft that already carries the tax, and posts nothing', async () => {
+    const { service, saved } = makeService({
+      taxCode: reverseCharge,
+      bill: draftBill({
+        taxCodeId: 'rc',
+        subtotalAmount: 1000,
+        taxAmount: 50,
+        totalAmount: 1050,
+        lines: [{ description: 'Cloud hosting', qty: 1, unitCost: 1000 }],
+      }),
+    });
+    await expect(
+      service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(saved.journal).toHaveLength(0);
   });
 });

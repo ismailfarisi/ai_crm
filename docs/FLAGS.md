@@ -641,6 +641,10 @@ code's rate on its net: debit and credit tax payable by the same amount, fixed
 in `supplier_bills.reverse_charge_tax`. The tax report shows it as both output
 and input tax; the VAT201 puts it in box 3 or 6 and in box 10.
 
+Such a bill carries no supplier VAT: a tax amount typed on it is refused (on
+entry and again on approval, for drafts entered before), since it would be
+reclaimed as input tax on top of the self-assessed amount.
+
 Outside UAE VAT mode a reverse-charge code must carry 0% (EU rule in
 `assertCodeShape`), so an EU purchase still self-assesses nothing. Supporting it
 would mean letting a purchase reverse-charge code carry the buyer's own rate.
