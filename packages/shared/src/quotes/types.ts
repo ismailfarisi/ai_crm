@@ -1,6 +1,6 @@
 import type { BillingStage } from '../orders/billing';
 import { documentTaxLines, type DocumentTaxLine } from '../tax/tax';
-import { addCalendarDays, documentDay, startOfDocumentDate, startOfDocumentDay } from '../platform/dates';
+import { addCalendarDays, documentDay, endOfDocumentDate, startOfDocumentDay } from '../platform/dates';
 import type { QuickCostInput } from '../costing/quick';
 
 export type QuoteLineItemType = 'product' | 'section' | 'note';
@@ -419,6 +419,27 @@ export function isInvoiceOverdue(
 }
 
 /**
+ * The last moment a quote valid until `validUntil` can be accepted: the end
+ * of that day in UAE time, the day its PDF and acceptance page print. A quote
+ * valid until 31 Dec is open all of 31 Dec in Dubai and closes at midnight
+ * (20:00 UTC). `validUntil` is stored as UTC midnight of the chosen day, which
+ * is 04:00 in Dubai, so comparing it with now directly closed the quote four
+ * hours into its last day.
+ */
+export function quoteValidityEndsAt(validUntil: Date | string): Date {
+  return endOfDocumentDate(documentDay(validUntil));
+}
+
+/** True once the whole UAE day `validUntil` names has passed. */
+export function isQuoteValidityPast(
+  validUntil: Date | string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!validUntil) return false;
+  return quoteValidityEndsAt(validUntil).getTime() < now.getTime();
+}
+
+/**
  * Shared by the Nest service (sync fallback) and the DI-free Temporal
  * activity that creates the invoice when the quote is accepted, so both paths agree
  * on how a quote's paymentTerms turn into a due date.
@@ -434,16 +455,15 @@ export function calculateInvoiceDueDate(issuedAt: Date, paymentTerms: string): D
   }
 
   const issuedDay = documentDay(issuedAt);
-  const endOfDay = (day: string) => new Date(startOfDocumentDate(addCalendarDays(day, 1)).getTime() - 1);
 
   const netMatch = /^net_(\d+)$/.exec(paymentTerms);
   if (netMatch) {
-    return endOfDay(addCalendarDays(issuedDay, Number(netMatch[1])));
+    return endOfDocumentDate(addCalendarDays(issuedDay, Number(netMatch[1])));
   }
 
   if (paymentTerms === 'end_of_month') {
     const [year, month] = issuedDay.split('-').map(Number);
-    return endOfDay(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10));
+    return endOfDocumentDate(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10));
   }
 
   return null;

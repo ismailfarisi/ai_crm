@@ -137,3 +137,12 @@ export function startOfDocumentDate(day: string, timeZone: string = DOCUMENT_TIM
   // Noon UTC is on the same calendar day in every zone from UTC-11 to UTC+11.
   return startOfDocumentDay(new Date(Date.UTC(y, m - 1, d, 12)), timeZone);
 }
+
+/**
+ * The last moment of the UAE calendar day `day` (`YYYY-MM-DD`): 23:59:59.999
+ * Dubai. For a deadline that lasts the whole day ("valid until 31 Dec", "due
+ * 31 Dec") and still prints as that day.
+ */
+export function endOfDocumentDate(day: string, timeZone: string = DOCUMENT_TIME_ZONE): Date {
+  return new Date(startOfDocumentDate(addCalendarDays(day, 1), timeZone).getTime() - 1);
+}

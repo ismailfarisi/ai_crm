@@ -5,6 +5,8 @@ import {
   formatPaymentTerms,
   invoiceOverdueCutoff,
   isInvoiceOverdue,
+  isQuoteValidityPast,
+  quoteValidityEndsAt,
   QUOTE_STATUS_LABELS,
   quoteDisplayStatus,
   QuoteLineItem,
@@ -12,6 +14,7 @@ import {
   withLineSubtotals,
 } from './types';
 import { agingBucket } from '../payables/matching';
+import { formatDisplayDate } from '../platform/dates';
 
 describe('calculateQuoteTotals', () => {
   it('correctly calculates untaxed subtotal, discounts, taxes, and total amount', () => {
@@ -253,5 +256,22 @@ describe('calculateInvoiceDueDate', () => {
   it('is due on the day of issue when due on receipt, and has no date for free text', () => {
     expect(calculateInvoiceDueDate(earlyDubaiMorning, 'immediate')!.toISOString()).toBe(earlyDubaiMorning.toISOString());
     expect(calculateInvoiceDueDate(earlyDubaiMorning, 'when the job is done')).toBeNull();
+  });
+});
+
+describe('quoteValidityEndsAt', () => {
+  it('keeps a quote open until the end of its last day in Dubai', () => {
+    // A date picked as 31 Dec is stored as UTC midnight, 04:00 in Dubai.
+    for (const validUntil of ['2026-12-31', '2026-12-31T00:00:00.000Z', new Date('2026-12-31T00:00:00Z')]) {
+      expect(quoteValidityEndsAt(validUntil).toISOString()).toBe('2026-12-31T19:59:59.999Z');
+      expect(isQuoteValidityPast(validUntil, new Date('2026-12-31T05:00:00Z'))).toBe(false);
+      expect(isQuoteValidityPast(validUntil, new Date('2026-12-31T19:59:59Z'))).toBe(false);
+      expect(isQuoteValidityPast(validUntil, new Date('2026-12-31T20:00:00Z'))).toBe(true);
+    }
+    expect(isQuoteValidityPast(null)).toBe(false);
+  });
+
+  it('still prints as the day the quote is valid until', () => {
+    expect(formatDisplayDate(quoteValidityEndsAt('2026-12-31'))).toBe('31 Dec 2026');
   });
 });

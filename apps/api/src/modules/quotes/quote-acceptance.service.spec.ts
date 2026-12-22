@@ -252,6 +252,46 @@ describe('QuoteAcceptanceService', () => {
     ).rejects.toBeInstanceOf(GoneException);
   });
 
+  describe('a quote valid until 31 Dec', () => {
+    afterEach(() => jest.useRealTimers());
+
+    // Picked as 31 Dec and stored as UTC midnight, 04:00 in Dubai.
+    const validUntil = new Date('2026-12-31T00:00:00.000Z');
+
+    it('can be accepted all of its last day in Dubai', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-20T08:00:00Z') });
+      const { service } = makeService({ validUntil });
+      const link = await service.createLink(tenantId, 'q1');
+      // Ends at midnight Dubai, and still reads as 31 Dec.
+      expect(link.expiresAt).toBe('2026-12-31T19:59:59.999Z');
+
+      // 18:00 on 31 Dec in Dubai, after the 04:00 the stored date falls on.
+      jest.setSystemTime(new Date('2026-12-31T14:00:00Z'));
+      await expect(
+        service.accept(tokenFrom(link.url), { name: 'Jo Bloggs' }, undefined),
+      ).resolves.toBeDefined();
+    });
+
+    it('is refused once 1 Jan has begun in Dubai', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-20T08:00:00Z') });
+      const { service } = makeService({ validUntil });
+      const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);
+      jest.setSystemTime(new Date('2026-12-31T20:00:00Z'));
+      await expect(
+        service.accept(token, { name: 'Jo Bloggs' }, undefined),
+      ).rejects.toBeInstanceOf(GoneException);
+    });
+
+    it('is sent with the full last day even on that day', async () => {
+      // 05:00 on 31 Dec in Dubai, past the 04:00 the stored date falls on:
+      // the link must still run to the end of the day, not a default window.
+      jest.useFakeTimers({ now: new Date('2026-12-31T01:00:00Z') });
+      const { service } = makeService({ validUntil });
+      const link = await service.createLink(tenantId, 'q1');
+      expect(link.expiresAt).toBe('2026-12-31T19:59:59.999Z');
+    });
+  });
+
   it('refuses a link to a quote that has since been revised', async () => {
     const { service, quote } = makeService();
     const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);

@@ -438,6 +438,22 @@ describe('CustomerLookupService', () => {
       expectNothingOfAnyoneElse(result);
     });
 
+    it('keeps a quote open all of its last day in UAE time', async () => {
+      // 18:00 on 1 Jan in Dubai, after the 04:00 its stored date falls on.
+      jest.useFakeTimers({ now: new Date('2026-01-01T14:00:00Z') });
+      try {
+        const { service } = setup();
+        const open = await service.quotes(ORG, 'cust-a', 'Q-0006');
+        expect(JSON.stringify(open)).toContain('Ready, waiting for the customer to accept');
+        // Midnight in Dubai.
+        jest.setSystemTime(new Date('2026-01-01T20:00:00Z'));
+        const closed = await service.quotes(ORG, 'cust-a', 'Q-0006');
+        expect(JSON.stringify(closed)).toContain('Expired on 2026-01-01');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('says nothing of the figures on a quote that is not approved', async () => {
       const { service } = setup();
       const said = JSON.stringify(
