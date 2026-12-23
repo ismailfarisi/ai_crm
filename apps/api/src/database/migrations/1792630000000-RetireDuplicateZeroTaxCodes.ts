@@ -8,7 +8,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * code; this does the same for tenants seeded before that.
  *
  * Only a `ZERO` code nothing refers to is deactivated (no rule, catalog item,
- * recurring expense, claim, bill, credit note, quote or invoice carries it),
+ * recurring expense, claim, bill, credit note line, quote or invoice carries it),
  * and only where an active `ZR` of the same kind stands beside it. Nothing is
  * deleted; the tax settings screen can turn a code back on.
  *
@@ -34,7 +34,7 @@ export class RetireDuplicateZeroTaxCodes1792630000000
          AND NOT EXISTS (SELECT 1 FROM "recurring_expenses" re WHERE re."taxCodeId" = z."id")
          AND NOT EXISTS (SELECT 1 FROM "expense_claims" ec WHERE ec."taxCodeId" = z."id")
          AND NOT EXISTS (SELECT 1 FROM "supplier_bills" b WHERE b."tax_code_id" = z."id")
-         AND NOT EXISTS (SELECT 1 FROM "credit_notes" cn WHERE cn."tax_code_id" = z."id")
+         AND NOT EXISTS (SELECT 1 FROM "credit_note_lines" cn WHERE cn."tax_code_id" = z."id")
          AND NOT EXISTS (SELECT 1 FROM "quotes" q
                          WHERE q."tenant_id" = z."tenant_id"
                            AND q."items"::text LIKE '%' || z."id"::text || '%')
