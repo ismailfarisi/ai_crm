@@ -1,7 +1,10 @@
 import { QuoteStatus } from '../../quotes/entities/quote.entity';
 import { AiNotConfiguredException } from '../../ai/interfaces/ai-provider.interface';
 import { CHANNEL_SKILLS, PERMISSIONS } from '@saas/shared';
-import { UNSIGNED_STAFF_NOTICE } from './channel-command.service';
+import {
+  parsePlainQuoteCommand,
+  UNSIGNED_STAFF_NOTICE,
+} from './channel-command.service';
 
 import {
   makeService,
@@ -356,14 +359,159 @@ describe('ChannelCommandService', () => {
       expect(result.reply?.body).toContain('I can help with');
     });
 
-    it('degrades to instructions when the AI provider is not configured', async () => {
+    it('degrades to the commands that still work when the AI is not configured', async () => {
       const { service } = makeService({
         identities: [linkedIdentity],
         aiError: new AiNotConfiguredException('nope'),
       });
 
-      const result = await send(service, 'approve QT-2026-0004');
-      expect(result.reply?.body).toContain("isn't available");
+      const result = await send(service, 'approve the Acme quote and send it');
+      const body = result.reply?.body ?? '';
+      expect(body).toContain('isn’t available');
+      expect(body).toContain('approve <quote number>');
+      expect(body).toContain('reject <quote number>');
+      // No made-up quote number for people to copy.
+      expect(body).not.toMatch(/QT-\d{4}-\d+/);
+    });
+
+    it('leaves quote commands out of the fallback for someone who cannot approve', async () => {
+      const { service } = makeService({
+        identities: [linkedIdentity],
+        permissions: [PERMISSIONS.PURCHASE_ORDER_CREATE],
+        aiError: new AiNotConfiguredException('nope'),
+      });
+
+      const result = await send(service, 'order some board');
+      expect(result.reply?.body).not.toContain('approve <quote number>');
+    });
+
+    it('approves "approve <number>" without the AI, with the usual YES', async () => {
+      const { service, conversations, aiService, quotesService } = makeService({
+        identities: [linkedIdentity],
+        quotes: [openQuote],
+        aiError: new AiNotConfiguredException('nope'),
+      });
+
+      const proposed = await send(service, 'approve QT-2026-0004');
+      expect(proposed.reply?.body).toContain('Approve quote QT-2026-0004');
+      expect(proposed.reply?.body).toContain('Reply YES');
+      expect(conversations[0].status).toBe('AWAITING_CONFIRM');
+      expect(aiService.generateStructured).not.toHaveBeenCalled();
+
+      const done = await send(service, 'YES');
+      expect(done.reply?.body).toContain('Approved quote QT-2026-0004');
+      expect(quotesService.sendSignal).toHaveBeenCalledWith(
+        orgId,
+        'quote-1',
+        'APPROVE',
+        undefined,
+        userId,
+      );
+    });
+
+    it('rejects "reject <number>: reason" without the AI, after a YES', async () => {
+      const { service, aiService, quotesService } = makeService({
+        identities: [linkedIdentity],
+        quotes: [openQuote],
+        aiError: new AiNotConfiguredException('nope'),
+      });
+
+      const proposed = await send(service, 'reject QT-2026-0004: price too low');
+      expect(proposed.reply?.body).toContain('Reject quote QT-2026-0004');
+      expect(proposed.reply?.body).toContain('price too low');
+      expect(quotesService.sendSignal).not.toHaveBeenCalled();
+
+      const done = await send(service, 'yes');
+      expect(done.reply?.body).toContain('Rejected quote QT-2026-0004');
+      expect(quotesService.sendSignal).toHaveBeenCalledWith(
+        orgId,
+        'quote-1',
+        'REJECT',
+        { reason: 'price too low' },
+        userId,
+      );
+      expect(aiService.generateStructured).not.toHaveBeenCalled();
+    });
+
+    it('does not read "reject <number>" as a NO to a different pending approval notice', async () => {
+      const prompt = {
+        id: 'conv-approval',
+        organizationId: orgId,
+        provider,
+        senderIdentifier,
+        userId,
+        skillName: CHANNEL_SKILLS.QUOTE_APPROVE,
+        slots: {
+          _approval: { requestId: 'r1', itemType: 'QUOTE', itemId: 'q9' },
+        },
+        status: 'AWAITING_CONFIRM',
+        createdAt: Date.now() - 1000,
+        expiresAt: new Date(Date.now() + 60_000),
+      };
+      const approvalReplies = { handle: jest.fn() };
+      const { service } = makeService({
+        identities: [linkedIdentity],
+        quotes: [openQuote],
+        conversations: [prompt],
+        approvalReplies,
+      });
+
+      const result = await send(service, 'reject QT-2026-0004');
+      expect(approvalReplies.handle).not.toHaveBeenCalled();
+      expect(result.reply?.body).toContain('Reject quote QT-2026-0004');
+    });
+  });
+
+  describe('linking', () => {
+    const code = () => ({
+      id: 'code-1',
+      organizationId: orgId,
+      userId,
+      code: 'ABCD2345',
+      consumedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    it('turns on chat approval alerts and says so', async () => {
+      const prefs = { turnOnChatForNewLink: jest.fn().mockResolvedValue('ENABLED') };
+      const { service } = makeService({
+        linkCodes: [code()],
+        moduleRef: { get: jest.fn().mockReturnValue(prefs) },
+      });
+
+      const result = await send(service, 'ABCD2345');
+
+      expect(prefs.turnOnChatForNewLink).toHaveBeenCalledWith(orgId, userId);
+      expect(result.reply?.body).toContain('now linked');
+      expect(result.reply?.body).toContain('Approval requests');
+      expect(result.reply?.body).not.toMatch(/QT-\d{4}-\d+/);
+    });
+
+    it('keeps a channel choice the person made themselves, and says where to change it', async () => {
+      const prefs = {
+        turnOnChatForNewLink: jest.fn().mockResolvedValue('OWN_CHOICE'),
+      };
+      const { service } = makeService({
+        linkCodes: [code()],
+        moduleRef: { get: jest.fn().mockReturnValue(prefs) },
+      });
+
+      const result = await send(service, 'ABCD2345');
+      expect(result.reply?.body).toContain('notification settings');
+    });
+
+    it('still links when the preferences cannot be changed', async () => {
+      const prefs = {
+        turnOnChatForNewLink: jest.fn().mockRejectedValue(new Error('db down')),
+      };
+      const { service, identities } = makeService({
+        linkCodes: [code()],
+        moduleRef: { get: jest.fn().mockReturnValue(prefs) },
+      });
+
+      const result = await send(service, 'ABCD2345');
+      expect(result.reply?.body).toContain('now linked');
+      expect(identities).toHaveLength(1);
     });
   });
 
@@ -800,5 +948,29 @@ describe('ChannelCommandService', () => {
         }),
       );
     });
+  });
+});
+
+describe('parsePlainQuoteCommand', () => {
+  it.each([
+    ['approve QT-2026-0005', { action: 'APPROVE', quoteNumber: 'QT-2026-0005' }],
+    ['Approve quote QT-2026-0005.', { action: 'APPROVE', quoteNumber: 'QT-2026-0005' }],
+    ['reject Q/26/17', { action: 'REJECT', quoteNumber: 'Q/26/17' }],
+    [
+      'reject QT-2026-0005: too thin',
+      { action: 'REJECT', quoteNumber: 'QT-2026-0005', reason: 'too thin' },
+    ],
+    ['decline QT-2026-0005', { action: 'REJECT', quoteNumber: 'QT-2026-0005' }],
+  ])('reads %j', (message, expected) => {
+    expect(parsePlainQuoteCommand(message)).toEqual(expected);
+  });
+
+  it.each([
+    'approve QT-2026-0005 and send it',
+    'approve the Acme quote',
+    'please approve QT-2026-0005',
+    'approve',
+  ])('leaves %j to the AI', (message) => {
+    expect(parsePlainQuoteCommand(message)).toBeNull();
   });
 });

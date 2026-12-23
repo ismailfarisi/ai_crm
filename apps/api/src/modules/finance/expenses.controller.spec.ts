@@ -186,7 +186,7 @@ describe('ExpensesController', () => {
       ...mockUser,
       permissions: ['expense:submit'],
     } as AuthenticatedUser;
-    expensesService.findById!.mockResolvedValueOnce({
+    (expensesService.findById as jest.Mock).mockResolvedValueOnce({
       id: 'exp-1',
       employeeId: 'someone-else',
     } as any);
@@ -201,7 +201,7 @@ describe('ExpensesController', () => {
       ...mockUser,
       permissions: ['expense:submit'],
     } as AuthenticatedUser;
-    expensesService.findById!.mockResolvedValueOnce({
+    (expensesService.findById as jest.Mock).mockResolvedValueOnce({
       id: 'exp-1',
       employeeId: 'user-123',
     } as any);
