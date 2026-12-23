@@ -482,6 +482,101 @@ describe('QuoteCreateSkill', () => {
       );
     });
 
+    it('adds the tooling line for a die charged in full on the first order', async () => {
+      rfq.costItem.mockResolvedValue({
+        spec: { description: 'Rigid cylinder' },
+        status: 'priced',
+        currency: 'AED',
+        questions: [],
+        assumptions: [],
+        warnings: [],
+        ruleFlags: [],
+        extras: [],
+        item: {
+          id: 'line_1',
+          type: 'product',
+          description: 'Rigid cylinder (72 x 128 mm)',
+          quantity: 1000,
+          unitPrice: 9.5,
+          subtotal: 9500,
+          uom: 'Units',
+          templateId: 'tmpl-cyl',
+          templateVersion: 2,
+          sku: 'rigid-cylinder',
+          parameters: { diameter_mm: 72, height_mm: 128, foil: true },
+          toolingAlreadyOwned: ['foil-block'],
+          cost: { unitCost: 6.2, totalCost: 6200, source: 'COMPUTED' },
+        },
+        toolingItem: {
+          id: 'line_1_tooling',
+          type: 'product',
+          description: 'Tooling for Rigid cylinder (Cutting die)',
+          quantity: 1,
+          uom: 'Lot',
+          unitPrice: 450,
+          discount: 0,
+          taxRate: 0,
+          subtotal: 450,
+          toolingForLineId: 'line_1',
+          cost: { unitCost: 300, totalCost: 300, source: 'COMPUTED' },
+        },
+      });
+      const res = await withRfq().resolve(
+        {
+          customerQuery: 'Acme',
+          lines: [
+            { itemQuery: 'Rigid cylinder', qty: 1000, packaging: cylinderSpec },
+          ],
+        },
+        {
+          ...ctx,
+          permissions: [PERMISSIONS.QUOTE_CREATE, PERMISSIONS.QUOTE_VIEW_COST],
+        },
+      );
+
+      expect(res.kind).toBe('resolved');
+      if (res.kind !== 'resolved') return;
+      expect(res.value.lines).toHaveLength(2);
+      expect(res.value.lines[1]).toMatchObject({
+        description: 'Tooling for Rigid cylinder (Cutting die)',
+        quantity: 1,
+        unitPrice: 450,
+        subtotal: 450,
+        uom: 'Lot',
+        toolingForLine: 0,
+      });
+      expect(res.value.totalAmount).toBe(9950);
+      const preview = await skill.preview(res.value);
+      expect(preview).toContain('1 × Tooling for Rigid cylinder');
+      expect(preview).toContain('Total: 9950.00 AED');
+
+      quotesService.createQuote = jest.fn().mockResolvedValue({
+        id: 'q1',
+        quoteNumber: 'QT-1',
+        customerName: 'Acme',
+        totalAmount: 9950,
+        currency: 'AED',
+      } as any);
+      await withRfq().execute(res.value, ctx);
+      const items = (quotesService.createQuote as jest.Mock).mock.calls[0][1]
+        .items;
+      expect(items).toHaveLength(2);
+      expect(items[0]).toMatchObject({
+        id: 'line-1',
+        templateId: 'tmpl-cyl',
+        toolingAlreadyOwned: ['foil-block'],
+      });
+      expect(items[1]).toMatchObject({
+        id: 'line-2',
+        type: 'product',
+        quantity: 1,
+        unitPrice: 450,
+        uom: 'Lot',
+        toolingForLineId: 'line-1',
+      });
+      expect(items[1].templateId).toBeUndefined();
+    });
+
     it('keeps past prices and cheaper builds from someone who may not see cost', async () => {
       rfq.costItem.mockResolvedValue({
         spec: { description: 'Mailer box' },

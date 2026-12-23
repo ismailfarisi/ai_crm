@@ -57,8 +57,15 @@ export interface ResolvedQuoteCreate {
     templateVersion?: number | null;
     sku?: string | null;
     parameters?: QuoteLineItem['parameters'];
+    /** Tooling the customer already owns, so a re-cost keeps it uncharged. */
+    toolingAlreadyOwned?: string[] | null;
     uom?: string;
     unitCost?: number;
+    /**
+     * On the line that bills a template line's tooling in full: the index in
+     * `lines` of the template line it belongs to.
+     */
+    toolingForLine?: number;
   }[];
   totalAmount: number;
   /** Shown in the preview: choices made for the customer, and cost notes. */
@@ -281,9 +288,26 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
             templateVersion: item.templateVersion,
             sku: item.sku,
             parameters: item.parameters,
+            ...(item.toolingAlreadyOwned?.length
+              ? { toolingAlreadyOwned: [...item.toolingAlreadyOwned] }
+              : {}),
             uom: item.uom,
             unitCost: item.cost?.unitCost,
           });
+          // Tooling billed in full ("whole cost on first order") comes from
+          // the cost engine as its own line; dropping it loses the die cost.
+          const tooling = result.toolingItem;
+          if (tooling) {
+            resolvedLines.push({
+              description: tooling.description,
+              quantity: Number(tooling.quantity),
+              unitPrice: Number(tooling.unitPrice),
+              subtotal: Number(tooling.subtotal),
+              uom: tooling.uom,
+              unitCost: tooling.cost?.unitCost,
+              toolingForLine: resolvedLines.length - 1,
+            });
+          }
           notes.push(...result.assumptions);
           questions.push(
             ...result.extras.flatMap((extra) =>
@@ -448,6 +472,17 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
               templateVersion: l.templateVersion ?? null,
               sku: l.sku ?? null,
               parameters: l.parameters ?? null,
+              toolingAlreadyOwned: l.toolingAlreadyOwned?.length
+                ? [...l.toolingAlreadyOwned]
+                : null,
+              uom: l.uom,
+            }
+          : {}),
+        // Linked to its template line, so the server re-costs it from that
+        // line's breakdown like one added in the editor.
+        ...(l.toolingForLine != null
+          ? {
+              toolingForLineId: `line-${l.toolingForLine + 1}`,
               uom: l.uom,
             }
           : {}),
