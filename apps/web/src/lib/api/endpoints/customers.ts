@@ -5,6 +5,7 @@ import type {
   CreateCustomerPayload,
   CustomerDto,
   CustomerOverviewDto,
+  CustomerToolingDto,
   PaginatedResult,
   UpdateCustomerPayload,
 } from '@saas/shared';
@@ -26,6 +27,9 @@ export const customersEndpoints = {
     /** Their quotes, orders, invoices and balance, shaped by the API. */
     overview: (id: string) =>
       apiFetch<CustomerOverviewDto>(`/customers/${id}/overview`),
+    /** Reusable tooling they already paid for, so a repeat order is not charged for it. */
+    tooling: (id: string) =>
+      apiFetch<CustomerToolingDto[]>(`/customers/${id}/tooling`),
     create: (input: CreateCustomerPayload) =>
       apiFetch<CustomerDto>('/customers', { method: 'POST', body: input }),
     update: (id: string, input: UpdateCustomerPayload) =>
@@ -35,4 +39,4 @@ export const customersEndpoints = {
 };
 
 export const customersKeys = {
-  customers: (params: CustomerListParams = {}) => ['customers', params] as const,  customer: (id: string) => ['customers', id] as const,  customerOverview: (id: string) => ['customers', id, 'overview'] as const,};
+  customers: (params: CustomerListParams = {}) => ['customers', params] as const,  customer: (id: string) => ['customers', id] as const,  customerOverview: (id: string) => ['customers', id, 'overview'] as const,  customerTooling: (id: string) => ['customers', id, 'tooling'] as const,};

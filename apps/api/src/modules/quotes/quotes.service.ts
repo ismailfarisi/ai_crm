@@ -26,9 +26,13 @@ import {
   type BillingStage,
   UpdateQuotePayload,
   type GuardrailViolation,
+  blockingQuoteViolations,
   keepStoredQuickCosts,
   type Permission,
   quoteTermsText,
+  paymentTermsFromDays,
+  addCalendarDays,
+  documentDay,
   type QuoteLineItem,
 } from '@saas/shared';
 import { carryProofsOver } from './quote-proofs.service';
@@ -36,6 +40,7 @@ import { Quote, QuoteCreatedBy, QuoteStatus } from './entities/quote.entity';
 import { Invoice } from './entities/invoice.entity';
 import { Organization } from '../organizations/entities/organization.entity';
 import { Customer } from '../customers/entities/customer.entity';
+import { CostingPolicy } from '../catalog/entities/costing-policy.entity';
 import { InvoicesService } from './invoices.service';
 import { TemporalService } from '../temporal/temporal.service';
 import { quoteWorkflow } from './workflows/quote.workflow';
@@ -218,7 +223,7 @@ export class QuotesService {
         quote.items || [],
         quote.customerId,
       );
-      if (violations.length) {
+      if (blockingQuoteViolations(violations).length) {
         permissions.push(PERMISSIONS.QUOTE_APPROVE_BELOW_MARGIN);
       }
     } catch {
@@ -299,6 +304,8 @@ export class QuotesService {
     violations: GuardrailViolation[],
     automated = false,
   ): Promise<void> {
+    // Warnings (a policy that is not enforced) are shown, never blocking.
+    violations = blockingQuoteViolations(violations);
     if (!violations.length) return;
 
     // No actor, or an automation acting as its owner, is an automated path.
@@ -390,18 +397,26 @@ export class QuotesService {
       payload.customerId || null,
     );
     const totals = calculateQuoteTotals(items);
+    // What the caller left out comes from the customer record, then the
+    // organisation: an API or chat quote with only a customer id used to go
+    // out as "General Customer", in USD, due on receipt, with no email.
+    const defaults = await this.newQuoteDefaults(tenantId, payload.customerId);
 
     const fields = {
       tenantId,
       customerId: payload.customerId || null,
       customerName:
-        payload.customerName || drafted?.customerName || 'General Customer',
-      customerEmail: payload.customerEmail || null,
+        payload.customerName ||
+        drafted?.customerName ||
+        defaults.customerName ||
+        'General Customer',
+      customerEmail: payload.customerEmail || defaults.customerEmail || null,
       createdBy: mode as QuoteCreatedBy,
       title: payload.title || 'Untitled Quote',
       validUntil: payload.validUntil ? new Date(payload.validUntil) : null,
-      paymentTerms: payload.paymentTerms || 'immediate',
-      currency: payload.currency || drafted?.currency || 'USD',
+      paymentTerms:
+        payload.paymentTerms || defaults.paymentTerms || 'immediate',
+      currency: payload.currency || drafted?.currency || defaults.currency,
       prompt: payload.prompt || null,
       items,
       subtotalAmount: totals.subtotalAmount,
@@ -504,6 +519,44 @@ export class QuotesService {
   }
 
   /**
+   * A new quote's customer details, terms and currency, for whatever the
+   * caller did not send: the linked customer's record first, then the
+   * organisation's base currency. Never a hard-coded currency.
+   */
+  async newQuoteDefaults(
+    tenantId: string,
+    customerId: string | null | undefined,
+  ): Promise<{
+    customerName: string | null;
+    customerEmail: string | null;
+    paymentTerms: string | null;
+    currency: string;
+  }> {
+    const customer = customerId
+      ? await this.quoteRepository.manager
+          .getRepository(Customer)
+          .findOne({ where: { id: customerId, tenantId } })
+      : null;
+    const organization = customer?.currency
+      ? null
+      : await this.organizationRepository?.findOne({
+          where: { id: tenantId },
+        });
+    const currency =
+      customer?.currency ||
+      organization?.baseCurrency ||
+      // Every organisation has a base currency; this is only reached when
+      // the row cannot be read at all.
+      'AED';
+    return {
+      customerName: customer?.companyName || customer?.contactName || null,
+      customerEmail: customer?.email || null,
+      paymentTerms: customer ? paymentTermsFromDays(customer.paymentTermsDays) : null,
+      currency: currency.trim().toUpperCase(),
+    };
+  }
+
+  /**
    * Edits a quote under a row lock.
    *
    * The checks below — superseded, accepted, approved — are made against the
@@ -553,7 +606,9 @@ export class QuotesService {
               `Use approve or reject to mark ${quote.quoteNumber ?? 'a quote'} ${nextStatus.toLowerCase()}`,
             );
           }
-          if (quote.status === QuoteStatus.APPROVED) {
+          // A status change on its own cannot undo an approval; changing
+          // what was approved can, and is handled below.
+          if (quote.status === QuoteStatus.APPROVED && !commercialChange) {
             throw new BadRequestException(
               `${quote.quoteNumber ?? 'This quote'} is approved. Create a revision to change it.`,
             );
@@ -563,6 +618,23 @@ export class QuotesService {
         if (commercialChange) {
           quote.acceptanceTokenHash = null;
           quote.acceptanceExpiresAt = null;
+        }
+
+        // The approval covered the terms as they were. Changed terms need a
+        // new one, so the quote cannot be sent at prices nobody signed off:
+        // back to draft for someone who can approve it themselves, or to the
+        // approvers for anyone else (an automated edit included).
+        let reopened: QuoteStatus | undefined;
+        if (commercialChange && quote.status === QuoteStatus.APPROVED) {
+          const mayApprove =
+            nextStatus !== QuoteStatus.AWAITING_APPROVAL &&
+            actorUserId !== null &&
+            (
+              await this.rbacService.resolveAccess(actorUserId, tenantId)
+            ).permissions.includes(PERMISSIONS.QUOTE_APPROVE);
+          reopened = mayApprove
+            ? QuoteStatus.DRAFT
+            : QuoteStatus.AWAITING_APPROVAL;
         }
 
         if (payload.billingSchedule !== undefined) {
@@ -608,11 +680,12 @@ export class QuotesService {
         if (payload.prompt !== undefined) {
           quote.prompt = payload.prompt;
         }
+        const targetStatus = reopened ?? nextStatus;
         const submittedForApproval =
-          nextStatus === QuoteStatus.AWAITING_APPROVAL &&
+          targetStatus === QuoteStatus.AWAITING_APPROVAL &&
           quote.status !== QuoteStatus.AWAITING_APPROVAL;
-        if (nextStatus !== undefined) {
-          quote.status = nextStatus;
+        if (targetStatus !== undefined) {
+          quote.status = targetStatus;
         }
         // A new customer can mean a new tax treatment, so the lines are re-taxed
         // even when the items themselves were not sent.
@@ -1038,6 +1111,7 @@ export class QuotesService {
           { supersededAt: original.supersededAt },
         );
 
+        const validUntil = await revisionValidUntil(manager, tenantId);
         const baseNumber = (original.quoteNumber ?? '').replace(/-R\d+$/, '');
         const revision = repo.create({
           tenantId,
@@ -1047,7 +1121,9 @@ export class QuotesService {
           customerEmail: original.customerEmail,
           createdBy: QuoteCreatedBy.HUMAN,
           title: original.title,
-          validUntil: original.validUntil,
+          // A revision is a new offer: valid for the usual period from today,
+          // not until the date the old one ran out.
+          validUntil,
           paymentTerms: original.paymentTerms,
           currency: original.currency,
           prompt: original.prompt,
@@ -1301,6 +1377,32 @@ export class QuotesService {
     }
     return invoices;
   }
+}
+
+/** How long a quote is valid when nothing else says: what the editor offers a new quote. */
+export const DEFAULT_QUOTE_VALIDITY_DAYS = 30;
+
+/**
+ * The validity date of a new revision: today (UAE calendar) plus the shop's
+ * reply-terms validity when it has set one, else the editor's 30 days.
+ * Stored as UTC midnight of that day, like every other `validUntil`.
+ */
+async function revisionValidUntil(
+  manager: EntityManager,
+  tenantId: string,
+  today: Date = new Date(),
+): Promise<Date> {
+  let days = DEFAULT_QUOTE_VALIDITY_DAYS;
+  try {
+    const policy = await manager
+      .getRepository(CostingPolicy)
+      .findOne({ where: { tenantId } });
+    const set = Number(policy?.quotingPlaybook?.replyTerms?.validityDays);
+    if (Number.isInteger(set) && set > 0) days = set;
+  } catch {
+    // No playbook to read: the editor's default.
+  }
+  return new Date(addCalendarDays(documentDay(today), days));
 }
 
 /** How many sequence values createQuote tries before giving up on a clash. */

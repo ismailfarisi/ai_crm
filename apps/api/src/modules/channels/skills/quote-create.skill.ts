@@ -23,6 +23,21 @@ import type { ChannelSkill, SkillContext } from './skill.types';
 
 const packagingKind = rfqItemSpecSchema.pick({ kind: true });
 
+/** The customer records a quote can be linked to, looked up by name. */
+export interface QuoteCustomerLookup {
+  matchByName(
+    tenantId: string,
+    name: string,
+  ): Promise<
+    {
+      id: string;
+      companyName: string;
+      email: string | null;
+    }[]
+  >;
+  ownedToolingIds(tenantId: string, customerId: string): Promise<string[]>;
+}
+
 const slotSchema = z.object({
   customerQuery: z.string().optional(),
   title: z.string().optional(),
@@ -98,7 +113,7 @@ const jsonSchema = {
     currency: {
       type: 'string',
       description:
-        '3-letter currency code if mentioned, e.g. "USD", "EUR". Defaults to USD.',
+        '3-letter currency code if mentioned, e.g. "USD", "EUR". Omit if not mentioned: the customer\'s or the organisation\'s own currency is used.',
     },
     lines: {
       type: 'array',
@@ -147,13 +162,15 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
   readonly requiredPermissions = [PERMISSIONS.QUOTE_CREATE];
   readonly jsonSchema = jsonSchema as unknown as Record<string, unknown>;
   readonly slotSchema = slotSchema;
-  readonly promptVersion = 'quote-create/2';
+  readonly promptVersion = 'quote-create/3';
 
   constructor(
     private readonly quotes: QuotesService,
     private readonly contacts: ContactsService,
     /** Prices packaging lines with the cost engine. Absent, those lines ask for a price. */
     private readonly rfq?: RfqCostingService | null,
+    /** Links the quote to a customer record. Absent, the name stays free text. */
+    private readonly customers?: QuoteCustomerLookup | null,
   ) {}
 
   async resolve(
@@ -192,6 +209,35 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
         question: `What items or services and quantities should be included in the quote for ${customerQuery}?`,
         slots: working,
       };
+    }
+
+    // The customer record, when the name points at exactly one: the quote
+    // then carries its email, address, tax treatment and currency, and the
+    // tooling they already paid for is not charged again.
+    let customer: { id: string; companyName: string; email: string | null } | null =
+      null;
+    let ownedTooling: string[] = [];
+    if (this.customers) {
+      const matches = await this.customers.matchByName(
+        ctx.organizationId,
+        customerQuery,
+      );
+      if (matches.length > 1) {
+        return {
+          kind: 'question',
+          question: `More than one customer matches "${customerQuery}": ${matches
+            .map((m) => m.companyName)
+            .join(', ')}. Which one is the quote for?`,
+          slots: working,
+        };
+      }
+      if (matches.length === 1) {
+        customer = matches[0];
+        ownedTooling = await this.customers.ownedToolingIds(
+          ctx.organizationId,
+          customer.id,
+        );
+      }
     }
 
     const questions: string[] = [];
@@ -257,11 +303,11 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
           quantity: quantity ?? spec.data.quantity ?? null,
         };
         specs.push(itemSpec);
-        const result = await rfq.costItem(
-          ctx.organizationId,
-          itemSpec,
-          rfqContext,
-        );
+        const result = ownedTooling.length
+          ? await rfq.costItem(ctx.organizationId, itemSpec, rfqContext, {
+              toolingAlreadyOwned: ownedTooling,
+            })
+          : await rfq.costItem(ctx.organizationId, itemSpec, rfqContext);
         costed.push(result);
         if (
           result.status === 'priced' &&
@@ -351,7 +397,12 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
       0,
     );
     // Costed lines are in the template's currency; a quote cannot mix two.
-    const currency = pricedCurrency ?? asked ?? 'USD';
+    // Otherwise the customer's own currency, then the organisation's.
+    const currency =
+      pricedCurrency ??
+      asked ??
+      (await this.quotes.newQuoteDefaults(ctx.organizationId, customer?.id))
+        .currency;
     if (pricedCurrency && asked && asked !== pricedCurrency) {
       notes.push(
         `Costed in ${pricedCurrency}, the currency of the costing templates, not ${asked}.`,
@@ -380,7 +431,13 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     return {
       kind: 'resolved',
       value: {
-        customerName: customerQuery,
+        customerName: customer?.companyName ?? customerQuery,
+        ...(customer
+          ? {
+              customerId: customer.id,
+              ...(customer.email ? { customerEmail: customer.email } : {}),
+            }
+          : {}),
         title,
         currency,
         lines: resolvedLines,
@@ -457,6 +514,10 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     const quote = await this.quotes.createQuote(ctx.organizationId, {
       title: resolved.title,
       customerName: resolved.customerName,
+      ...(resolved.customerId ? { customerId: resolved.customerId } : {}),
+      ...(resolved.customerEmail
+        ? { customerEmail: resolved.customerEmail }
+        : {}),
       currency: resolved.currency,
       items: resolved.lines.map((l, i) => ({
         id: `line-${i + 1}`,

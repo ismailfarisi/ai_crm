@@ -23,6 +23,7 @@ import {
   type CreateCustomerInput,
   type CustomerDto,
   type CustomerOverviewDto,
+  type CustomerToolingDto,
   type PaginatedResult,
   type UpdateCustomerInput,
 } from '@saas/shared';
@@ -61,6 +62,20 @@ export class CustomersController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<CustomerDto> {
     return this.customers.findOne(user, id);
+  }
+
+  @Get(':id/tooling')
+  @RequirePermissions(PERMISSIONS.CUSTOMER_READ)
+  @ApiOperation({
+    summary: 'Tooling the customer already owns',
+    description:
+      'Reusable dies, plates and blocks charged on quotes the customer accepted, so a repeat order is costed without them.',
+  })
+  tooling(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<CustomerToolingDto[]> {
+    return this.customers.tooling(user, id);
   }
 
   /*

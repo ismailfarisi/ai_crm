@@ -17,6 +17,7 @@ import { WorkOrderManageSkill } from './work-order-manage.skill';
 import { WorkOrderQuerySkill } from './work-order-query.skill';
 import { ContactsService } from '../../contacts/contacts.service';
 import { RfqCostingService } from '../../catalog/rfq-costing.service';
+import { CustomersService } from '../../customers/customers.service';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
@@ -63,6 +64,7 @@ export class SkillRegistry {
     expenses: ExpensesService,
     expenseReceipts: ExpenseReceiptsService,
     @Optional() rfqCosting?: RfqCostingService,
+    @Optional() customers?: CustomersService,
   ) {
     // ChannelsService depends (via ChannelCommandService) on this registry, so
     // it is looked up when a send executes, never at construction.
@@ -74,6 +76,7 @@ export class SkillRegistry {
         quotes,
         contacts,
         rfqCosting,
+        customers,
       ) as unknown as ChannelSkill<never>,
       new PurchaseOrderCreateSkill(
         purchasing,

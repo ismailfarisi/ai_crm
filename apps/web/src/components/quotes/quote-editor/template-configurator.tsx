@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Clock, Loader2, Plus, TriangleAlert } from 'lucide-react';
-import type { ProductTemplateDto, TemplateParameter } from '@saas/shared';
+import type { CustomerToolingDto, ProductTemplateDto, TemplateParameter } from '@saas/shared';
 import { PERMISSIONS } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { useCan } from '@/lib/session-context';
@@ -13,12 +13,34 @@ import { BlankPreview } from './blank-preview';
 
 type ParameterValue = string | number | boolean;
 
+export interface ConfiguredLine {
+  quantity: number;
+  parameters: Record<string, ParameterValue>;
+  /** Tooling the customer already owns, left uncharged on this line. */
+  toolingAlreadyOwned: string[];
+}
+
 interface TemplateConfiguratorProps {
   template: ProductTemplateDto;
   currency?: string;
+  /** Reusable tooling the quote's customer already paid for. */
+  ownedTooling?: CustomerToolingDto[];
   onBack: () => void;
-  onAdd: (input: { quantity: number; parameters: Record<string, ParameterValue> }) => void;
+  onAdd: (input: ConfiguredLine) => void;
   isAdding?: boolean;
+}
+
+/**
+ * The owned tooling worth showing for this template: the tools it uses, when
+ * the template's tooling is visible to this person; otherwise all of it (an
+ * id the template does not use is ignored by the costing).
+ */
+export function toolingForTemplate(
+  template: Pick<ProductTemplateDto, 'tooling'>,
+  owned: CustomerToolingDto[],
+): CustomerToolingDto[] {
+  const used = new Set((template.tooling ?? []).map((tool) => tool.toolingId));
+  return used.size ? owned.filter((tool) => used.has(tool.toolingId)) : owned;
 }
 
 const DEFAULT_QUANTITIES = [100, 250, 500, 1000, 2500];
@@ -40,11 +62,28 @@ function initialValue(parameter: TemplateParameter): ParameterValue {
 export function TemplateConfigurator({
   template,
   currency = 'USD',
+  ownedTooling = [],
   onBack,
   onAdd,
   isAdding = false,
 }: TemplateConfiguratorProps) {
   const canSeeCost = useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST });
+
+  // Ticked as owned unless the user unticks one: the list can arrive after
+  // the configurator opens, and anything it adds starts ticked.
+  const ownedHere = useMemo(() => toolingForTemplate(template, ownedTooling), [template, ownedTooling]);
+  const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
+  const toolingAlreadyOwned = useMemo(
+    () => ownedHere.map((tool) => tool.toolingId).filter((id) => !unticked.has(id)),
+    [ownedHere, unticked],
+  );
+  const toggleOwned = (id: string, owned: boolean) =>
+    setUnticked((prev) => {
+      const next = new Set(prev);
+      if (owned) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const [parameters, setParameters] = useState<Record<string, ParameterValue>>(() =>
     Object.fromEntries(template.parameters.map((p) => [p.key, initialValue(p)])),
@@ -60,7 +99,7 @@ export function TemplateConfigurator({
 
   const { data, isLoading, error } = usePriceBreaks(
     template.id,
-    { parameters, quantities, toolingAlreadyOwned: [] },
+    { parameters, quantities, toolingAlreadyOwned },
     true,
   );
 
@@ -175,6 +214,35 @@ export function TemplateConfigurator({
               className="h-10 w-full rounded-xl border border-border-control bg-surface px-2.5 text-sm text-ink tabular-nums focus:border-brand-ring focus:ring-1 focus:ring-brand-ring focus:outline-hidden font-semibold"
             />
           </label>
+
+          {ownedHere.length > 0 && (
+            <fieldset className="border-t border-border/30 pt-4">
+              <legend className="mb-1 text-xs font-semibold text-ink-muted">
+                Tooling the customer already owns
+              </legend>
+              <p className="mb-2 text-xs text-ink-muted">
+                Ticked tooling is not charged again. Untick anything that needs remaking.
+              </p>
+              <ul className="space-y-1.5">
+                {ownedHere.map((tool) => (
+                  <li key={tool.toolingId}>
+                    <label className="flex items-center gap-2 text-sm text-ink">
+                      <input
+                        type="checkbox"
+                        checked={!unticked.has(tool.toolingId)}
+                        onChange={(event) => toggleOwned(tool.toolingId, event.target.checked)}
+                        className="size-4 rounded border-border-control accent-brand"
+                      />
+                      <span>{tool.name}</span>
+                      {tool.quoteNumber && (
+                        <span className="text-xs text-ink-subtle">paid on {tool.quoteNumber}</span>
+                      )}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          )}
 
           {showBlank && (
             <BlankPreview
@@ -319,7 +387,7 @@ export function TemplateConfigurator({
           variant="primary"
           loading={isAdding}
           disabled={!chosen || Boolean(error)}
-          onClick={() => onAdd({ quantity, parameters })}
+          onClick={() => onAdd({ quantity, parameters, toolingAlreadyOwned })}
           className="shrink-0"
         >
           <Plus className="size-4" aria-hidden />

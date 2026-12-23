@@ -31,6 +31,7 @@ import {
   DEFAULT_UNIT,
   depositSchedule,
   evaluateGuardrails,
+  blockingQuoteViolations,
   PERMISSIONS,
   quoteLineSubtotal,
 } from '@saas/shared';
@@ -845,31 +846,44 @@ export function QuoteEditorPage({
         </div>
       </div>
 
-      {/* Anything that will block approval, stated before the button is pressed */}
-      {violations.length > 0 && !isReadOnly && (
-        <div className="flex items-start gap-3 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 shadow-2xs" role="alert">
-          <AlertCircle className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-ink">
-              This quote breaks {violations.length === 1 ? 'a commercial rule' : `${violations.length} commercial rules`}
-            </p>
-            <ul className="mt-1 space-y-0.5">
-              {violations.map((violation) => (
-                <li
-                  key={`${violation.code}-${violation.lineId ?? 'quote'}`}
-                  className="text-xs text-ink-muted"
-                >
-                  {violation.message}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-1.5 text-xs text-ink-muted">
-              It can still be saved and submitted, but only someone who can sign off below the floor
-              can approve it.
-            </p>
+      {/* Anything that will block approval, stated before the button is pressed.
+          With the policy not enforced the same problems show as a warning. */}
+      {violations.length > 0 && !isReadOnly && (() => {
+        const blocks = blockingQuoteViolations(violations).length > 0;
+        return (
+          <div
+            className={cn(
+              'flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-2xs',
+              blocks ? 'border-danger/25 bg-danger-soft' : 'border-warning/25 bg-warning-soft',
+            )}
+            role={blocks ? 'alert' : 'status'}
+          >
+            <AlertCircle className={cn('mt-0.5 size-5 shrink-0', blocks ? 'text-danger' : 'text-warning')} aria-hidden />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink">
+                {blocks
+                  ? `This quote breaks ${violations.length === 1 ? 'a commercial rule' : `${violations.length} commercial rules`}`
+                  : `This quote is outside ${violations.length === 1 ? 'a commercial rule' : `${violations.length} commercial rules`}`}
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {violations.map((violation) => (
+                  <li
+                    key={`${violation.code}-${violation.lineId ?? 'quote'}`}
+                    className="text-xs text-ink-muted"
+                  >
+                    {violation.message}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1.5 text-xs text-ink-muted">
+                {blocks
+                  ? 'It can still be saved and submitted, but only someone who can sign off below the floor can approve it.'
+                  : 'Your rules are not enforced, so this is a warning: check it before you approve or send.'}
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {id && (() => {
         const step = quoteNextStep({
@@ -1260,6 +1274,7 @@ export function QuoteEditorPage({
         onClose={() => setIsAddLineOpen(false)}
         onAddLines={handleAddLines}
         currency={currency}
+        customerId={headerData.customerId}
       />
 
       {/* What a typed, one-off line costs, without building a template */}

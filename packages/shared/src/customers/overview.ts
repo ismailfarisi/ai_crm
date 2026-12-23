@@ -14,7 +14,10 @@ export interface CustomerDocumentDto {
   id: string;
   /** `QT-2026-0001`, or null on a draft that has not been numbered yet. */
   number: string | null;
-  /** The document's own status; for a quote, `quoteDisplayStatus` (so `ACCEPTED` once the customer accepts). */
+  /**
+   * The document's own status; for a quote, `quoteDisplayStatus` (so `ACCEPTED`
+   * once the customer accepts), or `REPLACED` once a revision superseded it.
+   */
   status: string;
   currency: string;
   amount: number;
@@ -48,4 +51,18 @@ export interface CustomerOverviewDto {
     /** Null until something has been ordered. */
     lastOrderedAt: string | null;
   };
+}
+
+/**
+ * A reusable tool (die, foil block, plate) the customer has already paid for.
+ * The quote editor ticks these as owned, so a repeat order is not charged
+ * for them again.
+ */
+export interface CustomerToolingDto {
+  toolingId: string;
+  name: string;
+  /** The accepted quote that charged it, when that quote still exists. */
+  quoteId: string | null;
+  quoteNumber: string | null;
+  createdAt: string;
 }

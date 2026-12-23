@@ -304,6 +304,51 @@ export class CostingService {
   }
 
   /**
+   * The reusable tooling a quote's template lines charge the customer for:
+   * each tool that is costed in (not one they already own, not one whose
+   * condition left it out) and that the catalog marks reusable. Once the
+   * quote is accepted these are the customer's, and a repeat order is
+   * costed without them.
+   *
+   * A line that no longer costs (template removed, bad parameters) is
+   * skipped: it cannot say what it charged, and the register must not guess.
+   */
+  async reusableToolingCharged(
+    tenantId: string,
+    items: QuoteLineItem[],
+  ): Promise<string[]> {
+    const templated = (items ?? []).filter(
+      (item) => item.type === 'product' && item.templateId,
+    );
+    if (!templated.length) return [];
+    const catalog = await this.loadCostingCatalog(tenantId);
+    const charged = new Set<string>();
+    for (const item of templated) {
+      const entity = await this.templates.findOne({
+        where: { id: item.templateId!, tenantId },
+      });
+      if (!entity) continue;
+      try {
+        const breakdown = this.runCosting(
+          entity,
+          catalog,
+          item.parameters ?? {},
+          Math.max(1, Math.round(Number(item.quantity) || 1)),
+          { toolingAlreadyOwned: ownedTooling(item.toolingAlreadyOwned) },
+        );
+        for (const line of breakdown.tooling) {
+          if (!line.reused && catalog.tooling[line.toolingId]?.reusable) {
+            charged.add(line.toolingId);
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+    return [...charged];
+  }
+
+  /**
    * The full breakdown for one template version at one quantity: routing,
    * bill of materials and cost, plus the template row it came from.
    *
