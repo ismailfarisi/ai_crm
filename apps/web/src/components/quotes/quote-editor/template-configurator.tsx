@@ -99,7 +99,7 @@ export function TemplateConfigurator({
 
   const { data, isLoading, error } = usePriceBreaks(
     template.id,
-    { parameters, quantities, toolingAlreadyOwned },
+    { parameters, quantities, toolingAlreadyOwned, currency },
     true,
   );
 
@@ -140,7 +140,7 @@ export function TemplateConfigurator({
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[1fr_1.1fr]">
+      <div className="grid grid-cols-1 min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[1fr_1.1fr]">
         {/* Parameters */}
         <div className="space-y-4 border-border/30 p-5 lg:border-r">
           <div className="grid grid-cols-2 gap-3">

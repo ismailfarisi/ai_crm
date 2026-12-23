@@ -44,7 +44,7 @@ export interface RfqLineResult {
   /** The starter the request maps to, whether or not this tenant has it. */
   templateKey: string | null;
   templateId?: string;
-  /** The template's currency; prices and costs are in it. */
+  /** The template's currency; prices and costs are converted to it. */
   currency?: string;
   /** A full quote line, costed by the engine. Only when `status` is priced. */
   item?: QuoteLineItem;
@@ -297,7 +297,7 @@ export class RfqCostingService {
       const onlyQuantity =
         mapping.missing.length === 1 && mapping.missing[0].field === 'quantity';
       const indicative = onlyQuantity
-        ? await this.indicative(tenantId, template.id, fitted.parameters)
+        ? await this.indicative(tenantId, template, fitted.parameters)
         : undefined;
       for (const priceBreak of indicative ?? []) {
         const warning = this.belowPastPrice(
@@ -322,6 +322,9 @@ export class RfqCostingService {
     let resolved: Awaited<ReturnType<CostingService['resolveLines']>>;
     try {
       resolved = await this.costing.resolveLines(tenantId, {
+        // The catalog is in the base currency; without this its figures
+        // would go out under the template's label unconverted.
+        currency: template.currency,
         lines: [
           {
             kind: 'TEMPLATE',
@@ -420,6 +423,7 @@ export class RfqCostingService {
         template.parameters,
         async (variant) => {
           const priced = await this.costing.resolveLines(tenantId, {
+            currency: template.currency,
             lines: [
               {
                 kind: 'TEMPLATE',
@@ -467,11 +471,12 @@ export class RfqCostingService {
 
   private async indicative(
     tenantId: string,
-    templateId: string,
+    template: ProductTemplate,
     parameters: Record<string, ExprValue>,
   ): Promise<PriceBreak[] | undefined> {
     try {
-      const result = await this.costing.priceBreaks(tenantId, templateId, {
+      const result = await this.costing.priceBreaks(tenantId, template.id, {
+        currency: template.currency,
         parameters,
         quantities: RFQ_INDICATIVE_QUANTITIES,
         toolingAlreadyOwned: [],

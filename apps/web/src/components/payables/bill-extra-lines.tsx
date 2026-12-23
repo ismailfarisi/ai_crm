@@ -88,7 +88,7 @@ export function ExtraLinesEditor({ lines, onChange, landedOrder }: ExtraLinesEdi
         const result = buildExtraLine(d, landedOrder?.id);
         return (
           <div key={i} className="space-y-2 rounded border border-line p-3">
-            <div className="grid gap-2 sm:grid-cols-[2fr_1fr_5rem_7rem]">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[2fr_1fr_5rem_7rem]">
               <input
                 aria-label={`Charge ${i + 1} description`}
                 placeholder="Description"

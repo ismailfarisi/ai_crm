@@ -132,12 +132,12 @@ export function ProductionBoard() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {/* View Switcher: Board vs Gantt */}
-            <div className="flex items-center rounded-lg border border-line bg-surface-sunk p-0.5">
+            <div className="flex items-center rounded-full border border-border-strong bg-surface-sunk p-0.5">
               <button
                 type="button"
                 onClick={() => setView('board')}
                 aria-label="Board view"
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                className={`flex items-center h-9 gap-1.5 rounded-full px-3 text-xs font-semibold transition cursor-pointer ${
                   view === 'board'
                     ? 'bg-surface text-ink shadow-2xs'
                     : 'text-ink-muted hover:text-ink'
@@ -150,7 +150,7 @@ export function ProductionBoard() {
                 type="button"
                 onClick={() => setView('gantt')}
                 aria-label="Gantt view"
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                className={`flex items-center h-9 gap-1.5 rounded-full px-3 text-xs font-semibold transition cursor-pointer ${
                   view === 'gantt'
                     ? 'bg-surface text-ink shadow-2xs'
                     : 'text-ink-muted hover:text-ink'
@@ -166,7 +166,7 @@ export function ProductionBoard() {
               aria-label="Filter by work centre"
               value={workCenterId}
               onChange={(e) => setWorkCenterId(e.target.value)}
-              className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink"
+              className="rounded-xl border border-border-control bg-surface px-3 h-10 text-sm text-ink"
             >
               <option value="">All work centres</option>
               {centres.map(([id, name]) => (
@@ -183,7 +183,7 @@ export function ProductionBoard() {
                 type="date"
                 value={dueBefore}
                 onChange={(e) => setDueBefore(e.target.value)}
-                className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink"
+                className="rounded-xl border border-border-control bg-surface px-2 h-10 text-sm text-ink"
               />
             </label>
 
@@ -191,7 +191,7 @@ export function ProductionBoard() {
             {canSeeVariance && (
               <Link
                 href="/production/variance"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-sunk transition-colors"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-4 text-xs font-medium text-ink hover:bg-surface-sunk transition-colors"
               >
                 <BarChart3 className="size-3.5" />
                 Estimate vs actual
@@ -293,7 +293,7 @@ export function ProductionBoard() {
           <button
             type="button"
             onClick={() => setSearch('')}
-            className="mt-3 inline-flex items-center rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-sunk cursor-pointer"
+            className="mt-3 inline-flex items-center h-10 rounded-full border border-border-strong bg-surface px-4 text-xs font-medium text-ink hover:bg-surface-sunk cursor-pointer"
           >
             Clear search
           </button>

@@ -24,7 +24,8 @@ interface DataTableToolbarProps<TData> {
   table: Table<TData>;
   globalFilter: string;
   setGlobalFilter: (val: string) => void;
-  viewMode: ViewMode;
+  /** The view on screen: 'auto' already settled by the screen's width. */
+  activeView: 'table' | 'card';
   setViewMode: (mode: ViewMode) => void;
   density: DensityMode;
   setDensity: (density: DensityMode) => void;
@@ -44,7 +45,7 @@ export function DataTableToolbar<TData>({
   table,
   globalFilter,
   setGlobalFilter,
-  viewMode,
+  activeView,
   setViewMode,
   density,
   setDensity,
@@ -116,7 +117,7 @@ export function DataTableToolbar<TData>({
               variant="outline"
               size="sm"
               onClick={() => table.resetRowSelection()}
-              className="text-xs rounded-full border-border/40 cursor-pointer"
+              className="text-xs"
             >
               Clear Selection
             </Button>
@@ -132,16 +133,18 @@ export function DataTableToolbar<TData>({
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-ink-muted pointer-events-none" />
             <input
               type="text"
+              aria-label={searchPlaceholder}
               value={globalFilter ?? ''}
               onChange={(e) => setGlobalFilter(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-full h-9 pl-9 pr-8 rounded-full border border-border/40 bg-surface-muted/50 text-xs text-ink placeholder:text-ink-muted focus:bg-surface focus:outline-none focus:ring-1 focus:ring-brand focus:border-brand transition-colors"
+              className="w-full h-10 pl-10 pr-10 rounded-full border border-border-strong bg-surface-muted/50 text-sm text-ink placeholder:text-ink-muted focus:bg-surface focus:outline-none focus:ring-1 focus:ring-brand focus:border-brand transition-colors"
             />
             {globalFilter && (
               <button
                 type="button"
                 onClick={() => setGlobalFilter('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer p-0.5 rounded-full hover:bg-surface-muted transition-colors"
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer p-2 rounded-full hover:bg-surface-muted transition-colors"
               >
                 <X className="size-3.5" />
               </button>
@@ -160,7 +163,8 @@ export function DataTableToolbar<TData>({
                 variant="outline"
                 size="sm"
                 onClick={() => setShowColumnDropdown(!showColumnDropdown)}
-                className="gap-1.5 text-xs rounded-full border-border/40 hover:border-border cursor-pointer"
+                aria-expanded={showColumnDropdown}
+                className="gap-1.5 text-xs"
               >
                 <Columns className="size-3.5" />
                 <span>Columns</span>
@@ -198,8 +202,9 @@ export function DataTableToolbar<TData>({
               variant="outline"
               size="sm"
               onClick={() => setDensity(density === 'comfortable' ? 'compact' : 'comfortable')}
+              aria-label={`Switch to ${density === 'comfortable' ? 'compact' : 'comfortable'} rows`}
               title={`Switch to ${density === 'comfortable' ? 'compact' : 'comfortable'} mode`}
-              className="gap-1.5 text-xs rounded-full border-border/40 hover:border-border cursor-pointer"
+              className="gap-1.5 text-xs"
             >
               {density === 'comfortable' ? (
                 <Minimize2 className="size-3.5" />
@@ -217,8 +222,10 @@ export function DataTableToolbar<TData>({
                 variant="outline"
                 size="sm"
                 onClick={() => setShowExportDropdown(!showExportDropdown)}
+                aria-label="Export"
+                aria-expanded={showExportDropdown}
                 disabled={exporting}
-                className="gap-1.5 text-xs rounded-full border-border/40 hover:border-border cursor-pointer"
+                className="gap-1.5 text-xs"
               >
                 <Download className="size-3.5" />
                 <span className="hidden sm:inline">{exporting ? 'Exporting…' : 'Export'}</span>
@@ -228,14 +235,14 @@ export function DataTableToolbar<TData>({
                   <button
                     type="button"
                     onClick={handleExportCSV}
-                    className="w-full text-left px-3 py-1.5 text-xs text-ink hover:bg-surface-muted rounded-lg cursor-pointer transition-colors"
+                    className="w-full text-left px-3 py-2.5 sm:py-1.5 text-xs text-ink hover:bg-surface-muted rounded-lg cursor-pointer transition-colors"
                   >
                     Export as CSV
                   </button>
                   <button
                     type="button"
                     onClick={handleExportJSON}
-                    className="w-full text-left px-3 py-1.5 text-xs text-ink hover:bg-surface-muted rounded-lg cursor-pointer transition-colors"
+                    className="w-full text-left px-3 py-2.5 sm:py-1.5 text-xs text-ink hover:bg-surface-muted rounded-lg cursor-pointer transition-colors"
                   >
                     Export as JSON
                   </button>
@@ -246,13 +253,15 @@ export function DataTableToolbar<TData>({
 
           {/* View Switcher Button Group */}
           {enableViewToggle && (
-            <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-surface-muted/40">
+            <div className="flex items-center rounded-full border border-border-strong p-0.5 bg-surface-muted/40">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
-                title="Table View"
-                className={`p-1.5 rounded-full text-xs transition-colors cursor-pointer ${
-                  viewMode === 'table' ? 'bg-surface shadow-xs text-ink font-medium' : 'text-ink-muted hover:text-ink'
+                title="Table view"
+                aria-label="Table view"
+                aria-pressed={activeView === 'table'}
+                className={`grid size-9 place-items-center sm:size-7 rounded-full text-xs transition-colors cursor-pointer ${
+                  activeView === 'table' ? 'bg-surface shadow-xs text-ink font-medium' : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 <TableIcon className="size-3.5" />
@@ -260,9 +269,11 @@ export function DataTableToolbar<TData>({
               <button
                 type="button"
                 onClick={() => setViewMode('card')}
-                title="Card View"
-                className={`p-1.5 rounded-full text-xs transition-colors cursor-pointer ${
-                  viewMode === 'card' ? 'bg-surface shadow-xs text-ink font-medium' : 'text-ink-muted hover:text-ink'
+                title="Card view"
+                aria-label="Card view"
+                aria-pressed={activeView === 'card'}
+                className={`grid size-9 place-items-center sm:size-7 rounded-full text-xs transition-colors cursor-pointer ${
+                  activeView === 'card' ? 'bg-surface shadow-xs text-ink font-medium' : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 <LayoutGrid className="size-3.5" />

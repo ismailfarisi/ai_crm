@@ -44,6 +44,7 @@ import {
 } from './order-provisioning';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ShopEventsService } from '@/common/events';
+import { goodPiecesByLine } from '../production/good-pieces';
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100);
 const round2 = (n: number) => cents(n) / 100;
@@ -124,6 +125,7 @@ export class DeliveryNotesService {
         where: { salesOrderId: order.id, tenantId },
       });
       const drafts = await this.draftQuantities(manager, order.id);
+      const made = await goodPiecesByLine(manager, tenantId, order.id);
       const catalogIds = orderLines
         .map((l) => l.catalogItemId)
         .filter((v): v is string => Boolean(v));
@@ -156,6 +158,21 @@ export class DeliveryNotesService {
             `Only ${remaining} of "${line.description}" is left to ship${drafts.get(line.id) ? ' once other draft deliveries are counted' : ''}`,
           );
         }
+        // A finished job says how many there are. Shipping the ordered
+        // quantity of a job that came up short records goods that do not
+        // exist, and marks the order complete.
+        const pieces = made.get(line.id);
+        if (pieces !== undefined && !input.allowMoreThanMade) {
+          const ready = Math.max(
+            0,
+            round4(pieces - line.qtyFulfilled - (drafts.get(line.id) ?? 0)),
+          );
+          if (requested.qty > ready + 1e-9) {
+            throw new BadRequestException(
+              `Only ${ready} of "${line.description}" were made and are left to ship. ${ready > 0 ? `Ship ${ready}, or confirm` : 'Confirm'} that the rest came from somewhere else.`,
+            );
+          }
+        }
       }
 
       const number = await allocateNextSequence(
@@ -167,7 +184,13 @@ export class DeliveryNotesService {
       const note = await noteRepo.save(
         noteRepo.create({
           tenantId,
-          deliveryNoteNumber: await formatTenantSequenceNumber(manager, tenantId, 'delivery_note_number', 'DN', number),
+          deliveryNoteNumber: await formatTenantSequenceNumber(
+            manager,
+            tenantId,
+            'delivery_note_number',
+            'DN',
+            number,
+          ),
           status: 'DRAFT',
           salesOrderId: order.id,
           customerName: order.customerName,

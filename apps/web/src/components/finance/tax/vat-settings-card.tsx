@@ -147,7 +147,7 @@ export function VatSettingsCard() {
       )}
       <form onSubmit={onSubmit} noValidate className="space-y-4 p-4">
         <fieldset disabled={!canManage} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Select
               label="Return frequency"
               options={FREQUENCIES}
@@ -176,7 +176,7 @@ export function VatSettingsCard() {
           <p className="text-xs text-ink-subtle">
             Kerf prepares returns from this period on. Earlier periods are treated as filed outside Kerf.
           </p>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Input label="Tax agent name" error={errors.taxAgentName?.message} {...register('taxAgentName')} />
             <Input label="Tax agency name" error={errors.taxAgencyName?.message} {...register('taxAgencyName')} />
             <Input label="TAN" error={errors.tan?.message} {...register('tan')} />

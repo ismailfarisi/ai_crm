@@ -108,7 +108,7 @@ export function DashboardKpiChart({
                   setActiveIndex(null);
                 }}
                 className={cn(
-                  'min-h-8 rounded-full px-3 text-xs font-semibold transition-colors cursor-pointer',
+                  'min-h-10 sm:min-h-8 rounded-full px-3 text-xs font-semibold transition-colors cursor-pointer',
                   periodKey === p.key ? 'bg-surface text-ink shadow-2xs' : 'text-ink-muted hover:text-ink',
                 )}
               >
@@ -120,7 +120,7 @@ export function DashboardKpiChart({
             href="/invoices"
             aria-label="Open invoices"
             title="Open invoices"
-            className="grid size-8 place-items-center rounded-full border border-border bg-surface text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
+            className="grid size-10 shrink-0 place-items-center sm:size-8 rounded-full border border-border bg-surface text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
           >
             <ArrowUpRight className="size-4" aria-hidden />
           </Link>

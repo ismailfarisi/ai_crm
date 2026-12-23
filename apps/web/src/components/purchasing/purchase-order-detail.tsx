@@ -222,7 +222,7 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
         </table>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Can permission={PERMISSIONS.PURCHASE_ORDER_UPDATE}>
           {(allowed) => (
             <AttachmentsPanel ownerType="PURCHASE_ORDER" ownerId={order.id} canEdit={allowed} />
@@ -309,7 +309,7 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
         description="The supplier is not notified automatically — tell them separately if it was already sent."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCancelling(false)}>
+            <Button variant="outline" onClick={() => setCancelling(false)}>
               Keep it
             </Button>
             <Button

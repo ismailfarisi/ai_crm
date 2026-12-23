@@ -9,7 +9,7 @@ import { useCreateSettlement, useEmployees, useSettlements } from '@/hooks/use-p
 import { describeServer } from '@/lib/api/describe';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/field';
 import { Alert, Badge, Card, CardBody, EmptyState, PageHeader, Skeleton } from '@/components/ui/primitives';
 import { PeopleNav } from './people-nav';
@@ -87,14 +87,14 @@ function NewSettlementModal({
           onChange={(e) => setReason(e.target.value as SettlementReason)}
         />
         {error && <Alert>{error}</Alert>}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={create.isPending}>
             Create draft
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

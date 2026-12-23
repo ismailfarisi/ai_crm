@@ -28,6 +28,8 @@ vi.mock('@/lib/api/endpoints', async (importOriginal) => {
         signal: vi.fn(),
         getNextNumber: vi.fn().mockResolvedValue({ nextNumber: 'QT-2026-0001' }),
         downloadPdf: vi.fn(),
+        salesTax: vi.fn().mockResolvedValue({ typed: null, items: {} }),
+        currencyFactor: vi.fn(),
       },
       quoteAcceptance: {
         createLink: vi.fn(),
@@ -372,5 +374,49 @@ describe('QuoteEditorPage - orders, costs and undo', () => {
     expect(message).toBe('Removed "Consulting Hours"');
     act(() => (options as unknown as { action: { onClick: () => void } }).action.onClick());
     expect(screen.getByDisplayValue('Consulting Hours')).toBeDefined();
+  });
+
+  const draft = (over: Partial<QuoteDto> = {}): QuoteDto => ({ ...sampleQuote, status: 'DRAFT', ...over });
+  const vat = { taxCodeId: 'sr', taxCode: 'SR', taxRate: 5, taxReverseCharge: false };
+
+  it('shows the VAT a save will add before it is saved, and who decides it', async () => {
+    vi.mocked(api.quotes.salesTax).mockResolvedValue({ typed: vat, items: {} });
+    renderWithClient(<QuoteEditorPage initialQuote={draft()} />);
+    expect((await screen.findAllByText('$1,575.00')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Set by your tax rules')).toBeDefined();
+    expect(screen.queryByLabelText(/Tax rate, line 1/)).toBeNull();
+    // Working it out is not an edit.
+    expect(screen.queryByText(/unsaved changes/i)).toBeNull();
+  });
+
+  it('converts the prices when the currency changes, instead of relabelling them', async () => {
+    vi.mocked(api.quotes.currencyFactor).mockResolvedValue({ factor: 4 });
+    renderWithClient(<QuoteEditorPage initialQuote={draft()} />);
+    fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'AED' } });
+    await waitFor(() =>
+      expect((screen.getByLabelText('Unit price, line 1') as HTMLInputElement).value).toBe('600'),
+    );
+    expect(api.quotes.currencyFactor).toHaveBeenCalledWith('USD', 'AED');
+    expect((screen.getByLabelText('Currency') as HTMLSelectElement).value).toBe('AED');
+    expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Prices converted from USD to AED/));
+  });
+
+  it('keeps the prices and says so when there is no rate', async () => {
+    vi.mocked(api.quotes.currencyFactor).mockRejectedValue(new Error('There is no USD → AED exchange rate'));
+    renderWithClient(<QuoteEditorPage initialQuote={draft()} />);
+    fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'AED' } });
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/not converted/)));
+    expect((screen.getByLabelText('Unit price, line 1') as HTMLInputElement).value).toBe('150');
+    expect((screen.getByLabelText('Currency') as HTMLSelectElement).value).toBe('AED');
+  });
+
+  it('moves a new quote to its own address once it is saved', async () => {
+    mockSession([PERMISSIONS.QUOTE_READ, PERMISSIONS.QUOTE_UPDATE, PERMISSIONS.QUOTE_CREATE]);
+    window.history.replaceState(null, '', '/quotes/new');
+    vi.mocked(api.quotes.create).mockResolvedValue(draft({ id: 'quote-new' }));
+    renderWithClient(<QuoteEditorPage />);
+    fireEvent.change(screen.getByLabelText('Quote title'), { target: { value: 'Gift boxes' } });
+    fireEvent.click(screen.getByRole('button', { name: /save draft/i }));
+    await waitFor(() => expect(window.location.pathname).toBe('/quotes/quote-new'));
   });
 });

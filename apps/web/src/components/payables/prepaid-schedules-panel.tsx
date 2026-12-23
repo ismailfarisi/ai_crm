@@ -85,7 +85,7 @@ export function PrepaidSchedulesPanel({ billId, lines }: { billId: string; lines
         }
         footer={
           <>
-            <Button variant="secondary" onClick={() => setEnding(null)}>
+            <Button variant="outline" onClick={() => setEnding(null)}>
               Cancel
             </Button>
             <Button

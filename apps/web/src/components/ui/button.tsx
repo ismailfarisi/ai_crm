@@ -13,7 +13,7 @@ const VARIANTS: Record<Variant, string> = {
   dark:
     'bg-charcoal text-on-charcoal font-medium hover:bg-charcoal-hover shadow-xs active:scale-[0.99] transition',
   outline:
-    'border border-border/50 bg-surface/50 hover:bg-surface text-ink active:scale-[0.99] transition',
+    'border border-border-strong bg-surface hover:bg-surface-muted text-ink active:scale-[0.99] transition',
   ghost:
     'hover:bg-surface-muted/60 text-ink-muted hover:text-ink transition',
   danger:
@@ -21,10 +21,11 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const SIZES: Record<Size, string> = {
-  sm: 'h-8 px-3 text-xs gap-1.5',
+  // Dense on a desktop, thumb-sized on a phone (DESIGN.md, the Thumb Rule).
+  sm: 'h-10 px-3.5 text-xs gap-1.5 sm:h-8 sm:px-3',
   md: 'h-10 px-4.5 text-sm gap-2',
   lg: 'h-11 px-6 text-sm gap-2',
-  icon: 'h-9 w-9 p-0',
+  icon: 'h-10 w-10 p-0 sm:h-9 sm:w-9',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -54,7 +55,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         onClick?.(event);
       }}
       className={cn(
-        'inline-flex items-center justify-center rounded-full font-medium transition duration-150 cursor-pointer',
+        'inline-flex items-center justify-center shrink-0 whitespace-nowrap rounded-full font-medium transition duration-150 cursor-pointer',
         'disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-progress',
         VARIANTS[variant],
         SIZES[size],

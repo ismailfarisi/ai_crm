@@ -159,3 +159,15 @@ export function invoiceBalanceDue(invoice: {
     }).balance,
   );
 }
+
+/**
+ * What credit notes took off an invoice, less what of that was paid back:
+ * total − paid − this is the balance due. A printed invoice needs the line,
+ * or its own figures do not add up.
+ */
+export function invoiceCredited(invoice: {
+  creditedAmount?: number | string | null;
+  refundedAmount?: number | string | null;
+}): number {
+  return Math.round(((Number(invoice.creditedAmount) || 0) - (Number(invoice.refundedAmount) || 0)) * 100) / 100;
+}

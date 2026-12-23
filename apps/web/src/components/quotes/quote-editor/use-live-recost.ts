@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { toast } from 'sonner';
-import { quickCostSnapshot, type QuoteLineItem } from '@saas/shared';
+import { convertLineCost, quickCostSnapshot, type QuoteLineItem } from '@saas/shared';
 import { api } from '@/lib/api/endpoints';
 
 /** How long a quantity has to sit still before a template line is re-costed. */
@@ -23,8 +23,9 @@ const round2 = (value: number) => Number(value.toFixed(2));
  * the browser can do exactly. A template's cost has steps in it (sheets are
  * bought whole, setup is charged once per run), so it goes back to the
  * costing engine, and the margin says "Re-costing…" until the answer is in.
+ * Answers come back in the quote's `currency`.
  */
-export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>>) {
+export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>>, currency: string) {
   const [recosting, setRecosting] = useState<ReadonlySet<string>>(() => new Set());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   // The latest quantity asked for per line, so a slow answer for an old
@@ -51,6 +52,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
     async (line: QuoteLineItem, quantity: number) => {
       try {
         const resolved = await api.catalog.resolveLines({
+          currency,
           lines: [
             {
               kind: 'TEMPLATE',
@@ -79,7 +81,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         toast.warning(`Could not re-cost "${line.description || 'a line'}". It is re-costed when you save.`);
       }
     },
-    [setItems, settle],
+    [setItems, settle, currency],
   );
 
   const recostQuick = useCallback(
@@ -90,9 +92,10 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
           quantity,
           unitPrice: Number(line.unitPrice) || 0,
           discount: Number(line.discount) || 0,
+          currency,
         });
         if (requested.current.get(line.id) !== quantity) return;
-        const cost = quickCostSnapshot(preview.breakdown);
+        const cost = convertLineCost(quickCostSnapshot(preview.breakdown), preview.currencyFactor);
         setItems((prev) =>
           prev.map((item) => (item.id === line.id && Number(item.quantity) === quantity ? { ...item, cost } : item)),
         );
@@ -104,7 +107,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         toast.warning(`Could not re-cost "${line.description || 'a line'}". It is re-costed when you save.`);
       }
     },
-    [setItems, settle],
+    [setItems, settle, currency],
   );
 
   /** Takes the lines before and after an edit and returns them with costs that match. */

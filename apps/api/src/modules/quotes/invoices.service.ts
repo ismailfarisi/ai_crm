@@ -19,6 +19,7 @@ import {
   UniversalDocumentData,
   VoidInvoicePayload,
   invoiceBalanceDue,
+  invoiceCredited,
 } from '@saas/shared';
 import { Invoice, InvoiceStatus } from './entities/invoice.entity';
 import { InvoicePayment } from './entities/invoice-payment.entity';
@@ -633,6 +634,7 @@ export class InvoicesService {
         ),
         total: Number(invoice.amount || 0),
         amountPaid: Number(invoice.paidAmount || 0),
+        credited: invoiceCredited(invoice),
         balanceDue: invoiceBalanceDue(invoice),
       },
       notes: invoice.notes || undefined,

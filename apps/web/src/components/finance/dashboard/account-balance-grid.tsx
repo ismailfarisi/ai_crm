@@ -31,6 +31,8 @@ export interface AccountBalanceGridProps {
   onMakeDefault?: (accountId: string) => void;
   /** Opens bank reconciliation for an account. Omitted where the viewer cannot. */
   onReconcile?: (accountId: string) => void;
+  /** Off where the page header already carries the transfer and add buttons. */
+  showActions?: boolean;
   title?: string;
   description?: string;
   className?: string;
@@ -91,6 +93,7 @@ export function AccountBalanceGrid({
   onSelectAccount,
   onMakeDefault,
   onReconcile,
+  showActions = true,
   title = 'All accounts',
   description = "Each balance is in the account's own currency.",
   className,
@@ -149,7 +152,7 @@ export function AccountBalanceGrid({
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2">
-          {onTransfer && (
+          {showActions && onTransfer && (
             <Button
               type="button"
               variant="outline"
@@ -162,7 +165,7 @@ export function AccountBalanceGrid({
               Transfer Funds
             </Button>
           )}
-          {onNewAccount && (
+          {showActions && onNewAccount && (
             <Button
               type="button"
               variant="outline"
@@ -205,7 +208,7 @@ export function AccountBalanceGrid({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {accounts.map((account) => {
             const meta = getAccountTypeMetadata(account.accountType);
             const Icon = meta.icon;
@@ -243,7 +246,7 @@ export function AccountBalanceGrid({
                       </span>
                     )}
                     <Badge tone={meta.badgeTone} className="text-[11px] font-semibold">
-                      {account.accountType}
+                      {meta.label}
                     </Badge>
                   </div>
                 </div>
@@ -277,9 +280,8 @@ export function AccountBalanceGrid({
                 </div>
 
                 {/* Footer Quick Action */}
-                <div className="mt-4 flex items-center justify-between border-t border-border/30 pt-3 text-xs text-ink-muted">
-                  <span className="text-[11px] text-ink-subtle">{meta.label}</span>
-                  <div className="flex items-center gap-1">
+                <div className="mt-4 border-t border-border/30 pt-2 text-xs text-ink-muted">
+                  <div className="-mx-2 flex flex-wrap items-center gap-1">
                     {onMakeDefault && !account.isDefault && (
                       <button
                         type="button"
@@ -289,7 +291,7 @@ export function AccountBalanceGrid({
                           onMakeDefault(account.id);
                         }}
                         title="Expense reimbursements pay from the default account"
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
+                        className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs sm:h-8 font-semibold text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
                       >
                         <Star className="size-3" />
                         Make default
@@ -304,7 +306,7 @@ export function AccountBalanceGrid({
                           onReconcile(account.id);
                         }}
                         title="Match the bank statement against the ledger"
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
+                        className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs sm:h-8 font-semibold text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
                       >
                         <ListChecks className="size-3" />
                         Reconcile
@@ -318,7 +320,7 @@ export function AccountBalanceGrid({
                           e.stopPropagation();
                           onTransfer(account.id);
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
+                        className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs sm:h-8 font-semibold text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
                       >
                         <ArrowLeftRight className="size-3" />
                         Transfer

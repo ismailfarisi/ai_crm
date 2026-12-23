@@ -303,7 +303,7 @@ export default async function DashboardPage() {
       {tiles.length > 0 && (
         <div
           className={cn(
-            'grid gap-3.5 sm:grid-cols-2',
+            'grid grid-cols-1 gap-3.5 sm:grid-cols-2',
             tiles.length === 3 && 'lg:grid-cols-3',
             tiles.length >= 4 && 'lg:grid-cols-4',
           )}
@@ -347,7 +347,7 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         {stats && <ContactsCard stats={stats} />}
         <AccessCard session={session} />
       </div>
@@ -488,7 +488,7 @@ function AccessCard({ session }: { session: SessionDto }) {
           <p className="mb-2 text-xs font-semibold text-ink-subtle">
             What you can reach ({session.permissions.length} permissions)
           </p>
-          <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2">
             {summariseAccess(session.permissions).map((area) => (
               <div key={area.key} className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="truncate text-ink">{area.label}</span>

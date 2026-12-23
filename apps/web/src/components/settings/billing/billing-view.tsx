@@ -110,7 +110,7 @@ export function BillingView() {
         </div>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {plans.map((plan) => {
           const current = sub.plan?.id === plan.id && sub.status === 'ACTIVE';
           const monthly = plan.pricePerSeat * Math.max(1, sub.activeUsers);

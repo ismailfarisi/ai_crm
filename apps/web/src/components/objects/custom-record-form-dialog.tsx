@@ -3,7 +3,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import type { CustomAttributeDefinitionDto } from '@saas/shared';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { Alert } from '@/components/ui/primitives';
@@ -129,7 +129,7 @@ export function CustomRecordFormDialog({
                     const selected = Array.from(e.target.selectedOptions, (opt) => opt.value);
                     setValues((prev) => ({ ...prev, [attr.slug]: selected }));
                   }}
-                  className="w-full rounded-xl border border-border/80 bg-surface px-3 py-2 text-sm text-ink"
+                  className="w-full rounded-xl border border-border-control bg-surface px-3 h-10 text-sm text-ink"
                   required={attr.isRequired}
                 >
                   {attr.options.map((opt) => (
@@ -157,14 +157,14 @@ export function CustomRecordFormDialog({
           );
         })}
 
-        <div className="flex justify-end gap-2 pt-4">
+        <DialogActions>
           <Button variant="outline" type="button" onClick={onClose} disabled={loading}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" loading={loading} disabled={loading}>
             Save
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

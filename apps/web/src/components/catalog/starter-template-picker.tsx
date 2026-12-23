@@ -96,7 +96,7 @@ export function StarterTemplatePicker({ open, onClose }: { open: boolean; onClos
           </div>
 
           {inIndustry.length > 1 && (
-            <div role="radiogroup" aria-label="Template" className="grid gap-2 sm:grid-cols-2">
+            <div role="radiogroup" aria-label="Template" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {inIndustry.map((starter) => (
                 <button
                   key={starter.key}
@@ -157,7 +157,7 @@ function StarterPreview({ starter }: { starter: StarterTemplatePreviewDto }) {
         <p className="mt-1 text-xs text-ink-subtle">Sample rates. Replace them with your own before quoting.</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <PreviewList title="You set">
           {starter.parameters.map((parameter) => (
             <li key={parameter.key} className="flex justify-between gap-2">

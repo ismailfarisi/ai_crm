@@ -269,7 +269,7 @@ function UploadStep({
   const definition = IMPORT_DEFINITIONS[entity];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <Card>
         <CardBody className="space-y-6">
           <fieldset>
@@ -425,7 +425,7 @@ function MapStep({
           </p>
         </div>
 
-        <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
           {definition.fields.map((field) => {
             const value = mapping[field.key];
             const twice = value != null && (used.get(value) ?? 0) > 1;

@@ -80,7 +80,7 @@ export function SuggestionsPanel({
         {suggestions.slice(0, SHOWN).map((s) => {
           const key = `${s.lineIds.join(',')}|${s.journalEntryIds.join(',')}`;
           return (
-            <li key={key} className="grid gap-3 px-4 py-3 sm:grid-cols-[1fr_1fr_auto]" data-testid="suggestion">
+            <li key={key} className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-[1fr_1fr_auto]" data-testid="suggestion">
               <div className="space-y-0.5 text-sm">
                 {s.lineIds.map((id) => {
                   const l = lineById.get(id);
@@ -186,7 +186,7 @@ export function GroupMatchDialog({
       description="Tick the statement lines and the ledger entries that are the same money."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -204,7 +204,7 @@ export function GroupMatchDialog({
         </>
       }
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <fieldset className="space-y-1">
           <legend className="mb-1 text-xs font-medium text-ink-subtle">Statement lines</legend>
           <div className="max-h-72 space-y-1 overflow-auto">

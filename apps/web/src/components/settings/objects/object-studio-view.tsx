@@ -54,7 +54,7 @@ export function ObjectStudioView() {
           title="No custom objects yet"
           description="Create your first custom entity to model industry-specific data, assets, equipment, or records."
           action={
-            <Button onClick={() => setIsCreateOpen(true)} className="gap-1.5">
+            <Button variant="outline" onClick={() => setIsCreateOpen(true)} className="gap-1.5">
               <Plus className="size-4" />
               New Object
             </Button>

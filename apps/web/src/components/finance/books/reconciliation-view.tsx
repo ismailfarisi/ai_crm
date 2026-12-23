@@ -68,7 +68,7 @@ export function ReconciliationView({ financeAccountId }: { financeAccountId: str
         </Alert>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
         <Stat label="Statement balance" value={formatMoney(data.statementBalance, data.currency)} />
         <Stat label="Ledger balance" value={formatMoney(data.ledgerBalance, base)} />
         <Stat
@@ -151,6 +151,7 @@ export function ReconciliationView({ financeAccountId }: { financeAccountId: str
         {data.unreconciledLedger.length === 0 ? (
           <p className="px-4 py-3 text-sm text-ink-subtle">Nothing outstanding.</p>
         ) : (
+          <div className="overflow-x-auto scrollbar-thin">
           <table className="w-full text-sm">
             <tbody className="divide-y divide-border/40">
               {data.unreconciledLedger.map((m) => (
@@ -163,6 +164,7 @@ export function ReconciliationView({ financeAccountId }: { financeAccountId: str
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </div>

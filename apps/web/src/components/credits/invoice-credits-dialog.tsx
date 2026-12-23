@@ -117,7 +117,7 @@ export function InvoiceCreditsDialog({ invoice, onClose }: { invoice: InvoiceDto
                         aria-label="Refund from account"
                         value={refundAccount}
                         onChange={(e) => setRefundAccount(e.target.value)}
-                        className="rounded border border-line bg-surface px-2 py-1 text-sm text-ink"
+                        className="rounded-xl border border-border-control bg-surface px-2 h-10 text-sm text-ink"
                       >
                         <option value="">Refund from…</option>
                         {accounts.map((a) => (

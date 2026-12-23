@@ -33,4 +33,17 @@ describe('DocumentTemplateSheet', () => {
     expect(container.textContent).not.toMatch(/Thank you for your business|Payment due within/);
     expect(container.textContent).not.toMatch(/APPROVED/);
   });
+
+  it('shows the credit notes that explain the balance due', () => {
+    render(
+      <DocumentTemplateSheet
+        data={{ ...quote('AE'), type: 'INVOICE', totals: { total: 90, amountPaid: 40, credited: 10, balanceDue: 40 } }}
+        config={{
+          ...DEFAULT_DOCUMENT_TEMPLATE_CONFIG,
+          totals: { ...DEFAULT_DOCUMENT_TEMPLATE_CONFIG.totals, showAmountPaid: true, showBalanceDue: true },
+        }}
+      />,
+    );
+    expect(screen.getByText('Credit Notes:').parentElement?.textContent).toMatch(/-.*10\.00/);
+  });
 });

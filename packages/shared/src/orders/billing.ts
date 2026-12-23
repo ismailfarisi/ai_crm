@@ -315,6 +315,8 @@ export interface BillingScheduleLineDto {
   invoiceNumber: string | null;
   invoiceStatus: 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'CANCELLED' | null;
   invoicedAt: string | null;
+  /** When the stage's invoice falls due; null until it is raised or when it has no date. */
+  invoiceDueDate?: string | null;
 }
 
 export interface SalesOrderLineDto {
@@ -323,6 +325,8 @@ export interface SalesOrderLineDto {
   uom: string | null;
   qtyOrdered: number;
   qtyFulfilled: number;
+  /** Good pieces from its finished work order; null when none has finished. */
+  qtyMade?: number | null;
   unitPrice: number;
   lineTotal: number;
 }

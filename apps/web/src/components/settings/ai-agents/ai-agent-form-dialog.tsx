@@ -171,7 +171,7 @@ export function AiAgentFormDialog({ open, onClose, agent }: AiAgentFormDialogPro
       description="When a customer message is about one thing, do one thing. Only one rule per kind of request."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button
@@ -199,7 +199,7 @@ export function AiAgentFormDialog({ open, onClose, agent }: AiAgentFormDialogPro
           {...register('name')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Select
             label="When the customer&apos;s message is"
             required
@@ -228,7 +228,7 @@ export function AiAgentFormDialog({ open, onClose, agent }: AiAgentFormDialogPro
           {...register('config.template' as 'config')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="How sure the AI must be (0 to 1)"
             type="number"

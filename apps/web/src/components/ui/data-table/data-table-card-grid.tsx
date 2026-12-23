@@ -54,26 +54,26 @@ export function DataTableCardGrid<TData>({
             className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
               isSelected
                 ? 'border-brand bg-brand-soft/40 shadow-xs'
-                : 'border-border/30 bg-surface/60 hover:border-brand/40 hover:shadow-xs'
+                : 'border-border bg-surface hover:border-brand/40 hover:shadow-xs'
             }`}
           >
             <div>
               {/* Card Top Row: Checkbox, Title & Actions */}
-              <div className="flex items-start justify-between gap-2 pb-3 mb-3 border-b border-border/30">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-2 pb-3 mb-3 border-b border-border/30">
+                <div className="flex min-w-36 flex-1 items-center gap-3">
                   {selectCell && (
                     <div className="pt-0.5">
                       {flexRender(selectCell.column.columnDef.cell, selectCell.getContext())}
                     </div>
                   )}
-                  <div>
+                  <div className="min-w-0">
                     {titleCell ? (
-                      <h4 className="text-sm font-semibold text-ink line-clamp-1">
+                      <h4 className="text-sm font-semibold text-ink line-clamp-2 break-words">
                         {flexRender(titleCell.column.columnDef.cell, titleCell.getContext())}
                       </h4>
                     ) : (
                       titleVal && (
-                        <h4 className="text-sm font-semibold text-ink line-clamp-1">{titleVal}</h4>
+                        <h4 className="text-sm font-semibold text-ink line-clamp-2 break-words">{titleVal}</h4>
                       )
                     )}
                     {subtitleVal && (

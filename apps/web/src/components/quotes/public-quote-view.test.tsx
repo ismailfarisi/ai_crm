@@ -110,4 +110,11 @@ describe('PublicQuoteView', () => {
     expect(screen.getByRole('main')).toHaveAttribute('dir', 'ltr');
     expect(screen.getByText('Total / الإجمالي')).toBeInTheDocument();
   });
+
+  it('says when payment is due, which the acceptance binds the customer to', async () => {
+    serve(quote());
+    render(<PublicQuoteView token="t" />);
+    expect(await screen.findByText('Payment terms')).toBeDefined();
+    expect(screen.getByText('Net 30 days')).toBeDefined();
+  });
 });

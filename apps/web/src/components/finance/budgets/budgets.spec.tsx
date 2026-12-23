@@ -380,6 +380,8 @@ describe('Budget Utility Helpers', () => {
     expect(plain(formatBudgetCurrency(12500, 'AED'))).toBe('AED 12,500.00');
     expect(plain(formatBudgetCurrency(null, 'AED'))).toBe('AED 0.00');
     expect(formatBudgetCurrency(0, 'USD')).toBe('$0.00');
+    // The base currency is empty until the organisation has loaded.
+    expect(formatBudgetCurrency(12500, '')).toBe('12,500.00');
   });
 
   it('formats date range string correctly', () => {

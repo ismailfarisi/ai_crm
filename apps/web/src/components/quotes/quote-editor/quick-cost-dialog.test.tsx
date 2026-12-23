@@ -44,7 +44,7 @@ function renderDialog(onApply = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <QuickCostDialog line={line} currency="AED" onClose={() => {}} onApply={onApply} />
+      <QuickCostDialog line={line} currency="AED" baseCurrency="AED" onClose={() => {}} onApply={onApply} />
     </QueryClientProvider>,
   );
   return onApply;
@@ -65,6 +65,7 @@ describe('QuickCostDialog', () => {
     });
     vi.mocked(api.catalog.quickCost).mockResolvedValue({
       breakdown,
+      currencyFactor: 1,
       subtotal: 1000,
       marginAmount: 460,
       marginPct: 0.46,
@@ -91,6 +92,7 @@ describe('QuickCostDialog', () => {
         quantity: 1,
         unitPrice: 1000,
         discount: 0,
+        currency: 'AED',
       }),
     );
     expect(await screen.findByText(/3 sheets with 10% waste/)).toBeTruthy();
@@ -104,6 +106,36 @@ describe('QuickCostDialog', () => {
         unitPrice: 720,
         cost: expect.objectContaining({ totalCost: 540, source: 'QUICK' }),
       }),
+    );
+  });
+
+  it('costs in the books currency and prices in the quote currency', async () => {
+    vi.mocked(api.catalog.quickCost).mockResolvedValue({
+      breakdown,
+      currencyFactor: 0.25,
+      subtotal: 1000,
+      marginAmount: 865,
+      marginPct: 0.865,
+      targetMarginPct: 0.25,
+      suggestedUnitPrice: 180,
+    } as never);
+    const onApply = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <QuickCostDialog line={line} currency="USD" baseCurrency="AED" onClose={() => {}} onApply={onApply} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /add material/i }));
+    fireEvent.change(screen.getByLabelText('Material'), { target: { value: ACRYLIC } });
+    fireEvent.change(screen.getByLabelText('Quantity used'), { target: { value: '2' } });
+    expect((await screen.findByText(/3 sheets with 10% waste/)).textContent).toMatch(/AED\s540\.00/);
+    const use = screen.getByRole('button', { name: /^Use \$180/ });
+    await waitFor(() => expect((use as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(use);
+    expect(onApply).toHaveBeenCalledWith(
+      'line-1',
+      expect.objectContaining({ unitPrice: 180, cost: expect.objectContaining({ totalCost: 135 }) }),
     );
   });
 
@@ -149,6 +181,7 @@ describe('QuickCostDialog', () => {
             },
           }}
           currency="AED"
+          baseCurrency="AED"
           onClose={() => {}}
           onApply={vi.fn()}
         />

@@ -244,6 +244,8 @@ export const universalDocumentDataSchema = z.object({
       .optional(),
     total: z.number(),
     amountPaid: z.number().optional(),
+    /** Credit notes less refunds: what explains a balance below total less paid. */
+    credited: z.number().optional(),
     balanceDue: z.number().optional(),
   }),
   statementSummary: z

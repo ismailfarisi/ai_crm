@@ -35,7 +35,7 @@ export function StockView() {
   const columns = useMemo<ColumnDef<StockItemDto, unknown>[]>(
     () => [
       {
-        accessorKey: 'materialId',
+        accessorKey: 'materialName',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Material" />,
         cell: ({ row }) => (
           <div className="flex items-center gap-2">
@@ -157,10 +157,9 @@ export function StockView() {
             <Button
               type="button"
               variant="primary"
-              size="sm"
               onClick={() => setEnteringOpening(true)}
             >
-              <Plus className="size-3.5" />
+              <Plus className="size-4" />
               Enter opening stock
             </Button>
           </Can>
@@ -199,6 +198,7 @@ export function StockView() {
         />
       ) : (
         <DataTable
+          cardTitleKey="materialName"
           columns={columns}
           data={stock}
           isLoading={isPending}

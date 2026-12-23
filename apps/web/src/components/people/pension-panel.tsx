@@ -7,7 +7,7 @@ import { useFinanceAccounts } from '@/hooks/use-finance';
 import { useOrganization } from '@/hooks/use-organization';
 import { useCan } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/field';
 import { Badge, Card, CardBody } from '@/components/ui/primitives';
 import { money, periodLabel, usePayrollCurrency } from './payroll-format';
@@ -67,14 +67,14 @@ function RemitModal({ period, amount, onClose }: { period: string; amount: numbe
           error={showError && !accountId ? 'Choose the account it was paid from' : undefined}
         />
         <Input label="Date (optional)" type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={remit.isPending}>
             Record remittance
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );
@@ -152,8 +152,8 @@ export function PensionPanel({ period }: { period: string }) {
         title="Void this remittance?"
         description="The payment journal is reversed and the contributions show as due again."
       >
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={() => setConfirmingVoid(false)}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={() => setConfirmingVoid(false)}>
             Cancel
           </Button>
           <Button
@@ -172,7 +172,7 @@ export function PensionPanel({ period }: { period: string }) {
           >
             Void remittance
           </Button>
-        </div>
+        </DialogActions>
       </Dialog>
     </Card>
   );

@@ -64,7 +64,7 @@ export function ModelPicker({
   return (
     <div
       className={
-        withProvider ? 'grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]' : undefined
+        withProvider ? 'grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]' : undefined
       }
     >
       {withProvider && (

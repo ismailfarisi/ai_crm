@@ -116,7 +116,7 @@ export function ScheduleTriggerFields({
               data-testid="schedule-frequency"
               value={draft?.frequency ?? ''}
               onChange={(e) => setFrequency(e.target.value as Draft['frequency'])}
-              className="w-full rounded-lg border border-border px-2 py-1.5 text-xs text-ink bg-surface-muted"
+              className="w-full rounded-xl border border-border-control px-2 h-10 text-sm text-ink bg-surface-muted"
             >
               {!draft && (
                 <option value="" disabled>
@@ -141,7 +141,7 @@ export function ScheduleTriggerFields({
                 onChange={(e) =>
                   update({ ...draft, minute: e.target.value === '' ? undefined : Number(e.target.value) })
                 }
-                className="w-full rounded-lg border border-border px-3 py-1.5 text-xs text-ink"
+                className="w-full rounded-xl border border-border-control px-3 h-10 text-sm text-ink"
               />
             </div>
           )}
@@ -178,7 +178,7 @@ export function ScheduleTriggerFields({
                 onChange={(e) =>
                   update({ ...draft, dayOfMonth: e.target.value === '' ? undefined : Number(e.target.value) })
                 }
-                className="w-full rounded-lg border border-border px-3 py-1.5 text-xs text-ink"
+                className="w-full rounded-xl border border-border-control px-3 h-10 text-sm text-ink"
               />
             </div>
           )}
@@ -192,7 +192,7 @@ export function ScheduleTriggerFields({
                 data-testid="schedule-time"
                 value={draft.time ?? ''}
                 onChange={(e) => update({ ...draft, time: e.target.value || undefined })}
-                className="w-full rounded-lg border border-border px-3 py-1.5 text-xs text-ink"
+                className="w-full rounded-xl border border-border-control px-3 h-10 text-sm text-ink"
               />
             </div>
           )}
@@ -205,7 +205,7 @@ export function ScheduleTriggerFields({
               value={timezone}
               disabled={!draft}
               onChange={(e) => draft && update({ ...draft, timezone: e.target.value })}
-              className="w-full rounded-lg border border-border px-2 py-1.5 text-xs text-ink bg-surface-muted"
+              className="w-full rounded-xl border border-border-control px-2 h-10 text-sm text-ink bg-surface-muted"
             >
               {zones.map((z) => (
                 <option key={z.value} value={z.value}>

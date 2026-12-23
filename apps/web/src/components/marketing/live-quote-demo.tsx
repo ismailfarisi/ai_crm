@@ -97,7 +97,7 @@ export function LiveQuoteDemo() {
         </span>
       </div>
 
-      <div className="grid min-h-[292px] gap-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="grid grid-cols-1 min-h-[292px] gap-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         {/* Inputs */}
         <div className="space-y-3.5 border-border/50 p-4 md:border-r">
           <div className="grid grid-cols-3 gap-2.5">
@@ -116,7 +116,7 @@ export function LiveQuoteDemo() {
                   min={40}
                   max={600}
                   onChange={(event) => field.set(Math.max(0, event.target.valueAsNumber || 0))}
-                  className="w-full rounded-lg border border-border/60 bg-surface px-2.5 py-1.5 text-sm font-medium text-ink focus:border-brand focus:outline-hidden"
+                  className="w-full rounded-xl border border-border-control bg-surface px-2.5 h-10 text-sm font-medium text-ink focus:border-brand focus:outline-hidden"
                 />
               </label>
             ))}
@@ -127,7 +127,7 @@ export function LiveQuoteDemo() {
             <select
               value={finish}
               onChange={(event) => setFinish(event.target.value)}
-              className="w-full rounded-lg border border-border/60 bg-surface px-2.5 py-1.5 text-sm text-ink focus:border-brand focus:outline-hidden"
+              className="w-full rounded-xl border border-border-control bg-surface px-2.5 h-10 text-sm text-ink focus:border-brand focus:outline-hidden"
             >
               <option value="none">None</option>
               <option value="matt">Matt</option>

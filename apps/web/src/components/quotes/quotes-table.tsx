@@ -143,7 +143,7 @@ export function QuotesTable({ quotes, isLoading = false, onDecide, onPrint }: Qu
                   type="button"
                   onClick={() => onPrint(quote)}
                   title="Print / Preview"
-                  className="rounded-lg p-1.5 text-ink-subtle hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
+                  className="grid size-10 shrink-0 place-items-center rounded-full text-ink-subtle hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer sm:size-8"
                   aria-label={`Print preview for ${quote.quoteNumber || 'quote'}`}
                 >
                   <Printer className="size-4" />
@@ -154,7 +154,7 @@ export function QuotesTable({ quotes, isLoading = false, onDecide, onPrint }: Qu
                 type="button"
                 onClick={() => downloadPdf(quote)}
                 title="Download PDF"
-                className="rounded-lg p-1.5 text-ink-subtle hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
+                className="grid size-10 shrink-0 place-items-center rounded-full text-ink-subtle hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer sm:size-8"
                 aria-label={`Download PDF for ${quote.quoteNumber || 'quote'}`}
               >
                 <Download className="size-4" />
@@ -201,7 +201,8 @@ export function QuotesTable({ quotes, isLoading = false, onDecide, onPrint }: Qu
       cardTitleKey="title"
       cardSubtitleKey="status"
       enableRowSelection
-      searchPlaceholder="Search quotes..."
+      // The page has its own search box, which the figures above follow.
+      enableSearch={false}
       emptyTitle="No quotes found"
       emptyDescription="Get started by creating a new quote manually or using the AI agent."
       emptyIcon={<FileText className="size-8 text-ink-muted" />}

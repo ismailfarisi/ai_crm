@@ -127,7 +127,7 @@ export function TaxView({ initialRange }: { initialRange?: TaxRange } = {}) {
           </div>
         </div>
         {report.data ? (
-          <div className="grid gap-4 p-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-2">
             <ReportTable title="Output tax (sales, less credit notes)" rows={report.data.output} total={report.data.outputTax} />
             <ReportTable title="Input tax (approved supplier bills and expense claims)" rows={report.data.input} total={report.data.inputTax} />
             <div className="rounded-xl bg-surface-sunk px-4 py-3 lg:col-span-2">
@@ -149,7 +149,7 @@ export function TaxView({ initialRange }: { initialRange?: TaxRange } = {}) {
 
       {uaeMode && <VatReturnCard from={from} to={to} />}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section aria-labelledby="codes-heading" className="rounded-2xl border border-border bg-surface">
           <h2 id="codes-heading" className="border-b border-border px-4 py-3 text-sm font-semibold text-ink">
             Tax codes
@@ -192,7 +192,7 @@ export function TaxView({ initialRange }: { initialRange?: TaxRange } = {}) {
           {canManage && (
             <form
               aria-label="Add a tax code"
-              className="grid items-end gap-3 border-t border-border p-4 sm:grid-cols-6"
+              className="grid grid-cols-1 items-end gap-3 border-t border-border p-4 sm:grid-cols-6"
               onSubmit={(e) => {
                 e.preventDefault();
                 act.mutate(
@@ -251,6 +251,7 @@ export function TaxView({ initialRange }: { initialRange?: TaxRange } = {}) {
               )}
               <Button
                 type="submit"
+                variant="outline"
                 className="sm:col-span-2"
                 disabled={!code.code.trim() || !code.name.trim() || (!code.isReverseCharge && code.rate === '') || (uaeMode && !code.treatment)}
                 loading={act.isPending}
@@ -301,7 +302,7 @@ export function TaxView({ initialRange }: { initialRange?: TaxRange } = {}) {
           {canManage && (
             <form
               aria-label="Add a rule"
-              className="grid items-end gap-3 border-t border-border p-4 sm:grid-cols-6"
+              className="grid grid-cols-1 items-end gap-3 border-t border-border p-4 sm:grid-cols-6"
               onSubmit={(e) => {
                 e.preventDefault();
                 act.mutate(
@@ -348,7 +349,7 @@ export function TaxView({ initialRange }: { initialRange?: TaxRange } = {}) {
                 onChange={(e) => setRule({ ...rule, taxCodeId: e.target.value })}
                 containerClassName="sm:col-span-4"
               />
-              <Button type="submit" className="sm:col-span-2" disabled={!rule.country.trim() || !rule.taxCodeId} loading={act.isPending}>
+              <Button type="submit" variant="outline" className="sm:col-span-2" disabled={!rule.country.trim() || !rule.taxCodeId} loading={act.isPending}>
                 <Plus className="size-4" />
                 Add rule
               </Button>

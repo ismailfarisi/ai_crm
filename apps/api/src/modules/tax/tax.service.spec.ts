@@ -93,6 +93,30 @@ const line = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+describe('TaxService.salesTaxFor', () => {
+  it('says what a save would tax each line at, before it is saved', async () => {
+    const taxed = await makeService({
+      country: 'FR',
+      taxId: 'FR1',
+    }).salesTaxFor(tenantId, 'c1', []);
+    const [saved] = await makeService({
+      country: 'FR',
+      taxId: 'FR1',
+    }).applyToLines(tenantId, [line()], 'c1');
+    expect(taxed.typed).toEqual({
+      taxCodeId: saved.taxCodeId,
+      taxCode: saved.taxCode,
+      taxRate: saved.taxRate,
+      taxReverseCharge: saved.taxReverseCharge,
+    });
+  });
+
+  it('leaves the choice to the person when nothing decides it', async () => {
+    const taxed = await makeService(null).salesTaxFor(tenantId, null, []);
+    expect(taxed).toEqual({ typed: null, items: {} });
+  });
+});
+
 describe('TaxService.applyToLines', () => {
   it('applies reverse charge to an EU business customer and zeroes the rate', async () => {
     const service = makeService({ country: 'Germany', taxId: 'DE123456789' });

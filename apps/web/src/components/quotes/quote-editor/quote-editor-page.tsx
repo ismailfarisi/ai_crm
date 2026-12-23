@@ -26,7 +26,9 @@ import type {
   GuardrailViolation,
 } from '@saas/shared';
 import {
+  applySalesTax,
   billingPresetStages,
+  convertQuoteLine,
   calculateQuoteTotals,
   quoteCorrections,
   DEFAULT_UNIT,
@@ -40,6 +42,7 @@ import { useCostingPolicy } from '@/hooks/use-catalog';
 import { useTaxCodes } from '@/hooks/use-credits';
 import { useOrganization } from '@/hooks/use-organization';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { useSalesTaxPreview } from '@/hooks/use-sales-tax-preview';
 import { api } from '@/lib/api/endpoints';
 import { useSession } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
@@ -64,7 +67,7 @@ import { QuoteCostChangeBanner } from './quote-cost-change-banner';
 import { QuoteReviewNotes } from './quote-review-notes';
 import { QuoteBillingCard } from './quote-billing-card';
 import { QuoteActionMenu, type QuoteMenuAction } from './quote-action-menu';
-import { lineMargin, linesWithoutCost, marginStatus } from './margin-status';
+import { lineMargin, linesWithoutCost, marginFloor as marginFloorOf, marginStatus } from './margin-status';
 import { thirtyDaysFromToday } from './format';
 import { useLiveRecost } from './use-live-recost';
 import { QuickCostDialog, type QuickCostResult } from './quick-cost-dialog';
@@ -106,6 +109,20 @@ interface EditableParts {
 function editableSnapshot({ headerData, ...rest }: EditableParts): string {
   return JSON.stringify({ header: { ...headerData, quoteNumber: undefined }, ...rest });
 }
+
+/** Whether anything on the quote is an amount, which a new currency would mislabel. */
+const hasMoney = (items: QuoteLineItem[], schedule: BillingStage[] | null) =>
+  items.some((item) => Number(item.unitPrice) > 0 || Boolean(item.cost)) ||
+  Boolean(schedule?.some((stage) => stage.amount));
+
+/**
+ * A quote just saved for the first time gets its own address, so reloading
+ * opens it instead of an empty new one. Replaced in place: a navigation would
+ * reload the page someone is working on.
+ */
+const showQuoteAddress = (id: string) => {
+  if (window.location.pathname === '/quotes/new') window.history.replaceState(null, '', `/quotes/${id}`);
+};
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -168,7 +185,8 @@ export function QuoteEditorPage({
   // codes, so a code configured under Finance → Tax actually reaches a quote.
   const { data: taxCodes } = useTaxCodes();
   const { data: organization } = useOrganization();
-  const currency = headerData.currency || organization?.baseCurrency || 'AED';
+  const baseCurrency = organization?.baseCurrency || 'AED';
+  const currency = headerData.currency || baseCurrency;
   const salesTaxCodes = useMemo(
     () =>
       (taxCodes ?? [])
@@ -182,7 +200,8 @@ export function QuoteEditorPage({
     [taxCodes],
   );
 
-  const [items, setItems] = useState<QuoteLineItem[]>(initialQuote?.items || [
+  // The lines as typed. `items` below is these at the tax a save will give them.
+  const [typedItems, setItems] = useState<QuoteLineItem[]>(initialQuote?.items || [
     {
       id: 'line-1',
       type: 'product',
@@ -232,13 +251,23 @@ export function QuoteEditorPage({
   }
   const [customerDialog, setCustomerDialog] = useState<CustomerDialog>(null);
 
+  // A superseded version is history; edit the revision instead. Someone who
+  // may only read quotes sees them read-only too, not a form that fails on save.
+  const isReadOnly =
+    status === 'APPROVED' || Boolean(acceptance.supersededAt) || !(id ? canUpdate : canCreate);
+
+  // Tax comes from the rules when a quote is saved. Shown while it is written,
+  // or the total would jump by the VAT on the first save.
+  const salesTax = useSalesTaxPreview(headerData.customerId ?? null, typedItems, !isReadOnly && !isLoading);
+  const items = useMemo(() => applySalesTax(typedItems, salesTax), [typedItems, salesTax]);
+
   /*
    * Unsaved changes: the editable parts as they stood at the last load or
    * save, against what is on screen now. A save re-prices lines on the
    * server, so the baseline takes the lines the server sent back, not the
    * ones that were sent.
    */
-  const current: EditableParts = { headerData, items, termsAndConditions, notes, billingSchedule };
+  const current: EditableParts = { headerData, items: typedItems, termsAndConditions, notes, billingSchedule };
   const snapshot = editableSnapshot(current);
   const [baseline, setBaseline] = useState<string | null>(() =>
     quoteId && !initialQuote ? null : editableSnapshot(current),
@@ -353,10 +382,10 @@ export function QuoteEditorPage({
     () => (policy ? evaluateGuardrails(items, totals, policy) : []),
     [items, totals, policy],
   );
-  const recost = useLiveRecost(setItems);
+  const recost = useLiveRecost(setItems, currency);
   const uncostedLines = linesWithoutCost(items);
   const margin = marginStatus(totals, policy, uncostedLines, recost.recosting.size);
-  const marginFloor = policy?.enforce ? policy.minMarginPct : null;
+  const marginFloor = marginFloorOf(policy);
 
   // An edit in the table, with each changed quantity's cost brought into line.
   const handleLinesChange = (next: QuoteLineItem[]) => setItems(recost.apply(items, next));
@@ -405,11 +434,6 @@ export function QuoteEditorPage({
       },
     });
   };
-
-  // A superseded version is history; edit the revision instead. Someone who
-  // may only read quotes sees them read-only too, not a form that fails on save.
-  const isReadOnly =
-    status === 'APPROVED' || Boolean(acceptance.supersededAt) || !(id ? canUpdate : canCreate);
 
   // ⌘K / Ctrl-K opens the catalog picker, the way every other palette works,
   // and ⌘S / Ctrl-S saves instead of saving the web page.
@@ -497,9 +521,56 @@ export function QuoteEditorPage({
   );
 
   // Handle header data updates
-  const handleHeaderChange = useCallback((patch: Partial<QuoteHeaderFormData>) => {
+  const handleHeaderChange = (patch: Partial<QuoteHeaderFormData>) => {
+    const { currency: next, ...rest } = patch;
+    if (next && next !== currency && hasMoney(typedItems, billingSchedule)) {
+      setHeaderData((prev) => ({ ...prev, ...rest }));
+      void changeCurrency(currency, next);
+      return;
+    }
+    // Overtakes a conversion still on its way, e.g. back to the first currency.
+    if (next) currencyRequest.current += 1;
     setHeaderData((prev) => ({ ...prev, ...patch }));
-  }, []);
+  };
+
+  /**
+   * Restates the prices when the currency changes, whether chosen or brought
+   * in by picking a customer. Only the label used to change, so AED 9.35
+   * became USD 9.35. The label and the figures change together.
+   */
+  const currencyRequest = useRef(0);
+  const changeCurrency = async (from: string, to: string) => {
+    const request = ++currencyRequest.current;
+    const factor = await api.quotes
+      .currencyFactor(from, to)
+      .then((answer) => answer.factor)
+      .catch(() => null);
+    if (request !== currencyRequest.current) return;
+    // A cost still being worked out was asked for in the old currency.
+    const pending = recost.recosting;
+    recost.forget([...pending]);
+    setItems((prev) =>
+      prev.map((item) => {
+        const known = pending.has(item.id) ? { ...item, cost: null } : item;
+        if (factor !== null) return convertQuoteLine(known, factor);
+        return known.cost ? { ...known, cost: null } : known;
+      }),
+    );
+    setHeaderData((prev) => ({ ...prev, currency: to }));
+    if (factor === null) {
+      toast.warning(
+        `Prices were not converted: there is no ${from} to ${to} rate. Check every price, or add the rate under Finance → Currencies.`,
+      );
+      return;
+    }
+    setBillingSchedule(
+      (prev) =>
+        prev?.map((stage) =>
+          stage.amount ? { ...stage, amount: Math.round(stage.amount * factor * 100) / 100 } : stage,
+        ) ?? prev,
+    );
+    toast.success(`Prices converted from ${from} to ${to} at ${Number(factor.toPrecision(6))}.`);
+  };
 
   /**
    * Lines read from an enquiry are added to what is already on the quote —
@@ -569,6 +640,7 @@ export function QuoteEditorPage({
         setStatus(created.status);
         if (created.items) setItems(created.items);
         markSaved({ items: created.items ?? items });
+        showQuoteAddress(created.id);
         toast.success('Quote created');
         return created.id;
       }
@@ -604,6 +676,7 @@ export function QuoteEditorPage({
         const created = await api.quotes.create(payload);
         setId(created.id);
         setCreatedAt(created.createdAt ?? null);
+        showQuoteAddress(created.id);
       } else {
         await api.quotes.update(id, { ...basePayload(), ...feedback, status: 'AWAITING_APPROVAL' });
         setSelection([]);
@@ -1014,6 +1087,7 @@ export function QuoteEditorPage({
           currency={currency}
           readOnly={isReadOnly}
           taxCodes={salesTaxCodes}
+          salesTax={salesTax}
           onAddFromCatalog={() => {
             setReplacingLineId(null);
             setIsAddLineOpen(true);
@@ -1042,7 +1116,7 @@ export function QuoteEditorPage({
       {canSeeCost && reviewNotes && <QuoteReviewNotes notes={reviewNotes} />}
 
       {/* Section 3: Totals, with margin and policy checks alongside */}
-      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <QuoteTotalsCard totals={totals} currency={currency} />
         <QuoteMarginCard
           totals={totals}
@@ -1081,7 +1155,7 @@ export function QuoteEditorPage({
 
       {/* Files and history, once the quote exists to hang them off */}
       {id && (
-        <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
           <AttachmentsPanel ownerType="QUOTE" ownerId={id} canEdit={!isReadOnly} />
           <ActivityTimeline subjectType="QUOTE" subjectId={id} />
         </div>
@@ -1279,6 +1353,7 @@ export function QuoteEditorPage({
         onClose={() => setIsAddLineOpen(false)}
         onAddLines={handleAddLines}
         currency={currency}
+        baseCurrency={baseCurrency}
         customerId={headerData.customerId}
       />
 
@@ -1286,6 +1361,7 @@ export function QuoteEditorPage({
       <QuickCostDialog
         line={quickCostLineId ? (items.find((item) => item.id === quickCostLineId) ?? null) : null}
         currency={currency}
+        baseCurrency={baseCurrency}
         onClose={() => setQuickCostLineId(null)}
         onApply={handleApplyQuickCost}
       />

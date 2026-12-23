@@ -386,7 +386,7 @@ export function ExpressionHelper({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search variables (e.g. email, quote, amount)..."
-              className="w-full pl-7 pr-3 py-1 text-[11px] bg-surface-muted border border-border rounded-lg text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-brand focus:outline-none"
+              className="w-full pl-7 pr-3 h-10 text-[11px] bg-surface-muted border border-border-control rounded-xl text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-brand focus:outline-none"
             />
           </div>
 

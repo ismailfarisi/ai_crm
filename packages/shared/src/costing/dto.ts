@@ -150,7 +150,14 @@ export interface QuickCostOptionsDto {
 }
 
 export interface QuickCostPreviewDto {
+  /** In the base currency, like the catalog rates it is built from. */
   breakdown: QuickCostBreakdown;
+  /**
+   * How much of the quote's currency one unit of base currency is worth; 1
+   * when they are the same. The margin, subtotal and suggested price below
+   * are in the quote's currency.
+   */
+  currencyFactor: number;
   /** Margin at the price on the line, as a fraction of its subtotal; null with no price. */
   marginPct: number | null;
   marginAmount: number | null;

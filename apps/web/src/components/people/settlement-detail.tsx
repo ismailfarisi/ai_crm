@@ -118,7 +118,7 @@ function SettlementEditor({ settlement, onDirty }: { settlement: SettlementDto; 
         }
       })}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Select label="Reason" options={REASON_OPTIONS} {...form.register('reason')} error={errors.reason?.message} />
         {!negativeBalance && (
           <Input
@@ -165,7 +165,7 @@ function SettlementEditor({ settlement, onDirty }: { settlement: SettlementDto; 
         {manual.fields.map((field, i) => {
           const lineErrors = errors.manualLines?.[i];
           return (
-            <div key={field.id} className="grid items-start gap-2 sm:grid-cols-[9rem_1fr_9rem_auto]" data-testid="manual-line">
+            <div key={field.id} className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[9rem_1fr_9rem_auto]" data-testid="manual-line">
               <Select
                 aria-label={`Type of line ${i + 1}`}
                 options={[

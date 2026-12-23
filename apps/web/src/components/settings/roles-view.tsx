@@ -137,7 +137,7 @@ export function RolesView() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[16rem_1fr]">
         <Card className="h-fit">
           <CardHeader>
             <CardTitle>Roles</CardTitle>
@@ -352,7 +352,7 @@ export function RolesView() {
         description="Starts with no permissions — add them once it exists."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreating(false)}>
+            <Button variant="outline" onClick={() => setCreating(false)}>
               Cancel
             </Button>
             <Button

@@ -104,7 +104,7 @@ export function RowActionMenu({ actions, label }: RowActionMenuProps) {
         aria-controls={open ? menuId : undefined}
         aria-label={`More actions for ${label}`}
         title="More actions"
-        className="grid size-8 place-items-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
+        className="grid size-10 shrink-0 place-items-center sm:size-8 rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
       >
         <MoreHorizontal className="size-4" aria-hidden />
       </button>

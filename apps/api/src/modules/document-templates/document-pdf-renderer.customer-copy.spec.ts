@@ -81,6 +81,24 @@ describe('DocumentPdfRendererService customer copies', () => {
     expect(printed).toContain('TAX INVOICE');
   });
 
+  it('shows the credit notes that explain the balance due', async () => {
+    const invoice = (credited?: number) =>
+      text({
+        ...uaeQuote,
+        type: 'INVOICE',
+        status: 'PARTIALLY_PAID',
+        totals: {
+          subtotal: 4675,
+          total: 4908.75,
+          amountPaid: 2000,
+          credited,
+          balanceDue: 2810.57,
+        },
+      });
+    expect(await invoice(98.18)).toMatch(/Credit Notes:\s*-\s?AED\s?98\.18/);
+    expect(await invoice(0)).not.toContain('Credit Notes');
+  });
+
   it('keeps "Tax ID" and the plain title outside the UAE', async () => {
     const printed = await text({
       ...uaeQuote,

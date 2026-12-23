@@ -347,7 +347,7 @@ export function NodePaletteDrawer({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search, e.g. email or wait"
-            className="w-full pl-8 pr-7 py-1.5 text-xs bg-surface-muted border border-border rounded-lg text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-brand focus:outline-none transition-colors"
+            className="w-full pl-8 pr-7 h-10 text-sm bg-surface-muted border border-border-control rounded-xl text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-brand focus:outline-none transition-colors"
           />
           {searchQuery && (
             <button

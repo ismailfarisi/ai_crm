@@ -26,7 +26,7 @@ export function DataTableColumnHeader<TData, TValue>({
       <button
         type="button"
         onClick={() => column.toggleSorting(isSorted === 'asc')}
-        className="flex items-center gap-1 text-xs font-medium text-ink-muted uppercase tracking-wider hover:text-ink transition-colors focus:outline-none focus:underline cursor-pointer"
+        className="flex items-center gap-1 whitespace-nowrap py-1 text-xs font-medium text-ink-muted uppercase tracking-wider hover:text-ink transition-colors cursor-pointer"
       >
         <span>{title}</span>
         {isSorted === 'desc' ? (
@@ -34,7 +34,7 @@ export function DataTableColumnHeader<TData, TValue>({
         ) : isSorted === 'asc' ? (
           <ArrowUp className="size-3.5 text-brand" />
         ) : (
-          <ArrowUpDown className="size-3.5 text-ink-muted/50 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <ArrowUpDown className="size-3.5 text-ink-muted/60" />
         )}
       </button>
     </div>

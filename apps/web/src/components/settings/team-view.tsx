@@ -573,7 +573,7 @@ function InviteDialog({
       description="We'll email them a link to set their own password and sign in."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="invite-form" loading={isSubmitting}>
@@ -594,7 +594,7 @@ function InviteDialog({
           <span className="block text-sm font-medium text-ink">Role</span>
           <select
             multiple={false}
-            className="h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm"
+            className="h-10 w-full rounded-xl border border-border-control bg-surface px-3 text-sm"
             {...register('roleIds.0')}
           >
             <option value="">Select a role…</option>
@@ -612,7 +612,7 @@ function InviteDialog({
             <span className="block text-sm font-medium text-ink">Team</span>
             <select
               multiple={false}
-              className="h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm"
+              className="h-10 w-full rounded-xl border border-border-control bg-surface px-3 text-sm"
               {...register('teamId')}
             >
               <option value="">No team</option>

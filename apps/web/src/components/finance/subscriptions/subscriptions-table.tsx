@@ -315,20 +315,6 @@ export function SubscriptionsTable({
             Each schedule raises a supplier bill on its billing date.
           </p>
         </div>
-
-        {onNewSubscription && (
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            data-testid="btn-new-subscription"
-            onClick={onNewSubscription}
-            className="font-semibold shadow-xs"
-          >
-            <Plus className="size-3.5 mr-1" />
-            Add Subscription
-          </Button>
-        )}
       </div>
 
       {/* KPI Metric Strip */}
@@ -404,6 +390,7 @@ export function SubscriptionsTable({
           <Input
             id="input-search-subscriptions"
             data-testid="input-search-subscriptions"
+            aria-label="Search subscriptions"
             placeholder="Search vendor or category..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -418,6 +405,7 @@ export function SubscriptionsTable({
             <Select
               id="select-filter-subscription-category"
               data-testid="select-filter-subscription-category"
+              aria-label="Filter by category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               options={[
@@ -432,6 +420,7 @@ export function SubscriptionsTable({
           <Select
             id="select-filter-subscription-interval"
             data-testid="select-filter-subscription-interval"
+            aria-label="Filter by interval"
             value={intervalFilter}
             onChange={(e) => setIntervalFilter(e.target.value as 'ALL' | RecurringInterval)}
             options={[
@@ -445,15 +434,16 @@ export function SubscriptionsTable({
           />
 
           {/* Status Tabs */}
-          <div className="flex rounded-xl border border-border/40 bg-surface-muted/40 p-1">
+          <div className="flex rounded-full border border-border-strong bg-surface-muted/40 p-0.5">
             {(['ALL', 'ACTIVE', 'PAUSED', 'CANCELLED'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
                 data-testid={`status-tab-${st.toLowerCase()}`}
+                aria-pressed={statusFilter === st}
                 onClick={() => setStatusFilter(st)}
                 className={cn(
-                  'rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer',
+                  'h-9 rounded-full px-3 text-xs font-semibold transition cursor-pointer',
                   statusFilter === st
                     ? 'bg-surface text-ink shadow-2xs font-semibold'
                     : 'text-ink-muted hover:text-ink',
@@ -484,7 +474,7 @@ export function SubscriptionsTable({
           {onNewSubscription && subscriptions.length === 0 && (
             <Button
               type="button"
-              variant="primary"
+              variant="outline"
               size="sm"
               data-testid="btn-empty-new-subscription"
               onClick={onNewSubscription}

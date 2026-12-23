@@ -78,6 +78,8 @@ function makeWorld(
       },
     ],
     Invoice: [],
+    WorkOrder: [],
+    CatalogItem: [],
   };
   const matches = (row: any, where: Record<string, unknown> = {}) =>
     Object.entries(where).every(
@@ -88,7 +90,15 @@ function makeWorld(
       tables[name].filter((r) => matches(r, where)),
     findOne: async ({ where }: any) =>
       tables[name].find((r) => matches(r, where)) ?? null,
-    save: async (rows: any) => rows,
+    create: (dto: any) => ({ ...dto }),
+    save: async (rows: any) => {
+      if (name === 'DeliveryNote' && !rows.id) {
+        rows.id = 'dn-new';
+        rows.createdAt = new Date();
+        tables.DeliveryNote.push(rows);
+      }
+      return rows;
+    },
     createQueryBuilder: () => {
       const params: any = {};
       const qb: any = {
@@ -103,7 +113,10 @@ function makeWorld(
       return qb;
     },
   });
-  const manager: any = { getRepository: (e: { name: string }) => repo(e.name) };
+  const manager: any = {
+    getRepository: (e: { name: string }) => repo(e.name),
+    query: async () => [{ current_value: 7 }],
+  };
   const dataSource: any = { transaction: (cb: any) => cb(manager) };
   const notifications = { notifyHolders: jest.fn(async () => 1) };
   const service = new DeliveryNotesService(
@@ -177,5 +190,64 @@ describe('DeliveryNotesService.dispatch: the balance on the last delivery', () =
     const dto = await w.service.dispatch(tenantId, 'dn1', 'u1');
     expect(dto.billing).toBeNull();
     expect(raiseStageInvoiceInTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeliveryNotesService.create: what the finished jobs made', () => {
+  /** A finished job of 490 good pieces from an order for 500, nothing shipped yet. */
+  const world = (over: Record<string, unknown> = {}) => {
+    const w = makeWorld('MANUAL');
+    w.tables.DeliveryNote.length = 0;
+    w.tables.DeliveryNoteLine.length = 0;
+    Object.assign(w.tables.SalesOrderLine[0], {
+      tenantId,
+      qtyOrdered: 500,
+      catalogItemId: null,
+    });
+    w.tables.WorkOrder.push({
+      tenantId,
+      salesOrderId: 'so1',
+      salesOrderLineId: 'sol1',
+      status: 'COMPLETE',
+      qtyCompleted: 490,
+      ...over,
+    });
+    (w.service as any).draftQuantities = async () => new Map();
+    const ship = (qty: number, allowMoreThanMade = false) =>
+      w.service.create(tenantId, 'u1', 'so1', {
+        lines: [{ salesOrderLineId: 'sol1', qty }],
+        shipTo: null,
+        carrier: null,
+        trackingReference: null,
+        notes: null,
+        allowMoreThanMade,
+      });
+    return { ...w, ship };
+  };
+
+  it('refuses to ship more than was made, and says how many there are', async () => {
+    const w = world();
+    await expect(w.ship(500)).rejects.toThrow(
+      'Only 490 of "Rigid box" were made and are left to ship. Ship 490, or confirm that the rest came from somewhere else.',
+    );
+    expect(w.tables.DeliveryNote).toHaveLength(0);
+    await expect(w.ship(490)).resolves.toMatchObject({ status: 'DRAFT' });
+  });
+
+  it('counts what has already gone out', async () => {
+    const w = world();
+    w.tables.SalesOrderLine[0].qtyFulfilled = 400;
+    await expect(w.ship(100)).rejects.toThrow(/Only 90 of/);
+  });
+
+  it('ships more when someone says the rest came from elsewhere', async () => {
+    await expect(world().ship(500, true)).resolves.toMatchObject({
+      status: 'DRAFT',
+    });
+  });
+
+  it('does not judge a job that is still running', async () => {
+    const w = world({ status: 'IN_PROGRESS', qtyCompleted: null });
+    await expect(w.ship(500)).resolves.toMatchObject({ status: 'DRAFT' });
   });
 });

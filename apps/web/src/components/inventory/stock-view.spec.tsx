@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { StockView } from './stock-view';
 
 const item = {
@@ -41,6 +41,13 @@ describe('StockView', () => {
     expect(screen.getByText(/valued at AED 5,040\.00 at moving-average cost/)).toBeInTheDocument();
     expect(screen.getAllByText('AED 5,040.00').length).toBeGreaterThan(0);
     expect(screen.queryByText('5040.00')).not.toBeInTheDocument();
+  });
+
+  /** The material column used to be keyed on its id, so a search by name found nothing. */
+  it('finds a material by its name', () => {
+    render(<StockView />);
+    fireEvent.change(screen.getByPlaceholderText('Search material…'), { target: { value: 'folding' } });
+    expect(screen.getByText('350gsm folding boxboard')).toBeInTheDocument();
   });
 
   it('says when a reorder suggestion was raised to the supplier minimum', () => {

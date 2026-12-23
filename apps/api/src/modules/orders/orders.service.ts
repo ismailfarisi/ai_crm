@@ -112,6 +112,11 @@ export class OrdersService {
       this.quotes.findOne({ where: { id: order.quoteId } }),
     ]);
     const dto = this.toDto(order, lines, stages, invoices, quote);
+    const made = await this.production.goodPieces(tenantId, order.id);
+    dto.lines = dto.lines.map((line) => ({
+      ...line,
+      qtyMade: made.get(line.id) ?? null,
+    }));
     dto.canClose = await this.canClose(order, dto);
     return dto;
   }
@@ -598,6 +603,9 @@ export class OrdersService {
           invoiceId: stage.invoiceId,
           invoiceNumber: invoice?.invoiceNumber ?? null,
           invoiceStatus: invoice?.status ?? null,
+          invoiceDueDate: invoice?.dueDate
+            ? new Date(invoice.dueDate).toISOString()
+            : null,
           invoicedAt: stage.invoicedAt ? stage.invoicedAt.toISOString() : null,
         };
       }),

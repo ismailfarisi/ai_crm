@@ -54,6 +54,8 @@ export const createDeliveryNoteSchema = z.object({
   carrier: optionalText(120),
   trackingReference: optionalText(120),
   notes: optionalText(2000),
+  /** Ship more than the finished work orders made, e.g. overs from an earlier run. */
+  allowMoreThanMade: z.boolean().default(false),
 });
 
 export const taxCodeSchema = z

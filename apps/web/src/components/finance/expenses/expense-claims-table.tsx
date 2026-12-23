@@ -190,7 +190,7 @@ export function ExpenseClaimsTable({
                       setCurrentPage(1);
                     }}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer',
+                      'inline-flex h-10 items-center gap-1.5 rounded-full px-3 sm:h-8 text-xs font-medium transition-colors cursor-pointer',
                       isActive
                         ? 'bg-charcoal text-on-charcoal font-semibold'
                         : 'bg-surface-muted text-ink-muted hover:text-ink',
@@ -364,7 +364,7 @@ export function ExpenseClaimsTable({
                         className="transition-colors hover:bg-surface-muted"
                       >
                         {/* Claim Number */}
-                        <td className="px-4 py-3 font-mono font-medium text-ink">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono font-medium text-ink">
                           <button
                             type="button"
                             onClick={() => onSelectClaim?.(claim)}
@@ -422,7 +422,7 @@ export function ExpenseClaimsTable({
                               aria-label={`View receipt for ${claim.claimNumber || claim.id}`}
                               data-testid={`btn-view-receipt-${claim.id}`}
                               title="View Zoomable Receipt"
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2 text-[11px] font-medium text-ink hover:bg-surface-muted transition-colors cursor-pointer"
+                              className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-full border border-border-strong sm:h-8 bg-surface px-2 text-[11px] font-medium text-ink hover:bg-surface-muted transition-colors cursor-pointer"
                             >
                               <Receipt className="size-3 text-ink-muted" aria-hidden />
                               <span>Receipt</span>
@@ -492,7 +492,7 @@ export function ExpenseClaimsTable({
                                 aria-label={`Edit claim ${claim.claimNumber || claim.id}`}
                                 data-testid={`btn-edit-claim-${claim.id}`}
                                 title="Edit Claim"
-                                className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
+                                className="grid size-10 shrink-0 place-items-center rounded-full sm:size-8 text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
                               >
                                 <FileEdit className="size-3.5" />
                               </button>
@@ -505,7 +505,7 @@ export function ExpenseClaimsTable({
                                 aria-label={`View claim ${claim.claimNumber || claim.id}`}
                                 data-testid={`btn-view-claim-${claim.id}`}
                                 title="View Details"
-                                className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
+                                className="grid size-10 shrink-0 place-items-center rounded-full sm:size-8 text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors cursor-pointer"
                               >
                                 <Eye className="size-3.5" />
                               </button>
@@ -535,7 +535,7 @@ export function ExpenseClaimsTable({
                   disabled={currentPage <= 1}
                   aria-label="Previous Page"
                   data-testid="btn-prev-page"
-                  className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-ink-muted hover:text-ink disabled:opacity-40 cursor-pointer"
+                  className="grid size-10 shrink-0 place-items-center rounded-full sm:size-8 border border-border bg-surface text-ink-muted hover:text-ink disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="size-3.5" />
                 </button>
@@ -548,7 +548,7 @@ export function ExpenseClaimsTable({
                   disabled={currentPage >= totalPages}
                   aria-label="Next Page"
                   data-testid="btn-next-page"
-                  className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-ink-muted hover:text-ink disabled:opacity-40 cursor-pointer"
+                  className="grid size-10 shrink-0 place-items-center rounded-full sm:size-8 border border-border bg-surface text-ink-muted hover:text-ink disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="size-3.5" />
                 </button>

@@ -226,7 +226,7 @@ function ConfirmApply({
       title={`Update ${p.target.name}?`}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button loading={apply.isPending} onClick={() => apply.mutate(p, { onSuccess: onClose })}>

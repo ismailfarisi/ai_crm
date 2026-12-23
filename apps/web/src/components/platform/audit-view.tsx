@@ -69,7 +69,7 @@ export function AuditView() {
           <label className="text-sm">
             <span className="mb-1 block text-ink-muted">Record type</span>
             <select
-              className="rounded-md border border-border/50 px-2 py-1.5 text-sm"
+              className="rounded-xl border border-border-control px-2 h-10 text-sm"
               value={subjectType}
               onChange={(e) => reset(() => setSubjectType(e.target.value))}
             >
@@ -84,7 +84,7 @@ export function AuditView() {
           <label className="text-sm">
             <span className="mb-1 block text-ink-muted">Origin</span>
             <select
-              className="rounded-md border border-border/50 px-2 py-1.5 text-sm"
+              className="rounded-xl border border-border-control px-2 h-10 text-sm"
               value={origin}
               onChange={(e) => reset(() => setOrigin(e.target.value))}
             >
@@ -99,7 +99,7 @@ export function AuditView() {
           <label className="text-sm">
             <span className="mb-1 block text-ink-muted">Action starts with</span>
             <input
-              className="rounded-md border border-border/50 px-2 py-1.5 text-sm"
+              className="rounded-xl border border-border-control px-2 h-10 text-sm"
               placeholder="quote."
               value={action}
               onChange={(e) => reset(() => setAction(e.target.value))}
@@ -177,7 +177,7 @@ export function AuditView() {
                 Close
               </Button>
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Snapshot label="Before" value={selected.before} fields={selected.changedFields} />
               <Snapshot label="After" value={selected.after} fields={selected.changedFields} />
             </div>

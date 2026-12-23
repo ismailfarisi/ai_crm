@@ -82,7 +82,7 @@ export function CostingRulesView() {
         >
           <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-2xs">
             <h2 className="text-base font-semibold text-ink">Quotes</h2>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 label="Lowest margin (%)"
                 type="number"

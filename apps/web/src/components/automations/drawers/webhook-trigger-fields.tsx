@@ -59,7 +59,7 @@ export function WebhookTriggerFields({ workflow, config, onChange, onRegenerate 
           data-testid="webhook-url"
           value={url ?? ''}
           placeholder="Hidden — ask someone who can edit this automation"
-          className="min-w-0 flex-1 rounded-lg bg-surface-muted border border-border px-3 py-1.5 text-xs font-mono text-ink-muted"
+          className="min-w-0 flex-1 rounded-xl bg-surface-muted border border-border-control px-3 h-10 text-xs font-mono text-ink-muted"
         />
         {url && (
           <>
@@ -104,7 +104,7 @@ export function WebhookTriggerFields({ workflow, config, onChange, onRegenerate 
                     readOnly
                     data-testid="webhook-secret"
                     value={config.signatureSecret}
-                    className="min-w-0 flex-1 rounded-lg bg-surface-muted border border-border px-3 py-1.5 text-xs font-mono text-ink-muted"
+                    className="min-w-0 flex-1 rounded-xl bg-surface-muted border border-border-control px-3 h-10 text-xs font-mono text-ink-muted"
                   />
                   <button
                     type="button"
@@ -143,7 +143,7 @@ export function WebhookTriggerFields({ workflow, config, onChange, onRegenerate 
               value={config.redirectUrl ?? ''}
               onChange={(e) => patch({ redirectUrl: e.target.value || undefined })}
               placeholder="https://example.com/thanks"
-              className="w-full rounded-lg border border-border px-3 py-1.5 text-xs text-ink"
+              className="w-full rounded-xl border border-border-control px-3 h-10 text-sm text-ink"
             />
           </div>
 

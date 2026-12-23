@@ -97,7 +97,7 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
       }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="catalog-item-form" loading={isSubmitting}>
@@ -107,7 +107,7 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
       }
     >
       <form id="catalog-item-form" onSubmit={onSubmit} className="space-y-4" noValidate>
-        <div className="grid gap-4 sm:grid-cols-[1fr_2fr]">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_2fr]">
           <Input label="SKU" required error={errors.sku?.message} {...register('sku')} />
           <Input label="Name" required error={errors.name?.message} {...register('name')} />
         </div>
@@ -130,7 +130,7 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
           {...register('descriptionAr')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input
             label="Sold by"
             placeholder="Units"
@@ -157,7 +157,7 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input
             label="Tax rate (%)"
             type="number"

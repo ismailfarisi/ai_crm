@@ -46,6 +46,7 @@ import { LeaveService } from './leave.service';
 import { maskIban } from './employee-mask';
 import { periodLabel } from './payroll-runs.service';
 import type { PayrollActor } from './payroll-posting.service';
+import { assertCashCovers } from '../finance/cash-balance';
 
 const dayToDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 const todayUtc = () => dayToDate(new Date().toISOString().slice(0, 10));
@@ -631,6 +632,7 @@ export class SettlementsService {
       const amount = round2(s.netPay);
       let paymentJournalEntryId: string | null = null;
       if (amount > 0) {
+        await assertCashCovers(manager, tenantId, account, amount);
         await manager.query(
           `UPDATE "finance_accounts" SET "balance" = "balance" - $1, "updatedAt" = now()
            WHERE "id" = $2 AND "tenantId" = $3`,

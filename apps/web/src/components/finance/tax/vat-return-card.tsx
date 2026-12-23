@@ -41,7 +41,7 @@ export function VatReturnCard({ from, to }: { from: string; to: string }) {
               {w}
             </Alert>
           ))}
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <BoxTable title="VAT on sales and all other outputs" rows={data.rows.filter((r) => OUTPUT_BOXES.includes(r.box))} withAdjustment />
             <div className="space-y-4">
               <BoxTable title="VAT on expenses and all other inputs" rows={data.rows.filter((r) => INPUT_BOXES.includes(r.box))} />

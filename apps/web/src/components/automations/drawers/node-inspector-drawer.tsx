@@ -234,7 +234,7 @@ export function NodeInspectorDrawer({
                 value={plainStepName(node.type, node.data?.label)}
                 onChange={(e) => onUpdate(node.id, { label: e.target.value })}
                 placeholder="e.g. Tell the team"
-                className="w-full rounded-lg border border-border px-3 py-2 text-xs text-ink focus:border-brand focus:outline-none"
+                className="w-full rounded-xl border border-border-control px-3 h-10 text-sm text-ink focus:border-brand focus:outline-none"
               />
             </div>
 
@@ -248,7 +248,7 @@ export function NodeInspectorDrawer({
                       data-testid="http-method-select"
                       value={config.method || 'GET'}
                       onChange={(e) => handleConfigChange('method', e.target.value)}
-                      className="w-full rounded-lg border border-border px-2 py-1.5 text-xs text-ink font-semibold bg-surface-muted"
+                      className="w-full rounded-xl border border-border-control px-2 h-10 text-sm text-ink font-semibold bg-surface-muted"
                     >
                       <option value="GET">GET</option>
                       <option value="POST">POST</option>
@@ -551,7 +551,7 @@ export function NodeInspectorDrawer({
                 data-testid="retry-count-input"
                 value={node.data?.retryCount ?? 0}
                 onChange={(e) => onUpdate(node.id, { retryCount: parseInt(e.target.value, 10) || 0 })}
-                className="w-full rounded-lg border border-border px-3 py-2 text-xs text-ink"
+                className="w-full rounded-xl border border-border-control px-3 h-10 text-sm text-ink"
               />
               <p className="text-[11px] text-ink-subtle">
                 How many more times to try before giving up, waiting a little longer each time.

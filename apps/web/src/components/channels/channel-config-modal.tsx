@@ -172,7 +172,7 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
       description="Configure API credentials and settings for this communication channel."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saveMutation.isPending}>
+          <Button variant="outline" onClick={onClose} disabled={saveMutation.isPending}>
             Cancel
           </Button>
           <Button loading={saveMutation.isPending} onClick={handleSubmit}>
@@ -319,7 +319,7 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
 
         {provider === 'EMAIL_SMTP' && (
           <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 label="SMTP Host"
                 placeholder="smtp.mailgun.org"
@@ -352,7 +352,7 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
               </label>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 label="SMTP User"
                 placeholder="postmaster@mg.example.com"
@@ -371,7 +371,7 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
               />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 label="From Email"
                 type="email"
@@ -404,7 +404,7 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
               hint="Generate from your Resend.com dashboard."
               required
             />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 label="From Email"
                 type="email"

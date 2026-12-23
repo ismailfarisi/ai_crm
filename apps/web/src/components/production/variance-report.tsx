@@ -35,13 +35,13 @@ export function VarianceReport() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
             <label className="flex items-center gap-2">
               From
-              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border border-line bg-surface px-2 py-1.5 text-ink" />
+              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-xl border border-border-control bg-surface px-2 h-10 text-ink" />
             </label>
             <label className="flex items-center gap-2">
               To
-              <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border border-line bg-surface px-2 py-1.5 text-ink" />
+              <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-xl border border-border-control bg-surface px-2 h-10 text-ink" />
             </label>
-            <Link href="/production" className="rounded border border-line px-3 py-1.5 text-ink hover:bg-surface-sunk">
+            <Link href="/production" className="inline-flex h-10 items-center rounded-full border border-border-strong bg-surface px-4 text-ink hover:bg-surface-sunk">
               Board
             </Link>
           </div>

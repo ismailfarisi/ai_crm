@@ -9,6 +9,7 @@ import {
   type UserNotificationPreferencesPayload,
 } from '@saas/shared';
 import { Button } from '@/components/ui/button';
+import { SaveButton } from '@/components/ui/save-button';
 import { Input, Select } from '@/components/ui/field';
 import { Badge, PageHeader, Skeleton } from '@/components/ui/primitives';
 import {
@@ -194,6 +195,11 @@ function PreferencesForm({
   );
 }
 
+/** Whether saving would change anything; the order boxes were ticked in does not count. */
+function differs(a: Draft, b: Draft): boolean {
+  return JSON.stringify(fromDraft(a)) !== JSON.stringify(fromDraft(b));
+}
+
 function OwnPreferences({ view }: { view: PreferencesDto }) {
   const save = useSaveOwnNotificationPreferences();
   const reset = useResetOwnNotificationPreferences();
@@ -223,9 +229,9 @@ function OwnPreferences({ view }: { view: PreferencesDto }) {
       )}
       <PreferencesForm id="own" draft={draft} setDraft={setDraft} chatLinked={view.linkedChats.length > 0} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" loading={save.isPending}>
+        <SaveButton dirty={differs(draft, toDraft(view.effective))} loading={save.isPending}>
           Save
-        </Button>
+        </SaveButton>
         {view.own && (
           <Button type="button" variant="outline" loading={reset.isPending} onClick={() => reset.mutate()}>
             Use organisation default
@@ -273,9 +279,12 @@ function OrgDefault({ view }: { view: PreferencesDto }) {
           options={options.map((o) => ({ value: String(o.minutes), label: o.label }))}
         />
       </PreferencesForm>
-      <Button type="submit" loading={save.isPending}>
+      <SaveButton
+        dirty={differs(draft, toDraft(view.orgDefault)) || delay !== view.orgDefault.reminderDelayMinutes}
+        loading={save.isPending}
+      >
         Save default
-      </Button>
+      </SaveButton>
     </form>
   );
 }

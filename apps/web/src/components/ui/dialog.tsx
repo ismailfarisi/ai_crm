@@ -20,6 +20,26 @@ const SIZES = {
   lg: 'max-w-2xl',
 } as const;
 
+const FOOTER = cn(
+  'flex flex-wrap justify-end gap-2.5 border-t border-border/25 px-6 py-3.5',
+  // The muted wash, mixed to a solid so nothing shows through a pinned row.
+  'bg-[color-mix(in_oklab,var(--color-surface-muted)_30%,var(--color-surface))]',
+);
+
+/**
+ * The button row of a form that keeps its own submit button. Put it last in
+ * the form: it stays at the bottom of the dialog while the fields scroll, so
+ * it looks and behaves like `footer`. The negative offsets undo the padding of
+ * the dialog's body, which sticky positioning would otherwise stop short of.
+ */
+export function DialogActions({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div data-dialog-actions className={cn(FOOTER, 'sticky -bottom-5 z-10 -mx-6 -mb-5', className)}>
+      {children}
+    </div>
+  );
+}
+
 /**
  * Built on the native <dialog> element, so focus trapping, Esc handling and
  * inertness of the background come from the platform rather than a JS library.
@@ -79,16 +99,16 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           type="button"
           onClick={onClose}
           aria-label="Close dialog"
-          className="-mr-1 -mt-1 rounded-full p-1.5 text-ink-subtle transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
+          className="-mr-1 -mt-1 rounded-full p-2.5 text-ink-subtle sm:p-1.5 transition-colors hover:bg-surface-muted hover:text-ink cursor-pointer"
         >
           <X className="size-4" />
         </button>
       </div>
 
-      <div className="max-h-[65vh] overflow-y-auto px-6 py-5 scrollbar-thin">{children}</div>
+      <div className="max-h-[65vh] overflow-y-auto px-6 py-5 scrollbar-thin has-[[data-dialog-actions]]:scroll-pb-32">{children}</div>
 
       {footer && (
-        <div className="flex justify-end gap-2.5 border-t border-border/25 bg-surface-muted/30 px-6 py-3.5">
+        <div className={FOOTER}>
           {footer}
         </div>
       )}

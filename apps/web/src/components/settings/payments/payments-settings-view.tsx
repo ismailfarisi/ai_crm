@@ -112,7 +112,7 @@ function PaymentsSettingsForm({
           <h2 id="provider-heading" className="mb-4 text-sm font-semibold text-ink">
             Payment account
           </h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Provider"
               value={form.provider}
@@ -130,7 +130,7 @@ function PaymentsSettingsForm({
           </div>
 
           {form.provider === 'STRIPE' && (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 label="Secret key"
                 type="password"
@@ -202,7 +202,7 @@ function PaymentsSettingsForm({
           <h2 id="documents-heading" className="mb-4 text-sm font-semibold text-ink">
             Deposits and Pay buttons
           </h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Default deposit"
               type="number"

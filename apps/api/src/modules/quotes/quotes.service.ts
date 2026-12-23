@@ -36,6 +36,7 @@ import {
   addCalendarDays,
   documentDay,
   type QuoteLineItem,
+  type SalesTaxPreviewDto,
 } from '@saas/shared';
 import { carryProofsOver } from './quote-proofs.service';
 import { Quote, QuoteCreatedBy, QuoteStatus } from './entities/quote.entity';
@@ -228,6 +229,7 @@ export class QuotesService {
         tenantId,
         quote.items || [],
         quote.customerId,
+        quote.currency,
       );
       if (blockingQuoteViolations(violations).length) {
         permissions.push(PERMISSIONS.QUOTE_APPROVE_BELOW_MARGIN);
@@ -271,12 +273,13 @@ export class QuotesService {
     tenantId: string,
     items: QuoteLineItem[],
     customerId: string | null,
+    currency: string,
   ): Promise<{ items: QuoteLineItem[]; violations: GuardrailViolation[] }> {
     const {
       items: costed,
       violations,
       staleLineIds,
-    } = await this.costingService.recostLines(tenantId, items);
+    } = await this.costingService.recostLines(tenantId, items, currency);
     // Tax after cost: the customer's address picks the code, and the rate on
     // each line follows it. Margin is on the untaxed subtotal, so the
     // violations computed above do not change.
@@ -296,6 +299,20 @@ export class QuotesService {
     // sent: every save, from the editor, a chat skill, an agent or the API,
     // stores the subtotal the line's own quantity, price and discount give.
     return { items: withLineSubtotals(recosted), violations };
+  }
+
+  /** The tax a save will put on a quote's lines, for the editor to show first. */
+  salesTaxFor(
+    tenantId: string,
+    customerId: string | null,
+    catalogItemIds: string[],
+  ): Promise<SalesTaxPreviewDto> {
+    return this.taxService.salesTaxFor(tenantId, customerId, catalogItemIds);
+  }
+
+  /** What one unit of a currency is worth in another, to restate a quote. */
+  currencyFactor(tenantId: string, from: string, to: string): Promise<number> {
+    return this.costingService.currencyFactor(tenantId, from, to);
   }
 
   /**
@@ -393,6 +410,11 @@ export class QuotesService {
             (payload as { actorUserId?: string }).actorUserId,
           )
         : null;
+    // What the caller left out comes from the customer record, then the
+    // organisation: an API or chat quote with only a customer id used to go
+    // out as "General Customer", in USD, due on receipt, with no email.
+    const defaults = await this.newQuoteDefaults(tenantId, payload.customerId);
+    const currency = payload.currency || drafted?.currency || defaults.currency;
     const { items } = await this.recost(
       tenantId,
       drafted
@@ -401,12 +423,9 @@ export class QuotesService {
           ? keepStoredQuickCosts(payload.items || [], [])
           : payload.items || [],
       payload.customerId || null,
+      currency,
     );
     const totals = calculateQuoteTotals(items);
-    // What the caller left out comes from the customer record, then the
-    // organisation: an API or chat quote with only a customer id used to go
-    // out as "General Customer", in USD, due on receipt, with no email.
-    const defaults = await this.newQuoteDefaults(tenantId, payload.customerId);
 
     const fields = {
       tenantId,
@@ -422,7 +441,7 @@ export class QuotesService {
       validUntil: payload.validUntil ? new Date(payload.validUntil) : null,
       paymentTerms:
         payload.paymentTerms || defaults.paymentTerms || 'immediate',
-      currency: payload.currency || drafted?.currency || defaults.currency,
+      currency,
       prompt: payload.prompt || null,
       items,
       subtotalAmount: totals.subtotalAmount,
@@ -706,7 +725,12 @@ export class QuotesService {
         }
         // A new customer can mean a new tax treatment, so the lines are re-taxed
         // even when the items themselves were not sent.
-        if (payload.items !== undefined || payload.customerId !== undefined) {
+        // So can a new currency: the costs behind the lines are restated in it.
+        if (
+          payload.items !== undefined ||
+          payload.customerId !== undefined ||
+          payload.currency !== undefined
+        ) {
           // Someone who cannot see costs was sent the lines without their
           // costing, so their save must not wipe it.
           const sent =
@@ -717,6 +741,7 @@ export class QuotesService {
             tenantId,
             sent ?? quote.items ?? [],
             quote.customerId,
+            quote.currency,
           );
           quote.items = items;
           const totals = calculateQuoteTotals(items);
@@ -728,14 +753,22 @@ export class QuotesService {
 
         // Safe as a whole-entity save: `quote` was read under the lock in
         // this transaction, so every column it writes back is current.
-        const edits = payload.corrections === undefined ? null : validateCorrections(
-          beforeSnapshot, quote, payload.items, payload.corrections, actorUserId,
-        );
+        const edits =
+          payload.corrections === undefined
+            ? null
+            : validateCorrections(
+                beforeSnapshot,
+                quote,
+                payload.items,
+                payload.corrections,
+                actorUserId,
+              );
         const saved = await repo.save(quote);
         if (edits) {
           // Keep feedback off event snapshots and public documents. Replace
           // earlier votes on the same line and field under the quote lock.
-          await manager.query(`
+          await manager.query(
+            `
             UPDATE quotes SET ai_corrections = COALESCE((
               SELECT jsonb_agg(prior) FROM jsonb_array_elements(ai_corrections) prior
               WHERE NOT EXISTS (
@@ -885,6 +918,7 @@ export class QuotesService {
           tenantId,
           quote.items || [],
           quote.customerId,
+          quote.currency,
         );
         const totals = calculateQuoteTotals(items);
         await this.assertActorMayApprove(
@@ -1084,6 +1118,7 @@ export class QuotesService {
       tenantId,
       quote.items || [],
       quote.customerId,
+      quote.currency,
     );
     return { violations, totals: calculateQuoteTotals(items) };
   }

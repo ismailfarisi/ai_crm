@@ -16,6 +16,8 @@ interface AddLineFlowProps {
   onClose: () => void;
   onAddLines: (lines: QuoteLineItem[]) => void;
   currency?: string;
+  /** Catalog prices are kept in this one and converted when a line is added. */
+  baseCurrency?: string;
   /** The quote's customer: tooling they already own starts ticked. */
   customerId?: string | null;
 }
@@ -27,7 +29,7 @@ interface AddLineFlowProps {
  * configurator first. Either way the finished line comes back from
  * `/catalog/resolve-lines`, so the browser never invents a price or a cost.
  */
-export function AddLineFlow({ open, onClose, onAddLines, currency, customerId }: AddLineFlowProps) {
+export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency, customerId }: AddLineFlowProps) {
   const [template, setTemplate] = useState<ProductTemplateDto | null>(null);
   const canReadCustomer = useCan({ permission: PERMISSIONS.CUSTOMER_READ });
   const { data: ownedTooling } = useCustomerTooling(customerId, open && canReadCustomer);
@@ -57,6 +59,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, customerId }:
       }
 
       const resolved = await resolve({
+        currency,
         lines: [
           {
             kind: 'CATALOG_ITEM',
@@ -73,7 +76,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, customerId }:
         close();
       }
     },
-    [resolve, onAddLines, close],
+    [resolve, onAddLines, close, currency],
   );
 
   const handleAddConfigured = useCallback(
@@ -81,6 +84,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, customerId }:
       if (!template) return;
 
       const resolved = await resolve({
+        currency,
         lines: [
           {
             kind: 'TEMPLATE',
@@ -100,7 +104,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, customerId }:
         close();
       }
     },
-    [template, resolve, onAddLines, close],
+    [template, resolve, onAddLines, close, currency],
   );
 
   if (!open) return null;
@@ -125,7 +129,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, customerId }:
       open={open && !isLoadingTemplate}
       onClose={close}
       onChoose={handleChoose}
-      currency={currency}
+      currency={baseCurrency ?? currency}
     />
   );
 }

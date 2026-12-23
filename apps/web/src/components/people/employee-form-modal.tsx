@@ -12,7 +12,7 @@ import {
   type UpdateEmployeePayload,
   todayInDubai,
 } from '@saas/shared';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { CountrySelect } from '@/components/ui/country-select';
@@ -269,14 +269,14 @@ export function EmployeeFormModal({ open, onClose, existing, onSubmit, isLoading
           />
         </div>
 
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" data-testid="btn-submit-employee" loading={isLoading}>
             {existing ? 'Save' : 'Add'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

@@ -31,15 +31,16 @@ import type { CustomerQueryDto } from './dto/customer-query.dto';
 import { baseCurrencyFor } from '../finance/fx';
 
 /** The columns a customer list may be sorted by, keyed by the API's `sortBy`. */
-export const CUSTOMER_SORT_COLUMNS: Record<CustomerQueryDto['sortBy'], string> = {
-  createdAt: 'customer.createdAt',
-  updatedAt: 'customer.updatedAt',
-  companyName: 'customer.companyName',
-  contactName: 'customer.contactName',
-  city: 'customer.city',
-  country: 'customer.country',
-  currency: 'customer.currency',
-};
+export const CUSTOMER_SORT_COLUMNS: Record<CustomerQueryDto['sortBy'], string> =
+  {
+    createdAt: 'customer.createdAt',
+    updatedAt: 'customer.updatedAt',
+    companyName: 'customer.companyName',
+    contactName: 'customer.contactName',
+    city: 'customer.city',
+    country: 'customer.country',
+    currency: 'customer.currency',
+  };
 
 /**
  * The tooling a customer owns, read through any entity manager: the
@@ -179,8 +180,21 @@ export class CustomersService {
     const live = invoices.filter(
       (invoice) => invoice.status !== 'CANCELLED' && !invoice.voidedAt,
     );
+    // Totals in the currency the invoices are in, which need not be the one on
+    // the customer record. Several currencies cannot be added up as they are,
+    // so those are converted to base at the rate each was booked at.
+    const currencies = [...new Set(live.map((invoice) => invoice.currency))];
+    const mixed = currencies.length > 1;
+    const currency =
+      (mixed ? null : (currencies[0] ?? customer.currency)) ??
+      (await baseCurrencyFor(this.customers.manager, tenantId));
+    const inTotals = (invoice: Invoice, amount: number) =>
+      mixed ? round2(amount * (Number(invoice.fxRate) || 1)) : amount;
     const invoicedTotal = round2(
-      live.reduce((sum, invoice) => sum + Number(invoice.amount ?? 0), 0),
+      live.reduce(
+        (sum, invoice) => sum + inTotals(invoice, Number(invoice.amount ?? 0)),
+        0,
+      ),
     );
     // What is owed counts credit notes and refunds the way the receivables
     // ageing does: a negative balance is money owed back to the customer and
@@ -195,14 +209,15 @@ export class CustomersService {
             refundedAmount: Number(invoice.refundedAmount ?? 0),
           }).balance;
     const outstandingTotal = round2(
-      live.reduce((sum, invoice) => sum + owedOn(invoice), 0),
+      live.reduce(
+        (sum, invoice) => sum + inTotals(invoice, owedOn(invoice)),
+        0,
+      ),
     );
 
     return {
       customerId: customer.id,
-      currency:
-        customer.currency ??
-        (await baseCurrencyFor(this.customers.manager, tenantId)),
+      currency,
       quotes: quotes.map((quote) => ({
         id: quote.id,
         number: quote.quoteNumber,

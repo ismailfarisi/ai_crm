@@ -102,7 +102,7 @@ export function ConditionBuilder({ config, groups, onChange }: ConditionBuilderP
             aria-label="How the rules combine"
             value={state.match}
             onChange={(e) => write({ ...state, match: e.target.value === 'any' ? 'any' : 'all' })}
-            className="rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-ink bg-surface"
+            className="rounded-xl border border-border-control px-2 h-10 text-[11px] font-semibold text-ink bg-surface"
           >
             <option value="all">all of these are true</option>
             <option value="any">any of these is true</option>

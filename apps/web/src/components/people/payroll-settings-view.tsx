@@ -28,7 +28,7 @@ import {
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/field';
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyState, PageHeader, Skeleton } from '@/components/ui/primitives';
 import { useCan } from '@/lib/session-context';
@@ -272,14 +272,14 @@ function PensionSchemeModal({
             error={errors.maxSalary?.message}
           />
         </div>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={create.isPending || update.isPending}>
             {existing ? 'Save' : 'Add'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

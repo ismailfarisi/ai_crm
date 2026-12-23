@@ -219,7 +219,7 @@ export function PayrollLineEditor({
                   step={f.step}
                   value={values[f.key]}
                   onChange={(e) => onNumber(f.key, e.target.value)}
-                  className="w-20 rounded-lg border border-border/80 bg-surface px-2 py-1 text-right text-sm tabular-nums"
+                  className="w-20 rounded-xl border border-border-control bg-surface px-2 h-10 sm:h-9 text-right text-sm tabular-nums"
                 />
                 {f.key === 'bonusAmount' && (
                   <input
@@ -227,7 +227,7 @@ export function PayrollLineEditor({
                     placeholder="Label"
                     value={labels.bonusLabel}
                     onChange={(e) => onLabel('bonusLabel', e.target.value)}
-                    className="mt-1 w-20 rounded-lg border border-border/80 bg-surface px-2 py-1 text-xs"
+                    className="mt-1 w-20 rounded-xl border border-border-control bg-surface px-2 h-10 text-sm"
                   />
                 )}
                 {f.key === 'otherDeductionAmount' && (
@@ -236,7 +236,7 @@ export function PayrollLineEditor({
                     placeholder="Label"
                     value={labels.otherDeductionLabel}
                     onChange={(e) => onLabel('otherDeductionLabel', e.target.value)}
-                    className="mt-1 w-20 rounded-lg border border-border/80 bg-surface px-2 py-1 text-xs"
+                    className="mt-1 w-20 rounded-xl border border-border-control bg-surface px-2 h-10 text-sm"
                   />
                 )}
               </>

@@ -279,11 +279,21 @@ export const resolveLineSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** The currency of the quote the figures are for. The catalog's own is the base currency. */
+const quoteCurrency = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, 'Enter a 3-letter currency code')
+  .optional();
+
 export const resolveLinesSchema = z.object({
+  currency: quoteCurrency,
   lines: z.array(resolveLineSchema).min(1, 'Add at least one line').max(100),
 });
 
 export const priceBreaksSchema = z.object({
+  currency: quoteCurrency,
   parameters: z.record(z.string().max(60), parameterValue).default({}),
   quantities: z
     .array(z.coerce.number().int().positive().max(10_000_000))
@@ -332,6 +342,7 @@ export const quickCostInputSchema = z.object({
 });
 
 export const quickCostPreviewSchema = z.object({
+  currency: quoteCurrency,
   quickCost: quickCostInputSchema,
   quantity: z.coerce.number().positive().max(10_000_000),
   unitPrice: z.coerce.number().min(0).max(1_000_000_000).default(0),

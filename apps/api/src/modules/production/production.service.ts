@@ -22,6 +22,7 @@ import {
   DEFAULT_BOARD_COLUMNS,
   describeShortfall,
   materialShortfall,
+  untimedOperations,
   type MaterialShortfall,
   type WorkOrderCompletionDto,
   type WorkOrderShortIssue,
@@ -62,6 +63,8 @@ import {
 } from './entities/work-order.entity';
 import { ProductionBoardSetting } from './entities/production-board-settings.entity';
 import { ShopEventsService } from '@/common/events';
+import { fxRateFor } from '../finance/fx';
+import { goodPiecesByLine } from './good-pieces';
 
 const POSTGRES_UNIQUE_VIOLATION = '23505';
 const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -224,6 +227,14 @@ export class ProductionService {
    * planned and nothing plannable should not be able to say it is in
    * production at all.
    */
+  /** Good pieces per sales order line, for lines whose job has finished. */
+  async goodPieces(
+    tenantId: string,
+    salesOrderId: string,
+  ): Promise<Map<string, number>> {
+    return goodPiecesByLine(this.workOrders.manager, tenantId, salesOrderId);
+  }
+
   async countLive(tenantId: string, salesOrderId: string): Promise<number> {
     return this.workOrders.count({
       where: { tenantId, salesOrderId, status: Not('CANCELLED') },
@@ -393,6 +404,19 @@ export class ProductionService {
       'work_order_number',
     );
 
+    // The quote's cost is in the quote's currency; everything on a job is in
+    // base. With no rate it is left out rather than recorded as the wrong sum.
+    const quotedUnitCost = p.item.cost?.unitCost ?? null;
+    const quotedRate =
+      quotedUnitCost === null
+        ? 1
+        : await fxRateFor(manager, p.tenantId, p.order.currency).catch(
+            (error: unknown) => {
+              if (error instanceof BadRequestException) return null;
+              throw error;
+            },
+          );
+
     const estimated: CostSplit = {
       material: breakdown.materialCost,
       machine: breakdown.machineCost,
@@ -428,7 +452,10 @@ export class ProductionService {
         // The rate the estimate used — the template's own or the shop rate
         // at the time — so later changes to either leave this job alone.
         overheadPct: breakdown.overheadPct,
-        quotedUnitCost: p.item.cost?.unitCost ?? null,
+        quotedUnitCost:
+          quotedUnitCost === null || quotedRate === null
+            ? null
+            : quotedUnitCost * quotedRate,
         estimatedCost: estimated,
         createdById: p.actorId,
       }),
@@ -632,6 +659,9 @@ export class ProductionService {
         columnId: targetCol.id,
       };
       await manager.getRepository(WorkOrder).save(wo);
+      if (wo.status === 'IN_PROGRESS') {
+        await this.markOrderInProduction(manager, wo);
+      }
       if (wasPlanned && wo.status !== 'PLANNED') {
         await this.shopEvents?.emit('work_order.released', tenantId, wo.id, {
           manager,
@@ -687,6 +717,8 @@ export class ProductionService {
     actorId: string,
     input: {
       qtyCompleted: number | null;
+      /** Made and thrown away: their material is charged to the job too. */
+      qtyScrapped?: number;
       columnId?: string;
       backflush?: boolean;
       acceptShortIssue?: boolean;
@@ -707,6 +739,7 @@ export class ProductionService {
       const wo = await this.lock(manager, tenantId, id);
       this.assertTransition(wo, 'COMPLETE');
       await this.assertOrderNotCancelled(manager, wo, 'completed');
+      await this.markOrderInProduction(manager, wo);
 
       const ops = await manager.getRepository(WorkOrderOperation).find({
         where: { workOrderId: wo.id },
@@ -722,7 +755,12 @@ export class ProductionService {
       const mats = await manager.getRepository(WorkOrderMaterial).find({
         where: { workOrderId: wo.id },
       });
-      const shortfall = materialShortfall(mats, Number(wo.qty), qtyCompleted);
+      const shortfall = materialShortfall(
+        mats,
+        Number(wo.qty),
+        qtyCompleted,
+        input.qtyScrapped ?? 0,
+      );
       const backflushed: MaterialShortfall[] = [];
       let shortIssue: WorkOrderShortIssue | null = null;
       if (shortfall.length && input.backflush) {
@@ -783,6 +821,7 @@ export class ProductionService {
         skippedOperations,
         backflushed,
         shortIssue: shortIssue?.materials ?? [],
+        untimedOperations: untimedOperations(ops),
       };
 
       const wip = money(
@@ -1437,7 +1476,43 @@ export class ProductionService {
     if (wo.status === 'RELEASED') {
       wo.status = 'IN_PROGRESS';
       await manager.getRepository(WorkOrder).save(wo);
+      await this.markOrderInProduction(manager, wo);
     }
+  }
+
+  /**
+   * Work has begun, so its order is in production, however the job was
+   * raised: one planned from the order page and run on the floor used to
+   * leave the order "Open" and still asking for the job to be started.
+   *
+   * `OrdersService.cancel` locks the order and then its jobs; here the job is
+   * already locked, so waiting for the order could deadlock. A locked order is
+   * skipped, and the job's completion tries again.
+   */
+  private async markOrderInProduction(
+    manager: EntityManager,
+    wo: WorkOrder,
+  ): Promise<void> {
+    if (!wo.salesOrderId) return;
+    const orders = manager.getRepository(SalesOrder);
+    const order = await orders
+      .createQueryBuilder('o')
+      .setLock('pessimistic_write')
+      .setOnLocked('skip_locked')
+      .where('o.id = :id', { id: wo.salesOrderId })
+      .andWhere('o.tenantId = :tenantId', { tenantId: wo.tenantId })
+      .getOne();
+    if (order?.status !== 'OPEN') return;
+    await orders.update(
+      { id: order.id, tenantId: wo.tenantId },
+      { status: 'IN_PRODUCTION' },
+    );
+    await this.shopEvents?.emit(
+      'sales_order.in_production',
+      wo.tenantId,
+      order.id,
+      { manager },
+    );
   }
 
   private assertTransition(wo: WorkOrder, to: WorkOrder['status']): void {

@@ -1596,6 +1596,17 @@ export class DocumentPdfRendererService {
               money(docData.totals.amountPaid, docData.currency),
             );
           }
+          // Shown whenever there is one: total less paid is not the balance
+          // due without it.
+          if (
+            config.totals.showBalanceDue &&
+            (docData.totals.credited ?? 0) > 0
+          ) {
+            renderTotalLine(
+              `${L('credited')}${colon}`,
+              ltr(`-${money(docData.totals.credited, docData.currency)}`),
+            );
+          }
           if (
             config.totals.showBalanceDue &&
             docData.totals.balanceDue != null
@@ -2483,6 +2494,9 @@ export class DocumentPdfRendererService {
         t.amountPaid != null
       ) {
         totalRow('Paid to Date', money(t.amountPaid ?? 0));
+      }
+      if ((t.credited ?? 0) > 0) {
+        totalRow('Credit Notes', money(-t.credited!));
       }
       if (t.balanceDue != null) {
         totalRow('Balance Due', money(t.balanceDue));

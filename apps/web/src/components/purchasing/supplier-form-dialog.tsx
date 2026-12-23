@@ -177,7 +177,7 @@ export function SupplierFormDialog({ open, onClose, supplier }: SupplierFormDial
       }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="supplier-form" loading={isSubmitting}>
@@ -194,7 +194,7 @@ export function SupplierFormDialog({ open, onClose, supplier }: SupplierFormDial
           {...register('companyName')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Contact name"
             error={errors.contactName?.message}
@@ -203,7 +203,7 @@ export function SupplierFormDialog({ open, onClose, supplier }: SupplierFormDial
           <Input label="Email" type="email" error={errors.email?.message} {...register('email')} />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="Phone" type="tel" error={errors.phone?.message} {...register('phone')} />
           <Input
             label={isUae ? 'TRN' : orgIsUae ? 'Tax ID' : 'Tax ID / VAT'}
@@ -224,7 +224,7 @@ export function SupplierFormDialog({ open, onClose, supplier }: SupplierFormDial
           {...register('addressLine2')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input label="City" error={errors.city?.message} {...register('city')} />
           <Input
             label="Postal code"
@@ -246,7 +246,7 @@ export function SupplierFormDialog({ open, onClose, supplier }: SupplierFormDial
         </div>
 
         {orgIsUae && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="VAT status"
               options={VAT_STATUS_OPTIONS}
@@ -274,7 +274,7 @@ export function SupplierFormDialog({ open, onClose, supplier }: SupplierFormDial
           </p>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input
             label="Currency"
             placeholder={baseCurrency || undefined}

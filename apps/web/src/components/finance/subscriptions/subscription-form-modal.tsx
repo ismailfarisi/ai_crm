@@ -15,7 +15,7 @@ import {
   type RecurringInterval,
   todayInDubai,
 } from '@saas/shared';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { useCan } from '@/lib/session-context';
@@ -276,14 +276,14 @@ export function SubscriptionFormModal({
           </span>
         </label>
 
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" data-testid="btn-cancel-subscription" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" data-testid="btn-cancel-subscription" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" data-testid="btn-submit-subscription" loading={isLoading}>
             {existing ? 'Save' : 'Create'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

@@ -29,11 +29,23 @@ export function humaniseColumnId(id: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The `title` of a `DataTableColumnHeader`, so a card says "On hand" as the table does. */
+function headerTitle<T>(header: unknown, column: Column<T, unknown>): string | undefined {
+  if (typeof header !== 'function') return undefined;
+  try {
+    const element = header({ column }) as { props?: { title?: unknown } } | null;
+    const title = element?.props?.title;
+    return typeof title === 'string' && title ? title : undefined;
+  } catch {
+    // A header that needs more of the table than its column has no plain title.
+    return undefined;
+  }
+}
+
 /**
  * The name a column goes by outside its header cell: on a phone card and in
- * the Columns menu. Most headers are components (a sortable button), so the
- * text can't be read off them; `meta.label` names the column explicitly, and
- * the id is spelled out in words as a fallback rather than shown raw
+ * the Columns menu. `meta.label` names the column explicitly, then the
+ * header's own text or title, and the id is spelled out in words as a fallback rather than shown raw
  * ("CUSTOMERNAME", "TOTALAMOUNT" on every card).
  */
 export function columnLabel<T>(column: Column<T, unknown>): string {
@@ -41,5 +53,7 @@ export function columnLabel<T>(column: Column<T, unknown>): string {
   const label = (def.meta as { label?: string } | undefined)?.label;
   if (label) return label;
   if (typeof def.header === 'string') return def.header;
+  const title = headerTitle(def.header, column);
+  if (title) return title;
   return humaniseColumnId(column.id);
 }

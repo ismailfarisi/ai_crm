@@ -11,6 +11,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Res,
   StreamableFile,
 } from '@nestjs/common';
@@ -27,6 +28,7 @@ import {
   QuoteLineItem,
   QuoteStatus as SharedQuoteStatus,
   RecordInvoicePaymentPayload,
+  type SalesTaxPreviewDto,
   stripLineCosts,
   stripTotalsCosts,
   markQuoteAcceptedSchema,
@@ -39,7 +41,7 @@ import {
 import { CurrentUser, RequirePermissions } from '@/common/decorators';
 import { z } from 'zod';
 import { QuoteCostCheckService } from './quote-cost-check.service';
-import { zodBody } from '@/common/pipes/zod-validation.pipe';
+import { zodBody, zodQuery } from '@/common/pipes/zod-validation.pipe';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
 import { QuotesService } from './quotes.service';
 import { QuoteAcceptanceService } from './quote-acceptance.service';
@@ -119,6 +121,28 @@ const recostSchema = z.object({
   mode: z.enum(['COSTS', 'COSTS_AND_PRICES']),
 });
 
+const salesTaxQuerySchema = z.object({
+  customerId: z.uuid().optional(),
+  /** Comma-separated. */
+  catalogItemIds: z
+    .string()
+    .default('')
+    .transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.uuid()).max(100)),
+});
+type SalesTaxQuery = z.output<typeof salesTaxQuerySchema>;
+
+const currencyCode = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, 'Enter a 3-letter currency code');
+const currencyFactorQuerySchema = z.object({
+  from: currencyCode,
+  to: currencyCode,
+});
+type CurrencyFactorQuery = z.output<typeof currencyFactorQuerySchema>;
+
 @ApiTags('quotes')
 @Controller()
 export class QuotesController {
@@ -165,6 +189,43 @@ export class QuotesController {
     @Body(zodBody(recostSchema)) body: { mode: QuoteRecostMode },
   ): Promise<Quote> {
     return this.costChecks.recost(user.organizationId, id, body.mode, user.id);
+  }
+
+  @Get('quotes/sales-tax')
+  @RequirePermissions(PERMISSIONS.QUOTE_READ)
+  @ApiOperation({
+    summary: 'The tax a save will put on a quote’s lines',
+    description:
+      'From the customer’s address and the tax rules, or the catalog item’s own code. Null where nothing decides and the rate is chosen by hand.',
+  })
+  salesTax(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(salesTaxQuerySchema)) query: SalesTaxQuery,
+  ): Promise<SalesTaxPreviewDto> {
+    return this.quotesService.salesTaxFor(
+      user.organizationId,
+      query.customerId ?? null,
+      query.catalogItemIds,
+    );
+  }
+
+  @Get('quotes/currency-factor')
+  @RequirePermissions(PERMISSIONS.QUOTE_READ)
+  @ApiOperation({
+    summary: 'What one unit of a currency is worth in another today',
+    description: 'Used to restate a quote’s prices when its currency changes.',
+  })
+  async currencyFactor(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(currencyFactorQuerySchema)) query: CurrencyFactorQuery,
+  ): Promise<{ factor: number }> {
+    return {
+      factor: await this.quotesService.currencyFactor(
+        user.organizationId,
+        query.from,
+        query.to,
+      ),
+    };
   }
 
   @Get('quotes/next-number')
@@ -262,7 +323,10 @@ export class QuotesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateQuoteDto,
   ): Promise<Quote> {
-    if (dto.corrections !== undefined && !user.permissions.includes(PERMISSIONS.QUOTE_READ)) {
+    if (
+      dto.corrections !== undefined &&
+      !user.permissions.includes(PERMISSIONS.QUOTE_READ)
+    ) {
       throw new ForbiddenException();
     }
     return withCostsFor(
@@ -567,7 +631,7 @@ function canSeeCost(user: AuthenticatedUser): boolean {
  * their cost, cost breakdown and quick costing before they leave the server.
  */
 function withCostsFor(user: AuthenticatedUser, quote: Quote): Quote {
-  if (Object.hasOwn(quote, "aiCorrections")) {
+  if (Object.hasOwn(quote, 'aiCorrections')) {
     quote = { ...quote };
     delete quote.aiCorrections;
   }

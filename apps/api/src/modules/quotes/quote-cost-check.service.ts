@@ -97,6 +97,7 @@ export class QuoteCostCheckService {
       const { templatePrices } = await this.costing.recostLines(
         tenantId,
         items,
+        quote.currency,
       );
       items = items.map((line) =>
         templatePrices[line.id] != null
@@ -127,7 +128,11 @@ export class QuoteCostCheckService {
     quote: Quote,
   ): Promise<QuoteCostCheck> {
     const items = quote.items ?? [];
-    const today = await this.costing.recostLines(tenantId, items);
+    const today = await this.costing.recostLines(
+      tenantId,
+      items,
+      quote.currency,
+    );
     const byId = new Map(today.items.map((l) => [l.id, l]));
     const stale = new Set(today.staleLineIds);
 

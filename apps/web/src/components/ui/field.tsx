@@ -1,4 +1,5 @@
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const CONTROL_BASE =
@@ -149,22 +150,28 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
       htmlFor={fieldId}
       className={containerClassName}
     >
-      <select
-        ref={ref}
-        id={fieldId}
-        required={required}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error || hint ? `${fieldId}-message` : undefined}
-        className={controlClasses(!!error, 'h-10 appearance-none pr-8', className)}
-        {...props}
-      >
-        {placeholder && <option value="">{placeholder}</option>}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <div className="relative">
+        <select
+          ref={ref}
+          id={fieldId}
+          required={required}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error || hint ? `${fieldId}-message` : undefined}
+          className={controlClasses(!!error, 'h-10 appearance-none pr-8', className)}
+          {...props}
+        >
+          {placeholder && <option value="">{placeholder}</option>}
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted"
+          aria-hidden
+        />
+      </div>
     </FieldShell>
   );
 });

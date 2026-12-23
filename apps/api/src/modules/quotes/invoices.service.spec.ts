@@ -528,6 +528,24 @@ describe('InvoicesService', () => {
       ]);
     });
 
+    it('hands the renderer the credit that explains the balance due', async () => {
+      invoiceRepo.findOne = jest.fn().mockResolvedValue({
+        ...baseInvoice(),
+        amount: 4908.75,
+        paidAmount: 2000,
+        creditedAmount: 198.18,
+        refundedAmount: 100,
+      });
+      await service.getPdf(tenantId, invoiceId);
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.totals).toMatchObject({
+        total: 4908.75,
+        amountPaid: 2000,
+        credited: 98.18,
+        balanceDue: 2810.57,
+      });
+    });
+
     it('falls back to DEFAULT_DOCUMENT_TEMPLATE_CONFIG when no custom template is resolved', async () => {
       const invoice = baseInvoice();
       invoiceRepo.findOne = jest.fn().mockResolvedValue(invoice);

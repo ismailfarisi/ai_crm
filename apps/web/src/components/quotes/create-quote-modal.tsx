@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { User, Plus, Trash2, PenLine } from 'lucide-react';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/field';
 import type { CreateQuotePayload, QuoteItem } from '@/hooks/use-quotes';
@@ -276,14 +276,14 @@ export function CreateQuoteModal({ open, onClose, onSubmit }: CreateQuoteModalPr
             </div>
           )}
 
-          <div className="mt-6 flex justify-end gap-2 border-t border-border pt-4">
+          <DialogActions>
             <Button type="button" variant="outline" onClick={handleClose} disabled={loading}>
               Cancel
             </Button>
             <Button type="submit" loading={loading}>
               {tab === 'ai' ? 'Generate AI Draft' : 'Create Quote'}
             </Button>
-          </div>
+          </DialogActions>
         </form>
       </div>
     </Dialog>

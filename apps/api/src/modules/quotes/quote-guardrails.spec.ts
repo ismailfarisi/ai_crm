@@ -89,6 +89,7 @@ describe('QuotesService — margin guardrails', () => {
       id: quoteId,
       tenantId,
       status: QuoteStatus.AWAITING_APPROVAL,
+      currency: 'USD',
       items: [SPOOFED_LINE],
       workflowId: `quote-${quoteId}`,
       totalAmount: 1250,
@@ -301,9 +302,12 @@ describe('QuotesService — margin guardrails', () => {
         approverId,
       );
 
-      expect(costingService.recostLines).toHaveBeenCalledWith(tenantId, [
-        SPOOFED_LINE,
-      ]);
+      expect(costingService.recostLines).toHaveBeenCalledWith(
+        tenantId,
+        [SPOOFED_LINE],
+        // In the quote's own currency, or the margin is judged against the wrong cost.
+        'USD',
+      );
       expect(quoteRepo.update).toHaveBeenCalledWith(
         { id: quoteId, tenantId },
         expect.objectContaining({ totalAmount: 1250 }),

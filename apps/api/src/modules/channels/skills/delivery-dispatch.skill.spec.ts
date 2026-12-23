@@ -398,6 +398,7 @@ describe('DeliveryDispatchSkill', () => {
         carrier: null,
         trackingReference: null,
         notes: null,
+        allowMoreThanMade: false,
       },
     );
     expect(deliveryNotesService.dispatch).toHaveBeenCalledWith(

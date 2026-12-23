@@ -62,7 +62,7 @@ export function StockActionsDialog({ open, onClose, item, mode }: StockActionsDi
         description="Leave both blank to switch the low-stock check off for this material."
         footer={
           <>
-            <Button variant="secondary" onClick={close}>
+            <Button variant="outline" onClick={close}>
               Cancel
             </Button>
             <Button
@@ -119,7 +119,7 @@ export function StockActionsDialog({ open, onClose, item, mode }: StockActionsDi
       description={`${item.qtyOnHand} ${item.uom.toLowerCase()} on record at ${item.avgUnitCost.toFixed(4)} each.`}
       footer={
         <>
-          <Button variant="secondary" onClick={close}>
+          <Button variant="outline" onClick={close}>
             Cancel
           </Button>
           <Button

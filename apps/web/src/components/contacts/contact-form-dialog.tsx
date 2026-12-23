@@ -122,7 +122,7 @@ export function ContactFormDialog({ open, onClose, contact, teamMembers = [] }: 
       }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="contact-form" loading={isSubmitting}>
@@ -132,7 +132,7 @@ export function ContactFormDialog({ open, onClose, contact, teamMembers = [] }: 
       }
     >
       <form id="contact-form" onSubmit={onSubmit} className="space-y-4" noValidate>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="First name"
             required
@@ -147,17 +147,17 @@ export function ContactFormDialog({ open, onClose, contact, teamMembers = [] }: 
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="Email" type="email" error={errors.email?.message} {...register('email')} />
           <Input label="Phone" type="tel" error={errors.phone?.message} {...register('phone')} />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="Company" error={errors.company?.message} {...register('company')} />
           <Input label="Job title" error={errors.jobTitle?.message} {...register('jobTitle')} />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Select
             label="Status"
             error={errors.status?.message}

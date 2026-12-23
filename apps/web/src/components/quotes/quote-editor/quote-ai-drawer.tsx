@@ -255,7 +255,7 @@ export function QuoteAiDrawer({
             )}
             <div className="space-y-2">
               <p className="text-xs font-semibold text-ink-muted">Start from an example</p>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {EXAMPLES.map((example) => (
                   <button
                     key={example.title}

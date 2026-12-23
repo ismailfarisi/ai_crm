@@ -291,7 +291,7 @@ function PeriodLockCard() {
             value={date}
             onChange={(e) => setDate(e.target.value)}
           />
-          <Button type="submit" size="sm" disabled={!date} loading={setLock.isPending && !!date}>
+          <Button type="submit" variant="outline" disabled={!date} loading={setLock.isPending && !!date}>
             <Lock className="size-4" />
             Lock
           </Button>
@@ -393,7 +393,7 @@ function JournalDialog({ accounts, onClose }: { accounts: LedgerAccountDto[]; on
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[10rem_1fr]">
           <Input label="Date" type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required />
           <Input
             label="Narrative"

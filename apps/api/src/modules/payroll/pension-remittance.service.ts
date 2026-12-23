@@ -27,6 +27,7 @@ import { POSTED_RUN_STATUSES } from './advances.service';
 import { lockGratuityOpening } from './gratuity.service';
 import { periodLabel } from './payroll-runs.service';
 import type { PayrollActor } from './payroll-posting.service';
+import { assertCashCovers } from '../finance/cash-balance';
 
 const dayToDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 const todayUtc = () => dayToDate(new Date().toISOString().slice(0, 10));
@@ -92,7 +93,9 @@ export class PensionRemittanceService {
           throw new ConflictException(`Approve payroll for ${label} first`);
         }
         if (await this.liveRemittance(manager, tenantId, period)) {
-          throw new ConflictException(`Pension for ${label} is already remitted`);
+          throw new ConflictException(
+            `Pension for ${label} is already remitted`,
+          );
         }
         const lines = await manager
           .getRepository(PayrollRunLine)
@@ -177,6 +180,7 @@ export class PensionRemittanceService {
             createdById: actor.userId,
           }),
         );
+        await assertCashCovers(manager, tenantId, account, amount);
         await manager.query(
           `UPDATE "finance_accounts" SET "balance" = "balance" - $1, "updatedAt" = now()
            WHERE "id" = $2 AND "tenantId" = $3`,
@@ -217,7 +221,9 @@ export class PensionRemittanceService {
         where: { id: live.journalEntryId, tenantId },
       });
       if (!original) {
-        throw new NotFoundException('Journal entry for the remittance not found');
+        throw new NotFoundException(
+          'Journal entry for the remittance not found',
+        );
       }
       const description = `Void of pension remittance (${periodLabel(period)})`;
       const resolved = await this.ledger.resolveLines(
@@ -295,7 +301,9 @@ export class PensionRemittanceService {
 
   private assertCanPay(actor: PayrollActor): void {
     if (!actor.permissions.includes(PERMISSIONS.PAYROLL_PAY)) {
-      throw new ForbiddenException('You do not have permission to remit pension.');
+      throw new ForbiddenException(
+        'You do not have permission to remit pension.',
+      );
     }
   }
 

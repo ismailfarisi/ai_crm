@@ -95,23 +95,21 @@ export function AccountsView() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               data-testid="accounts-transfer-funds-btn"
               onClick={() => handleOpenTransfer()}
               className="font-semibold shadow-2xs"
             >
-              <ArrowLeftRight className="size-3.5" />
+              <ArrowLeftRight className="size-4" />
               Transfer money
             </Button>
             <Button
               type="button"
               variant="primary"
-              size="sm"
               data-testid="accounts-new-account-btn"
               onClick={() => setIsNewAccountModalOpen(true)}
               className="font-semibold shadow-xs"
             >
-              <Plus className="size-3.5" />
+              <Plus className="size-4" />
               New account
             </Button>
           </div>
@@ -153,6 +151,7 @@ export function AccountsView() {
       <AccountBalanceGrid
         accounts={accounts}
         isLoading={isLoading}
+        showActions={false}
         onTransfer={handleOpenTransfer}
         onNewAccount={() => setIsNewAccountModalOpen(true)}
         onMakeDefault={(id) => updateAccountMutation.mutate({ id, isDefault: true })}

@@ -27,12 +27,14 @@ export function ViewToolbar({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-2 px-1 mb-3">
       {/* Left: View Switcher & Search */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center rounded-lg border border-border/60 bg-surface-muted/40 p-0.5">
+      <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1">
+        <div className="flex items-center shrink-0 rounded-full border border-border-strong bg-surface-muted/40 p-0.5">
           <button
             type="button"
             onClick={() => onViewTypeChange('table')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+            aria-label="Table"
+            aria-pressed={viewType === 'table'}
+            className={`flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer ${
               viewType === 'table' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
             }`}
           >
@@ -42,7 +44,9 @@ export function ViewToolbar({
           <button
             type="button"
             onClick={() => onViewTypeChange('kanban')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+            aria-label="Pipeline"
+            aria-pressed={viewType === 'kanban'}
+            className={`flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer ${
               viewType === 'kanban' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
             }`}
           >
@@ -51,14 +55,15 @@ export function ViewToolbar({
           </button>
         </div>
 
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-ink-subtle" />
+        <div className="relative min-w-0 flex-1 sm:flex-none">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-subtle" />
           <input
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
+            aria-label="Search"
             placeholder="Search..."
-            className="pl-8 pr-3 py-1 text-xs bg-surface border border-border/60 rounded-md outline-none focus:border-brand w-48 sm:w-64 transition"
+            className="h-10 w-full rounded-full border border-border-control bg-surface pl-9 pr-3 text-sm text-ink placeholder:text-ink-subtle focus:border-brand-ring focus:outline-hidden focus:ring-1 focus:ring-brand-ring sm:w-64"
           />
         </div>
       </div>

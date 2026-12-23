@@ -160,8 +160,7 @@ export function ColumnModal({
         <>
           <Button
             type="button"
-            variant="ghost"
-            size="sm"
+            variant="outline"
             onClick={onClose}
             disabled={isSaving}
           >

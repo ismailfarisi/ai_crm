@@ -141,7 +141,7 @@ function ReviewDialog({
       description={fileName ? `From ${fileName}. Nothing is saved until you save the bill.` : undefined}
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
           <Button disabled={notInvoice || !!result.duplicateOf || !orderId} onClick={() => onContinue(orderId)}>
@@ -189,7 +189,7 @@ function ReviewDialog({
         )}
 
         {!notInvoice && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               id="capture-supplier"
               label="Supplier"

@@ -82,7 +82,7 @@ const QUERY_KEYS = [
   'quotes', 'quote', 'invoices', 'invoice', 'invoicePayments', 'catalogItems',
   'catalogItemsAll', 'catalogMaterials',
   'materialCosts',
-  'quoteCostChanges',
+  'quoteSalesTax', 'quoteCostChanges',
   'quoteCostCheck', 'catalogWorkCenters', 'catalogTooling',
   'catalogTemplates', 'catalogTemplate', 'catalogStarterTemplates', 'costingPolicy', 'quickCostOptions', 'quoteGuardrails',
   'quotingPlaybook', 'boughtInParts',

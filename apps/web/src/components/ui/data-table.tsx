@@ -300,7 +300,7 @@ export function DataTable<TData, TValue>({
         table={table}
         globalFilter={searchValue}
         setGlobalFilter={setSearchValue}
-        viewMode={viewMode}
+        activeView={activeView}
         setViewMode={setViewMode}
         density={density}
         setDensity={setDensity}
@@ -338,7 +338,7 @@ export function DataTable<TData, TValue>({
                       key={header.id}
                       className={`px-4 ${
                         density === 'compact' ? 'py-2' : 'py-3'
-                      } text-xs font-semibold text-ink-muted/80 uppercase tracking-wider select-none`}
+                      } text-xs font-semibold text-ink-muted uppercase tracking-wider select-none`}
                     >
                       {header.isPlaceholder
                         ? null

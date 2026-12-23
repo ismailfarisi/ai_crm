@@ -252,7 +252,7 @@ export function BillDetail({ id }: { id: string }) {
         </section>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Can permission={PERMISSIONS.BILL_UPDATE}>
           {(allowed) => <AttachmentsPanel ownerType="BILL" ownerId={id} canEdit={allowed} />}
         </Can>
@@ -267,7 +267,7 @@ export function BillDetail({ id }: { id: string }) {
         description={`${money(outstanding)} ${bill.currency} outstanding.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPaying(false)}>
+            <Button variant="outline" onClick={() => setPaying(false)}>
               Cancel
             </Button>
             <Button
@@ -302,7 +302,7 @@ export function BillDetail({ id }: { id: string }) {
               id="pay-account"
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
-              className="w-full rounded border border-line bg-surface px-3 py-2 text-ink"
+              className="w-full rounded-xl border border-border-control bg-surface px-3 h-10 text-ink"
             >
               <option value="">Choose an account…</option>
               {accounts.map((a) => (
@@ -349,7 +349,7 @@ export function BillDetail({ id }: { id: string }) {
         title={`Dispute ${bill.billNumber}`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDisputing(false)}>
+            <Button variant="outline" onClick={() => setDisputing(false)}>
               Cancel
             </Button>
             <Button

@@ -245,7 +245,7 @@ export function DocumentTemplateSheet({
       )}
 
       {/* 2. Parties / Addresses Section */}
-      <div className="grid sm:grid-cols-2 gap-4 text-xs pt-1 print:break-inside-avoid">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-1 print:break-inside-avoid">
         <div className="rounded-lg bg-slate-50/80 p-3.5 border border-slate-200/80">
           <p
             className="text-[11px] font-bold uppercase tracking-wider mb-1"
@@ -485,6 +485,13 @@ export function DocumentTemplateSheet({
               <span className="tabular-nums">
                 {formatDocCurrency(data.totals?.amountPaid, currency)}
               </span>
+            </div>
+          )}
+
+          {config.totals?.showBalanceDue && (data.totals?.credited ?? 0) > 0 && (
+            <div className="flex justify-between text-slate-600 text-[11px]">
+              <span>Credit Notes:</span>
+              <span className="tabular-nums">-{formatDocCurrency(data.totals?.credited, currency)}</span>
             </div>
           )}
 

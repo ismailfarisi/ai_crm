@@ -11,9 +11,9 @@ vi.mock('@/hooks/use-customers', () => ({
 }));
 
 // `loaded: false` is the organization query still pending, or refused.
-const org = vi.hoisted(() => ({ country: 'AE' as string | null, loaded: true }));
+const org = vi.hoisted(() => ({ country: 'AE' as string | null, baseCurrency: 'AED', loaded: true }));
 vi.mock('@/hooks/use-organization', () => ({
-  useOrganization: () => ({ data: org.loaded ? { country: org.country } : undefined }),
+  useOrganization: () => ({ data: org.loaded ? { country: org.country, baseCurrency: org.baseCurrency } : undefined }),
 }));
 
 beforeEach(() => {
@@ -64,8 +64,25 @@ describe('CustomerFormDialog VAT fields', () => {
     fireEvent.change(screen.getByLabelText('VAT status'), { target: { value: 'REGISTERED' } });
 
     expect(
-      screen.getByText('Invoices to this customer cannot be issued until a TRN is added.'),
+      screen.getByText(
+        'Add their TRN: tax invoices to a registered customer must show it, and it will be missing until you do.',
+      ),
     ).toBeDefined();
+  });
+
+  it('starts in the currency the business keeps its books in', () => {
+    open();
+    expect((screen.getByLabelText('Currency') as HTMLInputElement).value).toBe('AED');
+  });
+
+  it('fills the currency in when the organization arrives late, unless one was typed', () => {
+    org.loaded = false;
+    const { rerender } = render(<CustomerFormDialog open onClose={() => {}} />);
+    const currency = () => screen.getByLabelText('Currency') as HTMLInputElement;
+    expect(currency().value).toBe('');
+    org.loaded = true;
+    rerender(<CustomerFormDialog open onClose={() => {}} />);
+    expect(currency().value).toBe('AED');
   });
 
   it('sends no emirate after switching from the UAE to another country', async () => {

@@ -71,3 +71,49 @@ describe('OrderCostService bought-in cost', () => {
     ]);
   });
 });
+
+/** Planning a job is not spending: the die and overhead count once work begins. */
+describe('OrderCostService production cost', () => {
+  const costOf = async (
+    ops: Record<string, unknown>[],
+    materials: Record<string, unknown>[] = [],
+  ) => {
+    const manager: any = {
+      getRepository: (entity: any) => ({
+        find: async () =>
+          ({
+            WorkOrder: [{ id: 'wo-1', status: 'IN_PROGRESS', qty: 500 }],
+            WorkOrderOperation: ops,
+            WorkOrderMaterial: materials,
+          })[entity.name as string] ?? [],
+      }),
+    };
+    const jobCost = {
+      costFor: jest.fn(async () => ({
+        cost: { material: 0, labor: 0, machine: 0, tooling: 650, overhead: 78 },
+      })),
+    };
+    const service = new OrderCostService(
+      {} as any,
+      jobCost as any,
+      {} as any,
+      {} as any,
+    );
+    return (service as any).productionCost(manager, tenantId, 'so-1');
+  };
+
+  it('counts nothing for a job nobody has started', async () => {
+    const cost = await costOf([{ status: 'PENDING', actualMinutes: 0 }]);
+    expect(cost).toEqual({
+      material: 0,
+      labour: 0,
+      machineAndOverhead: 0,
+      count: 1,
+    });
+  });
+
+  it('counts the tooling and overhead once work begins', async () => {
+    const cost = await costOf([{ status: 'DONE', actualMinutes: 30 }]);
+    expect(cost.machineAndOverhead).toBe(728);
+  });
+});

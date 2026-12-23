@@ -113,7 +113,7 @@ export function TeamsView() {
           description="Create a team to give a manager a scoped view of their members' contacts."
           action={
             <Can permission={PERMISSIONS.USER_UPDATE}>
-              <Button onClick={() => setCreating(true)}>
+              <Button variant="outline" onClick={() => setCreating(true)}>
                 <Plus className="size-4" />
                 New team
               </Button>
@@ -121,7 +121,7 @@ export function TeamsView() {
           }
         />
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
           {teams.map((team) => {
             const teamMembers = (members ?? []).filter((m) => m.teamId === team.id);
             const isMyTeam = team.lead?.id === session.user.id;
@@ -179,7 +179,7 @@ export function TeamsView() {
                   {canManage && members && (
                     <select
                       aria-label={`Team lead for ${team.name}`}
-                      className="h-9 w-full rounded-lg border border-border bg-surface px-2 text-sm"
+                      className="h-9 w-full rounded-xl border border-border-control bg-surface px-2 text-sm"
                       value={team.lead?.id ?? ''}
                       onChange={(event) =>
                         assignLead.mutate({ id: team.id, leadId: event.target.value || null })
@@ -227,7 +227,7 @@ export function TeamsView() {
         description="A team leader (manager) sees the contacts owned by their team's members."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreating(false)}>
+            <Button variant="outline" onClick={() => setCreating(false)}>
               Cancel
             </Button>
             <Button
@@ -255,7 +255,7 @@ export function TeamsView() {
         title="Rename team"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setRenameTarget(null)}>
+            <Button variant="outline" onClick={() => setRenameTarget(null)}>
               Cancel
             </Button>
             <Button
@@ -283,7 +283,7 @@ export function TeamsView() {
         description={`${pendingDelete?.name ?? ''} will be removed. Members keep their accounts and are unassigned.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
               Cancel
             </Button>
             <Button

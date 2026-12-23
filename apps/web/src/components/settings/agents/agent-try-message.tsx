@@ -96,7 +96,7 @@ export function AgentTryMessage() {
         </div>
 
         <form
-          className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]"
           onSubmit={(e) => {
             e.preventDefault();
             if (body.trim()) test.mutate();
@@ -140,7 +140,7 @@ export function AgentTryMessage() {
                 onChange={(e) => setAsCustomerId(e.target.value)}
               />
             )}
-            <Button type="submit" loading={test.isPending} disabled={!body.trim()} className="w-full">
+            <Button type="submit" variant="outline" loading={test.isPending} disabled={!body.trim()} className="w-full">
               See what happens
             </Button>
           </div>

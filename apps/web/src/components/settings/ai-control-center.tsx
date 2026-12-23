@@ -33,14 +33,14 @@ export function AiControlCenter() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">AI control center</h1>
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Reporting period" className="rounded-lg border bg-surface px-3 py-2"
+          <select aria-label="Reporting period" className="h-10 rounded-xl border border-border-control bg-surface px-3"
             value={period} onChange={e => setPeriod(e.target.value as AiReportPeriod)}>
             <option value="month">This month (UTC)</option>
             <option value="7d">Last 7 days</option>
             <option value="30d">Last 30 days</option>
           </select>
           <button type="button" disabled={report.isFetching || budget.isFetching}
-            className="rounded-lg border px-3 py-2 font-medium disabled:opacity-50"
+            className="h-10 rounded-full border border-border-strong bg-surface px-4 font-medium hover:bg-surface-muted disabled:opacity-50"
             onClick={() => { void report.refetch(); void budget.refetch(); }}>Refresh</button>
         </div>
       </div>
@@ -100,7 +100,7 @@ export function AiReport({ report }: { report: AiControlReport }) {
           </div>
         </>}
       </div>
-      {quotes && <div className="grid gap-3 lg:grid-cols-2">
+      {quotes && <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div className={card}>
           <h2 className="font-semibold">AI quotes awaiting review · Live</h2>
           <p className="my-2">{quotes.drafts} drafts · {quotes.pending} awaiting approval</p>

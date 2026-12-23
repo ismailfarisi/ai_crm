@@ -123,7 +123,7 @@ export function RegisterForm() {
           used to be set to USD without anyone being told; the country is what
           tax rules match on, and nothing else ever asked for it.
         */}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
             label="Base currency"
             hint="The currency your books are kept in. It cannot be changed later."

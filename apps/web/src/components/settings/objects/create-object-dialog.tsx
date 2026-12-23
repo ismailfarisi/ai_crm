@@ -108,7 +108,7 @@ export function CreateObjectDialog({ open, onClose, onSuccess }: CreateObjectDia
       description="Define a new entity type in your system schema."
       footer={
         <div className="flex items-center gap-2">
-          <Button type="button" variant="ghost" onClick={onClose} disabled={createMutation.isPending}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={createMutation.isPending}>
             Cancel
           </Button>
           <Button

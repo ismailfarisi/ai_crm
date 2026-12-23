@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowRight } from 'lucide-react';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { invoiceBalanceDue, paymentDateProblem, utcDay, todayInDubai } from '@saas/shared';
@@ -205,19 +205,18 @@ export function RecordPaymentModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/25">
-          <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={isLoading}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
           <Button
             type="submit"
             variant="primary"
-            size="sm"
             disabled={isLoading || accounts.length === 0}
           >
             {isLoading ? 'Recording...' : 'Record Payment'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );
