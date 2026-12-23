@@ -156,8 +156,28 @@ export class MetaWhatsAppDriver implements ChannelDriver {
         const messages: any[] = Array.isArray(change?.value?.messages)
           ? change.value.messages
           : [];
+        // The sender's WhatsApp profile name travels beside the messages,
+        // keyed by their WhatsApp id.
+        const contacts: any[] = Array.isArray(change?.value?.contacts)
+          ? change.value.contacts
+          : [];
+        const profileName = (from: string): string | undefined => {
+          const hit =
+            contacts.find((c) => String(c?.wa_id) === from) ??
+            (contacts.length === 1 ? contacts[0] : undefined);
+          const name = hit?.profile?.name;
+          return typeof name === 'string' && name.trim()
+            ? name.trim()
+            : undefined;
+        };
         for (const msg of messages) {
-          if (msg?.from) parsed.push(this.parseMessage(msg, body));
+          if (msg?.from) {
+            const name = profileName(String(msg.from));
+            parsed.push({
+              ...this.parseMessage(msg, body),
+              ...(name ? { senderName: name } : {}),
+            });
+          }
         }
       }
     }

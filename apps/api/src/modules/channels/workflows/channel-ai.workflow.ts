@@ -235,6 +235,11 @@ export async function channelAiWorkflow(
       messageId: input.messageId,
       status: 'SKIPPED',
     });
+    // The AI could not read it (not set up, provider down, budget spent):
+    // nobody would answer, so a person is told, as for a failure.
+    if (patched('skipped-handover-v1')) {
+      await handOver(input, 'AI_UNAVAILABLE', null, false);
+    }
     return { status: 'SKIPPED', autoAcked: false };
   }
 
@@ -451,6 +456,17 @@ async function converse(
         messageId: message.messageId,
         status: 'SKIPPED',
       });
+      // The AI could not read it (not set up, provider down, budget spent).
+      // Left like this the customer would hear nothing and no one would
+      // know, so it goes to a person, and the customer is told someone will
+      // reply, exactly as when the AI fails.
+      if (patched('skipped-handover-v1')) {
+        await handOver(input, 'AI_UNAVAILABLE', lastSummary, true);
+        return {
+          result: { status: 'SKIPPED', autoAcked: false },
+          withPerson: true,
+        };
+      }
       return {
         result: { status: 'SKIPPED', autoAcked: false },
         withPerson: false,

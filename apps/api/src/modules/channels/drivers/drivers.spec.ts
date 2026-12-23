@@ -165,6 +165,10 @@ describe('Channel Drivers', () => {
           },
         );
         expect(named?.senderName).toBe('Sara Ali');
+        expect(named?.senderNameParts).toEqual({
+          firstName: 'Sara',
+          lastName: 'Ali',
+        });
 
         const handle = await driver.parseWebhookPayload(
           {},
@@ -627,6 +631,35 @@ describe('Channel Drivers', () => {
           externalMessageId: 'wamid.999',
           rawPayload: payload,
         });
+      });
+
+      it("names the sender from their WhatsApp profile, not their number", async () => {
+        const payload = {
+          entry: [
+            {
+              changes: [
+                {
+                  value: {
+                    contacts: [
+                      { wa_id: '15551234567', profile: { name: 'Lina Haddad' } },
+                    ],
+                    messages: [
+                      {
+                        from: '15551234567',
+                        id: 'wamid.777',
+                        text: { body: 'Price please?' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        };
+
+        const parsed = await driver.parseWebhookPayload({}, {}, payload);
+        expect(parsed?.senderName).toBe('Lina Haddad');
+        expect(parsed?.senderIdentifier).toBe('15551234567');
       });
 
       it('returns fallback text for media/non-text messages', async () => {

@@ -50,12 +50,17 @@ export class ContactsService {
     provider: string,
     /** The sender's name from the channel, used instead of the bare identifier. */
     senderName?: string,
+    /** First and last name, when the channel gives them apart (Telegram). */
+    nameParts?: { firstName: string; lastName?: string },
   ): Promise<Contact> {
     const cleanIdentifier = senderIdentifier.trim();
     const isEmail = cleanIdentifier.includes('@');
     const emailValue = isEmail ? cleanIdentifier.toLowerCase() : null;
     const lockIdentifier = emailValue ?? cleanIdentifier;
-    const name = senderName?.trim().slice(0, 100) || null;
+    // The name columns hold 80 characters.
+    const name = senderName?.trim().slice(0, 80) || null;
+    const first = nameParts?.firstName?.trim().slice(0, 80) || null;
+    const last = first ? nameParts?.lastName?.trim().slice(0, 80) || '' : '';
 
     // No actor exists on an inbound webhook, so `scoped()` (which applies an
     // actor's ownership filter) does not apply; the tenant filter is explicit
@@ -90,8 +95,9 @@ export class ContactsService {
         // somebody has named.
         const namedById =
           existing.firstName === cleanIdentifier && !existing.lastName;
-        if (name && namedById) {
-          existing.firstName = name;
+        if ((first || name) && namedById) {
+          existing.firstName = first ?? name!;
+          existing.lastName = last;
           return repo.save(existing);
         }
         return existing;
@@ -100,8 +106,8 @@ export class ContactsService {
       return repo.save(
         repo.create({
           tenantId: organizationId,
-          firstName: name || cleanIdentifier || 'Channel Contact',
-          lastName: '',
+          firstName: first || name || cleanIdentifier || 'Channel Contact',
+          lastName: last,
           email: isEmail ? emailValue : null,
           phone: isEmail ? null : cleanIdentifier,
           source: (CONTACT_SOURCES as readonly string[]).includes(provider)

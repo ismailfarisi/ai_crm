@@ -66,8 +66,13 @@ export class ExpenseClaim {
   @Column({ type: 'text', nullable: true })
   rejectionReason: string | null;
 
+  /** The signed-in user who approved the claim. */
   @Column({ type: 'varchar', length: 255, nullable: true })
   approvedById: string | null;
+
+  /** Their name when they approved it, for display. */
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  approvedByName: string | null;
 
   @Column({ type: 'timestamptz', nullable: true })
   approvedAt: Date | null;

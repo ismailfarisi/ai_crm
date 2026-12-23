@@ -68,6 +68,23 @@ import { resolveJobOrder } from '../orders/job-link';
 
 const POSTGRES_UNIQUE_VIOLATION = '23505';
 
+/** Who is creating, approving or paying a claim: the person signed in. */
+export interface ExpenseActor {
+  id?: string;
+  /** A display name, when the caller has one ready. */
+  name?: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string;
+}
+
+/** The actor's full name, falling back to their email only when they have none. */
+export function expenseActorName(actor?: ExpenseActor): string | undefined {
+  if (!actor) return undefined;
+  const full = `${actor.firstName ?? ''} ${actor.lastName ?? ''}`.trim();
+  return actor.name?.trim() || full || actor.email || undefined;
+}
+
 /** Trimmed, blank as null, and refused when it is longer than a paragraph. */
 function cleanNotes(notes: string | null | undefined): string | null {
   const trimmed = typeof notes === 'string' ? notes.trim() : '';
@@ -162,15 +179,17 @@ export class ExpensesService {
   async create(
     tenantId: string,
     dto: CreateExpenseClaimDto,
-    currentUser?: { id?: string; name?: string; email?: string },
+    currentUser?: ExpenseActor,
   ): Promise<ExpenseClaim> {
-    const claimNumber =
-      dto.claimNumber || (await this.generateNextClaimNumber(tenantId));
-    const employeeId = dto.employeeId || currentUser?.id || 'employee-unknown';
+    const claimNumber = await this.generateNextClaimNumber(tenantId);
+    // The claimant is whoever is signed in; the body can only name them.
+    const employeeId = currentUser?.id || 'employee-unknown';
     const employeeName =
-      dto.employeeName || currentUser?.name || currentUser?.email || 'Employee';
+      dto.employeeName?.trim() || expenseActorName(currentUser) || 'Employee';
     const items = dto.items || [];
-    const status: ExpenseStatus = dto.status || 'SUBMITTED';
+    // A new claim is a draft or waits for approval, whatever the body says:
+    // approving and paying are the signal endpoint's, under expense:approve.
+    const status: ExpenseStatus = dto.status === 'DRAFT' ? 'DRAFT' : 'SUBMITTED';
     const tax = await this.claimTaxFields(tenantId, {
       amount: dto.amount,
       taxCodeId: dto.taxCodeId,
@@ -205,40 +224,44 @@ export class ExpensesService {
     });
 
     const savedClaim = await this.expenseRepository.save(claim);
-    const workflowId = `expense-${savedClaim.id}`;
-
-    if (status === 'SUBMITTED') {
-      try {
-        const client = await this.temporalService.getClient();
-        const handle = await client.workflow.start(expenseApprovalWorkflow, {
-          taskQueue: 'finance-queue',
-          workflowId,
-          args: [
-            {
-              expenseId: savedClaim.id,
-              tenantId,
-              employeeId: savedClaim.employeeId,
-              employeeName: savedClaim.employeeName,
-              category: savedClaim.category,
-              amount: Number(savedClaim.amount),
-              currency: savedClaim.currency,
-              items: savedClaim.items,
-              merchantName: savedClaim.merchantName ?? undefined,
-            },
-          ],
-        });
-        savedClaim.temporalWorkflowId = handle.workflowId;
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`Temporal workflow start deferred/failed: ${msg}`);
-        savedClaim.temporalWorkflowId = workflowId;
-      }
-      const submitted = await this.expenseRepository.save(savedClaim);
-      await this.shopEvents?.emit('expense.submitted', tenantId, submitted.id);
-      return submitted;
-    }
-
+    if (status === 'SUBMITTED') return this.startApproval(tenantId, savedClaim);
     return savedClaim;
+  }
+
+  /** Starts the approval workflow for a claim that has just been submitted. */
+  private async startApproval(
+    tenantId: string,
+    savedClaim: ExpenseClaim,
+  ): Promise<ExpenseClaim> {
+    const workflowId = `expense-${savedClaim.id}`;
+    try {
+      const client = await this.temporalService.getClient();
+      const handle = await client.workflow.start(expenseApprovalWorkflow, {
+        taskQueue: 'finance-queue',
+        workflowId,
+        args: [
+          {
+            expenseId: savedClaim.id,
+            tenantId,
+            employeeId: savedClaim.employeeId,
+            employeeName: savedClaim.employeeName,
+            category: savedClaim.category,
+            amount: Number(savedClaim.amount),
+            currency: savedClaim.currency,
+            items: savedClaim.items,
+            merchantName: savedClaim.merchantName ?? undefined,
+          },
+        ],
+      });
+      savedClaim.temporalWorkflowId = handle.workflowId;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Temporal workflow start deferred/failed: ${msg}`);
+      savedClaim.temporalWorkflowId = workflowId;
+    }
+    const submitted = await this.expenseRepository.save(savedClaim);
+    await this.shopEvents?.emit('expense.submitted', tenantId, submitted.id);
+    return submitted;
   }
 
   async update(
@@ -247,6 +270,14 @@ export class ExpensesService {
     dto: UpdateExpenseClaimDto,
   ): Promise<ExpenseClaim> {
     const claim = await this.findById(tenantId, id);
+    // An edit never approves, rejects or pays: those are signals, under
+    // expense:approve. The one status a claimant sets is sending a draft.
+    const submitting = dto.status === 'SUBMITTED' && claim.status === 'DRAFT';
+    if (dto.status !== undefined && !submitting && dto.status !== claim.status) {
+      throw new BadRequestException(
+        'Only a draft can be submitted by editing it. Approve, reject or pay a claim from its actions.',
+      );
+    }
     await this.assertNotPosted(tenantId, claim, dto);
 
     if (
@@ -290,13 +321,10 @@ export class ExpensesService {
     }
     if (dto.receiptUrl !== undefined) claim.receiptUrl = dto.receiptUrl;
     if (dto.notes !== undefined) claim.notes = cleanNotes(dto.notes);
-    if (dto.rejectionReason !== undefined) {
-      claim.rejectionReason = dto.rejectionReason;
-    }
     if (dto.items !== undefined) claim.items = dto.items;
-    if (dto.status !== undefined) claim.status = dto.status;
-    if (dto.employeeId !== undefined) claim.employeeId = dto.employeeId;
-    if (dto.employeeName !== undefined) claim.employeeName = dto.employeeName;
+    if (dto.employeeName !== undefined && dto.employeeName.trim()) {
+      claim.employeeName = dto.employeeName.trim();
+    }
     if (dto.salesOrderId !== undefined) {
       claim.salesOrderId = await resolveJobOrder(
         this.expenseRepository.manager,
@@ -305,14 +333,26 @@ export class ExpensesService {
       );
     }
 
+    if (submitting) {
+      claim.status = 'SUBMITTED';
+      return this.startApproval(tenantId, await this.expenseRepository.save(claim));
+    }
     return this.expenseRepository.save(claim);
   }
 
+  /**
+   * Approves, rejects or reimburses a claim. `actor` is the signed-in user,
+   * recorded as the approver; nothing in the body can name someone else.
+   */
   async sendSignal(
     tenantId: string,
     id: string,
     dto: SignalExpenseDto,
+    actor: ExpenseActor,
   ): Promise<ExpenseClaim> {
+    if (!actor?.id) {
+      throw new BadRequestException('A signed-in user is needed to do this.');
+    }
     if (
       dto.action !== 'APPROVE' &&
       dto.action !== 'REJECT' &&
@@ -365,7 +405,7 @@ export class ExpensesService {
             );
           }
 
-          this.applyTransition(locked, dto);
+          this.applyTransition(locked, dto, actor);
 
           if (locked.status === 'REJECTED') {
             // An approved claim that is then rejected was already in the
@@ -411,7 +451,7 @@ export class ExpensesService {
     // Only once the books have committed: a signal is not transactional, and
     // a workflow told "reimbursed" for a payment that then rolled back would
     // carry on as if it had happened.
-    await this.signalWorkflow(claim, dto);
+    await this.signalWorkflow(claim, dto, actor.id);
 
     return claim;
   }
@@ -431,11 +471,16 @@ export class ExpensesService {
     REIMBURSE: 'reimbursed',
   };
 
-  private applyTransition(claim: ExpenseClaim, dto: SignalExpenseDto): void {
+  private applyTransition(
+    claim: ExpenseClaim,
+    dto: SignalExpenseDto,
+    actor: ExpenseActor,
+  ): void {
     switch (dto.action) {
       case 'APPROVE':
         claim.status = 'APPROVED';
-        claim.approvedById = dto.approvedBy || 'manager';
+        claim.approvedById = actor.id ?? null;
+        claim.approvedByName = expenseActorName(actor) ?? null;
         claim.approvedAt = new Date();
         break;
       case 'REJECT':
@@ -457,6 +502,7 @@ export class ExpensesService {
   private async signalWorkflow(
     claim: ExpenseClaim,
     dto: SignalExpenseDto,
+    actorId: string | undefined,
   ): Promise<void> {
     const workflowId = claim.temporalWorkflowId || `expense-${claim.id}`;
     try {
@@ -466,20 +512,20 @@ export class ExpensesService {
       switch (dto.action) {
         case 'APPROVE':
           await handle.signal(approveExpenseSignal, {
-            approvedBy: dto.approvedBy,
+            approvedBy: actorId,
             notes: dto.notes,
           });
           break;
         case 'REJECT':
           await handle.signal(rejectExpenseSignal, {
-            rejectedBy: dto.rejectedBy,
+            rejectedBy: actorId,
             reason: dto.reason,
           });
           break;
         case 'REIMBURSE':
           await handle.signal(reimburseExpenseSignal, {
             accountId: dto.accountId,
-            reimbursedBy: dto.reimbursedBy,
+            reimbursedBy: actorId,
             notes: dto.notes,
           });
           break;

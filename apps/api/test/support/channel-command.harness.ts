@@ -66,6 +66,8 @@ interface Options {
   approvalReplies?: { handle: jest.Mock };
   createPurchaseOrder?: jest.Mock;
   sendSignal?: jest.Mock;
+  /** Stands in for Nest's ModuleRef, for services looked up on use. */
+  moduleRef?: { get: jest.Mock };
 }
 
 export function makeService(o: Options = {}) {
@@ -354,6 +356,7 @@ export function makeService(o: Options = {}) {
     router,
     audit as any,
     o.approvalReplies as any,
+    o.moduleRef as any,
   );
 
   return {

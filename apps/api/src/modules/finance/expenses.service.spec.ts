@@ -37,6 +37,15 @@ describe('ExpensesService', () => {
 
   const tenantId = '11111111-1111-1111-1111-111111111111';
   const expenseId = '22222222-2222-2222-2222-222222222222';
+  /** The signed-in approver every signal is sent as. */
+  const approver = {
+    id: 'manager-1',
+    firstName: 'Mona',
+    lastName: 'Reyes',
+    email: 'mona@example.com',
+  };
+  const signalAs = (dto: SignalExpenseDto) =>
+    service.sendSignal(tenantId, expenseId, dto, approver);
   const actor = { organizationId: tenantId, userId: 'user-1' };
 
   beforeEach(() => {
@@ -194,7 +203,6 @@ describe('ExpensesService', () => {
         currency: 'USD',
         merchantName: 'Delta Air Lines',
         expenseDate: '2026-08-15',
-        employeeId: 'emp-101',
         employeeName: 'Sarah Connor',
         items: [
           {
@@ -206,7 +214,7 @@ describe('ExpensesService', () => {
         ],
       };
 
-      const result = await service.create(tenantId, dto);
+      const result = await service.create(tenantId, dto, { id: 'emp-101' });
 
       const currentYear = new Date().getFullYear();
       expect(expenseRepo.create).toHaveBeenCalledWith(
@@ -236,13 +244,55 @@ describe('ExpensesService', () => {
       const dto: CreateExpenseClaimDto = {
         category: 'Meals',
         amount: 35,
-        employeeId: 'emp-1',
         employeeName: 'John Doe',
       };
 
       const result = await service.create(tenantId, dto);
       expect(result.temporalWorkflowId).toBe(`expense-${expenseId}`);
       expect(expenseRepo.save).toHaveBeenCalled();
+    });
+
+    it('starts a claim as submitted whatever status the body carries', async () => {
+      await service.create(tenantId, {
+        category: 'Travel',
+        amount: 90,
+        status: 'APPROVED' as any,
+      });
+      expect(expenseRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'SUBMITTED' }),
+      );
+      expect(temporalService.getClient).toHaveBeenCalled();
+    });
+
+    it('keeps a draft as a draft without starting approval', async () => {
+      await service.create(tenantId, {
+        category: 'Travel',
+        amount: 90,
+        status: 'DRAFT',
+      });
+      expect(expenseRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'DRAFT' }),
+      );
+      expect(temporalService.getClient).not.toHaveBeenCalled();
+    });
+
+    it('names the claimant by their full name, not their email', async () => {
+      await service.create(
+        tenantId,
+        { category: 'Travel', amount: 90 },
+        {
+          id: 'user-7',
+          firstName: 'Omar',
+          lastName: 'Haddad',
+          email: 'omar@example.com',
+        },
+      );
+      expect(expenseRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          employeeId: 'user-7',
+          employeeName: 'Omar Haddad',
+        }),
+      );
     });
 
     it('keeps the notes the claimant wrote, trimmed', async () => {
@@ -312,6 +362,33 @@ describe('ExpensesService', () => {
       expect(updated.category).toBe('Meals & Entertainment');
     });
 
+    it('refuses to approve or pay a claim through an edit', async () => {
+      expenseRepo.findOne = jest
+        .fn()
+        .mockResolvedValue({ id: expenseId, tenantId, status: 'SUBMITTED' });
+      for (const status of ['APPROVED', 'PAID', 'REJECTED', 'DRAFT']) {
+        await expect(
+          service.update(tenantId, expenseId, { status } as any),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(expenseRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('sends a draft for approval when it is submitted', async () => {
+      expenseRepo.findOne = jest.fn().mockResolvedValue({
+        id: expenseId,
+        tenantId,
+        status: 'DRAFT',
+        amount: 20,
+        items: [],
+      });
+      const result = await service.update(tenantId, expenseId, {
+        status: 'SUBMITTED',
+      });
+      expect(result.status).toBe('SUBMITTED');
+      expect(result.temporalWorkflowId).toBe(`expense-${expenseId}`);
+    });
+
     it('updates the notes, and clears them when sent blank', async () => {
       expenseRepo.findOne = jest
         .fn()
@@ -339,15 +416,15 @@ describe('ExpensesService', () => {
 
       const signalDto: SignalExpenseDto = {
         action: 'APPROVE',
-        approvedBy: 'manager-1',
       };
 
-      const res = await service.sendSignal(tenantId, expenseId, signalDto);
+      const res = await signalAs(signalDto);
       expect(mockWorkflowHandle.signal).toHaveBeenCalled();
       expect(expenseRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'APPROVED',
           approvedById: 'manager-1',
+          approvedByName: 'Mona Reyes',
         }),
       );
       expect(res.status).toBe('APPROVED');
@@ -364,11 +441,10 @@ describe('ExpensesService', () => {
 
       const signalDto: SignalExpenseDto = {
         action: 'REJECT',
-        rejectedBy: 'manager-1',
         reason: 'Missing itemized receipt',
       };
 
-      const res = await service.sendSignal(tenantId, expenseId, signalDto);
+      const res = await signalAs(signalDto);
       expect(mockWorkflowHandle.signal).toHaveBeenCalled();
       expect(expenseRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -387,7 +463,7 @@ describe('ExpensesService', () => {
       });
 
       await expect(
-        service.sendSignal(tenantId, expenseId, {
+        signalAs({
           action: 'REJECT',
           reason: '   ',
         }),
@@ -409,10 +485,9 @@ describe('ExpensesService', () => {
       const signalDto: SignalExpenseDto = {
         action: 'REIMBURSE',
         accountId: 'acc-1',
-        reimbursedBy: 'finance-admin',
       };
 
-      const res = await service.sendSignal(tenantId, expenseId, signalDto);
+      const res = await signalAs(signalDto);
       expect(mockWorkflowHandle.signal).toHaveBeenCalled();
       expect(expenseRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -436,9 +511,8 @@ describe('ExpensesService', () => {
         temporalWorkflowId: `expense-${expenseId}`,
       });
 
-      await service.sendSignal(tenantId, expenseId, {
+      await signalAs({
         action: 'APPROVE',
-        approvedBy: 'manager-1',
       });
 
       expect(journalRepo.save).toHaveBeenCalledWith(
@@ -465,9 +539,8 @@ describe('ExpensesService', () => {
         temporalWorkflowId: `expense-${expenseId}`,
       });
 
-      await service.sendSignal(tenantId, expenseId, {
+      await signalAs({
         action: 'APPROVE',
-        approvedBy: 'manager-1',
       });
 
       expect(ledgerService.resolveLines).toHaveBeenCalledWith(
@@ -492,10 +565,9 @@ describe('ExpensesService', () => {
         temporalWorkflowId: `expense-${expenseId}`,
       });
 
-      await service.sendSignal(tenantId, expenseId, {
+      await signalAs({
         action: 'REIMBURSE',
         accountId: 'acc-1',
-        reimbursedBy: 'finance-admin',
       });
 
       expect(journalRepo.save).toHaveBeenCalledWith(
@@ -535,10 +607,9 @@ describe('ExpensesService', () => {
         temporalWorkflowId: `expense-${expenseId}`,
       });
 
-      await service.sendSignal(tenantId, expenseId, {
+      await signalAs({
         action: 'REIMBURSE',
         accountId: 'acc-1',
-        reimbursedBy: 'finance-admin',
       });
 
       expect((expenseRepo.manager as any).transaction).toHaveBeenCalledTimes(1);
@@ -571,7 +642,7 @@ describe('ExpensesService', () => {
         temporalWorkflowId: `expense-${expenseId}`,
       });
 
-      await service.sendSignal(tenantId, expenseId, {
+      await signalAs({
         action: 'REIMBURSE',
         accountId: 'acc-1',
       });
@@ -590,7 +661,7 @@ describe('ExpensesService', () => {
       journalRepo.save = jest.fn().mockRejectedValue(new Error('db down'));
 
       await expect(
-        service.sendSignal(tenantId, expenseId, {
+        signalAs({
           action: 'REIMBURSE',
           accountId: 'acc-1',
         }),
@@ -608,7 +679,7 @@ describe('ExpensesService', () => {
       });
 
       await expect(
-        service.sendSignal(tenantId, expenseId, {
+        signalAs({
           action: 'REIMBURSE',
           accountId: 'acc-1',
         }),
@@ -627,7 +698,7 @@ describe('ExpensesService', () => {
       });
 
       await expect(
-        service.sendSignal(tenantId, expenseId, { action: 'APPROVE' }),
+        signalAs({ action: 'APPROVE' }),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(journalRepo.save).not.toHaveBeenCalled();
     });
@@ -651,7 +722,7 @@ describe('ExpensesService', () => {
       );
 
       await expect(
-        service.sendSignal(tenantId, expenseId, { action: 'APPROVE' }),
+        signalAs({ action: 'APPROVE' }),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(mockWorkflowHandle.signal).not.toHaveBeenCalled();
     });
@@ -667,9 +738,8 @@ describe('ExpensesService', () => {
       accountRepo.find = jest.fn().mockResolvedValue([]);
 
       await expect(
-        service.sendSignal(tenantId, expenseId, {
+        signalAs({
           action: 'REIMBURSE',
-          reimbursedBy: 'finance-admin',
         }),
       ).rejects.toThrow(/no bank or cash account/i);
     });
@@ -684,9 +754,8 @@ describe('ExpensesService', () => {
       });
       journalRepo.findOne = jest.fn().mockResolvedValue({ id: 'je-existing' });
 
-      await service.sendSignal(tenantId, expenseId, {
+      await signalAs({
         action: 'APPROVE',
-        approvedBy: 'manager-1',
       });
 
       expect(journalRepo.save).not.toHaveBeenCalled();
@@ -701,7 +770,7 @@ describe('ExpensesService', () => {
       expenseRepo.findOne = jest.fn().mockResolvedValue(existing);
 
       await expect(
-        service.sendSignal(tenantId, expenseId, { action: 'UNKNOWN' as any }),
+        signalAs({ action: 'UNKNOWN' as any }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
@@ -918,9 +987,8 @@ describe('ExpensesService', () => {
 
     describe('approval', () => {
       const approve = () =>
-        service.sendSignal(tenantId, expenseId, {
+        signalAs({
           action: 'APPROVE',
-          approvedBy: 'manager-1',
         });
 
       // The reproduced defect: Dr 6500 Travel 210 / Cr 2100 210, the VAT lost.
@@ -1038,7 +1106,7 @@ describe('ExpensesService', () => {
             supplierTaxId: TRN,
           }),
         );
-        await service.sendSignal(tenantId, expenseId, {
+        await signalAs({
           action: 'REIMBURSE',
           accountId: 'acc-1',
         });
@@ -1053,9 +1121,8 @@ describe('ExpensesService', () => {
 
     describe('rejection', () => {
       const reject = () =>
-        service.sendSignal(tenantId, expenseId, {
+        signalAs({
           action: 'REJECT',
-          rejectedBy: 'manager-1',
           reason: 'Personal purchase',
         });
       const accrual = {
@@ -1252,11 +1319,17 @@ describe('ExpensesService', () => {
         ['VAT amount', { taxAmount: 5 }],
         ['supplier tax number', { supplierTaxId: '100999999900003' }],
         ['category', { category: 'Consumables' }],
-        ['status', { status: 'SUBMITTED' as const }],
       ])('cannot have its %s changed', async (_what, change) => {
         await expect(
           service.update(tenantId, expenseId, change as UpdateExpenseClaimDto),
         ).rejects.toBeInstanceOf(ConflictException);
+        expect(expenseRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('cannot be moved back to submitted by an edit', async () => {
+        await expect(
+          service.update(tenantId, expenseId, { status: 'SUBMITTED' }),
+        ).rejects.toBeInstanceOf(BadRequestException);
         expect(expenseRepo.save).not.toHaveBeenCalled();
       });
 

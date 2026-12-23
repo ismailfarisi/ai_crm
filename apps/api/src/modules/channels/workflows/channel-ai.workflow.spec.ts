@@ -157,10 +157,17 @@ describe('channel AI workflows: handover', () => {
       expect(handover()).toMatchObject({ reason: 'ERROR' });
     });
 
-    it('leaves a message alone when AI is switched off', async () => {
+    it('hands over when the AI cannot read the message (not set up, down, out of budget)', async () => {
       mockActivities.classifyMessageActivity.mockResolvedValue({ skipped: true });
-      await channelAiWorkflow(oneShot);
-      expect(mockActivities.handOverToHumanActivity).not.toHaveBeenCalled();
+      const result = await channelAiWorkflow(oneShot);
+      expect(result.status).toBe('SKIPPED');
+      expect(mockActivities.persistClassificationActivity).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'SKIPPED' }),
+      );
+      expect(handover()).toMatchObject({
+        reason: 'AI_UNAVAILABLE',
+        notifyCustomer: false,
+      });
     });
 
     it('still completes when the handover cannot be recorded', async () => {
@@ -336,6 +343,36 @@ describe('channel AI workflows: handover', () => {
       expect(mockActivities.persistDispatchResultActivity).toHaveBeenLastCalledWith(
         expect.objectContaining({ messageId: 'm-2' }),
       );
+    });
+
+    it('hands a chat to a person and tells the customer when the AI is unavailable', async () => {
+      mockActivities.classifyMessageActivity.mockResolvedValue({ skipped: true });
+
+      const result = await converse(['500 boxes, price please?']);
+
+      expect(result).toMatchObject({ status: 'SKIPPED', autoAcked: false });
+      expect(handover()).toMatchObject({
+        reason: 'AI_UNAVAILABLE',
+        notifyCustomer: true,
+        contactId: 'contact-1',
+      });
+      expect(mockActivities.dispatchAgentActivity).not.toHaveBeenCalled();
+    });
+
+    it('leaves later messages to the person when the AI was unavailable', async () => {
+      mockActivities.classifyMessageActivity.mockImplementationOnce(async () => {
+        deliver('m-2', 'hello?');
+        return { skipped: true };
+      });
+
+      await converse(['price please?']);
+
+      expect(mockActivities.persistClassificationActivity).toHaveBeenLastCalledWith({
+        organizationId: 'org-1',
+        messageId: 'm-2',
+        status: 'SKIPPED',
+      });
+      expect(mockActivities.classifyMessageActivity).toHaveBeenCalledTimes(1);
     });
 
     it('leaves a late message to the person a conversation was handed to, never pending', async () => {

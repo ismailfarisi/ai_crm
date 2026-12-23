@@ -13,9 +13,11 @@ import type { ChannelSkill, SkillContext } from './skill.types';
 const QUOTE_NUMBER_PATTERN = /QT-\d{4}-\d+/i;
 
 const slotSchema = z.object({
-  action: z.enum(['APPROVE', 'APPROVE_AND_SEND']).optional(),
+  action: z.enum(['APPROVE', 'APPROVE_AND_SEND', 'REJECT']).optional(),
   quoteNumber: z.string().optional(),
   customerName: z.string().optional(),
+  /** Why, when rejecting. */
+  reason: z.string().optional(),
 });
 
 export interface ResolvedQuoteApproval {
@@ -25,6 +27,9 @@ export interface ResolvedQuoteApproval {
   totalAmount: number;
   currency: string;
   alsoSend: boolean;
+  /** Reject rather than approve. Absent on approvals made before rejecting existed. */
+  reject?: boolean;
+  reason?: string | null;
 }
 
 const jsonSchema = {
@@ -32,9 +37,9 @@ const jsonSchema = {
   properties: {
     action: {
       type: 'string',
-      enum: ['APPROVE', 'APPROVE_AND_SEND'],
+      enum: ['APPROVE', 'APPROVE_AND_SEND', 'REJECT'],
       description:
-        'APPROVE_AND_SEND if the message also asks to send or email the invoice to the customer, otherwise APPROVE.',
+        'REJECT if the message rejects or declines the quote; APPROVE_AND_SEND if it also asks to send or email the invoice to the customer; otherwise APPROVE.',
     },
     quoteNumber: {
       type: 'string',
@@ -43,6 +48,10 @@ const jsonSchema = {
     customerName: {
       type: 'string',
       description: 'The customer or company name mentioned, if any.',
+    },
+    reason: {
+      type: 'string',
+      description: 'When rejecting, the reason given, if any.',
     },
   },
   additionalProperties: false,
@@ -59,9 +68,10 @@ const jsonSchema = {
 export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
   readonly name = CHANNEL_SKILLS.QUOTE_APPROVE;
   readonly description =
-    'Approve a quote that is already in the system, so it can go to the customer (the order and invoice are raised when the customer accepts it), and optionally email the invoice if there already is one. Use for messages approving, signing off or accepting an existing quote.';
+    'Approve a quote that is already in the system, so it can go to the customer (the order and invoice are raised when the customer accepts it), and optionally email the invoice if there already is one. Also rejects a quote waiting for approval. Use for messages approving, signing off, accepting or rejecting an existing quote.';
   readonly examples = [
-    'approve QT-2026-0004',
+    'approve <quote number>',
+    'reject <quote number>: price too low',
     'approve the Acme quote and send it',
     'sign off the quote for Brightline',
     'yes approve QT-2026-0011 and email the invoice',
@@ -85,7 +95,10 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
       return { kind: 'refused', reason: 'I could not make sense of that.' };
     }
     const intent = parsed.data;
+    const reject = intent.action === 'REJECT';
     const alsoSend = intent.action === 'APPROVE_AND_SEND';
+    const reason = reject ? intent.reason?.trim().slice(0, 500) || null : null;
+    const verb = reject ? 'reject' : 'approve';
 
     // Sending an invoice is a second, separately-permissioned act. Checked
     // here rather than at execution so the user is told before being asked
@@ -106,10 +119,22 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
       (intent.quoteNumber
         ? QUOTE_NUMBER_PATTERN.exec(intent.quoteNumber)
         : null);
+    // An organisation can number its quotes its own way, so a number given
+    // outright is also looked up as written.
+    const wanted =
+      numberMatch?.[0] ??
+      (intent.quoteNumber?.trim() &&
+      all.some(
+        (q) =>
+          q.quoteNumber?.toUpperCase() ===
+          intent.quoteNumber!.trim().toUpperCase(),
+      )
+        ? intent.quoteNumber.trim()
+        : null);
 
-    if (numberMatch) {
+    if (wanted) {
       const found = all.find(
-        (q) => q.quoteNumber?.toUpperCase() === numberMatch[0].toUpperCase(),
+        (q) => q.quoteNumber?.toUpperCase() === wanted.toUpperCase(),
       );
       if (!found) {
         return {
@@ -120,10 +145,13 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
       if (!approvable(found.status)) {
         return {
           kind: 'refused',
-          reason: `Quote ${found.quoteNumber} is already ${found.status.toLowerCase()} — nothing to approve.`,
+          reason: `Quote ${found.quoteNumber} is already ${found.status.toLowerCase()} — nothing to ${verb}.`,
         };
       }
-      return { kind: 'resolved', value: this.toResolved(found, alsoSend) };
+      return {
+        kind: 'resolved',
+        value: this.toResolved(found, alsoSend, reject, reason),
+      };
     }
 
     const customerName = intent.customerName?.toLowerCase();
@@ -131,7 +159,7 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
       return {
         kind: 'question',
         question:
-          'Which quote? Send the number, e.g. "QT-2026-0004", or the customer name.',
+          'Which quote? Send its number as it appears on the quote, or the customer name.',
         slots,
       };
     }
@@ -158,7 +186,7 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
     }
     return {
       kind: 'resolved',
-      value: this.toResolved(candidates[0], alsoSend),
+      value: this.toResolved(candidates[0], alsoSend, reject, reason),
     };
   }
 
@@ -171,8 +199,11 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
       currency: string;
     },
     alsoSend: boolean,
+    reject = false,
+    reason: string | null = null,
   ): ResolvedQuoteApproval {
     return {
+      ...(reject ? { reject: true, reason } : {}),
       quoteId: quote.id,
       quoteNumber: quote.quoteNumber ?? '(unnumbered)',
       customerName: quote.customerName,
@@ -186,6 +217,13 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
   // build a preview; this one already has everything resolved.
   // eslint-disable-next-line @typescript-eslint/require-await
   async preview(resolved: ResolvedQuoteApproval): Promise<string> {
+    if (resolved.reject) {
+      const why = resolved.reason ? ` Reason: ${resolved.reason}.` : '';
+      return (
+        `Reject quote ${resolved.quoteNumber} for ${resolved.customerName} ` +
+        `(${resolved.totalAmount} ${resolved.currency})?${why}\n\nReply YES to confirm or NO to cancel.`
+      );
+    }
     // The order and its invoice are raised when the customer accepts, not
     // on approval, so there is only an invoice to email if they already have.
     const sendClause = resolved.alsoSend
@@ -202,6 +240,20 @@ export class QuoteApproveSkill implements ChannelSkill<ResolvedQuoteApproval> {
     resolved: ResolvedQuoteApproval,
     ctx: SkillContext,
   ): Promise<SkillOutcome> {
+    if (resolved.reject) {
+      const rejected = await this.quotes.sendSignal(
+        ctx.organizationId,
+        resolved.quoteId,
+        'REJECT',
+        { reason: resolved.reason || 'Rejected from chat' },
+        ctx.userId,
+      );
+      return {
+        reply: `Rejected quote ${rejected.quoteNumber}.`,
+        resultType: 'QUOTE',
+        resultId: rejected.id,
+      };
+    }
     const quote = await this.quotes.sendSignal(
       ctx.organizationId,
       resolved.quoteId,

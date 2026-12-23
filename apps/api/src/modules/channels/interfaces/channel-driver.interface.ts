@@ -31,6 +31,12 @@ export interface ParsedWebhookMessage {
    */
   senderName?: string;
   /**
+   * The sender's first and last name as the channel gives them separately
+   * (Telegram), for a new contact's name fields. `senderName` stays the
+   * fallback when there is none.
+   */
+  senderNameParts?: { firstName: string; lastName?: string };
+  /**
    * The sender is a chat several people write in (a Telegram group), so the
    * identifier does not name one person. Never linked to or acted on as staff.
    */
