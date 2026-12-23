@@ -21,6 +21,8 @@ export interface BillListParams {
   purchaseOrderId?: string;
   /** Bill number, the supplier's invoice number or the supplier's name. */
   search?: string;
+  sortBy?: string;
+  sortOrder?: 'ASC' | 'DESC';
 }
 
 export interface BillMatchDto {

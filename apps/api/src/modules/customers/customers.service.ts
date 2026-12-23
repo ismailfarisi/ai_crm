@@ -24,6 +24,17 @@ import { SalesOrder } from '../orders/entities/sales-order.entity';
 import type { CustomerQueryDto } from './dto/customer-query.dto';
 import { baseCurrencyFor } from '../finance/fx';
 
+/** The columns a customer list may be sorted by, keyed by the API's `sortBy`. */
+export const CUSTOMER_SORT_COLUMNS: Record<CustomerQueryDto['sortBy'], string> = {
+  createdAt: 'customer.createdAt',
+  updatedAt: 'customer.updatedAt',
+  companyName: 'customer.companyName',
+  contactName: 'customer.contactName',
+  city: 'customer.city',
+  country: 'customer.country',
+  currency: 'customer.currency',
+};
+
 @Injectable()
 export class CustomersService {
   constructor(
@@ -49,8 +60,11 @@ export class CustomersService {
       );
     }
 
+    // Mapped, never interpolated: the column comes from this list, not the
+    // query string. Blanks go last whichever way the list is sorted.
+    const sortColumn = CUSTOMER_SORT_COLUMNS[query.sortBy];
     const [items, total] = await qb
-      .orderBy(`customer.${query.sortBy}`, query.sortOrder)
+      .orderBy(sortColumn, query.sortOrder, 'NULLS LAST')
       .addOrderBy('customer.id', 'ASC') // stable paging when sort keys tie
       .skip((query.page - 1) * query.limit)
       .take(query.limit)

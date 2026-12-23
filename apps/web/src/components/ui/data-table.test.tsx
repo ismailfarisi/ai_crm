@@ -1,8 +1,15 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DataTable } from './data-table';
+import { DataTableColumnHeader } from './data-table/data-table-column-header';
 import { ColumnDef } from '@tanstack/react-table';
+
+const exportMocks = vi.hoisted(() => ({ exportToCSV: vi.fn(), exportToJSON: vi.fn() }));
+vi.mock('./data-table/data-table-export', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./data-table/data-table-export')>()),
+  ...exportMocks,
+}));
 
 interface User {
   id: string;
@@ -95,6 +102,123 @@ describe('DataTable', () => {
 
       fireEvent.change(screen.getByPlaceholderText('Search people'), { target: { value: 'bob' } });
       expect(onChange).toHaveBeenCalledWith('bob');
+    });
+  });
+
+  /*
+   * Sorting and exporting a list the API pages covered only the rows on
+   * screen: the sort reordered 25 rows, and the export wrote those 25.
+   */
+  describe('sorted and exported by the API', () => {
+    const sortableColumns: ColumnDef<User, any>[] = [
+      { accessorKey: 'name', header: ({ column }) => <DataTableColumnHeader column={column} title="Name" /> },
+      { accessorKey: 'email', header: ({ column }) => <DataTableColumnHeader column={column} title="Email" /> },
+    ];
+    const paging = { page: 1, pageSize: 25, total: 240, onPageChange: vi.fn() };
+    // Deliberately not in name order: the API decides the order.
+    const page: User[] = [
+      { id: '2', name: 'Zed Last', email: 'z@example.com' },
+      { id: '1', name: 'Amy First', email: 'a@example.com' },
+    ];
+
+    beforeEach(() => {
+      exportMocks.exportToCSV.mockClear();
+      exportMocks.exportToJSON.mockClear();
+    });
+
+    it('lets only the columns the API sorts be sorted, and asks the API', () => {
+      const onSortingChange = vi.fn();
+      render(
+        <DataTable
+          columns={sortableColumns}
+          data={page}
+          defaultViewMode="table"
+          serverPagination={paging}
+          serverSorting={{ sorting: [], onSortingChange, sortableColumnIds: ['name'] }}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: /Email/ })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Name/ }));
+      expect(onSortingChange).toHaveBeenCalledWith([{ id: 'name', desc: false }]);
+    });
+
+    it('shows the rows in the order the API sent them, not re-sorted', () => {
+      render(
+        <DataTable
+          columns={sortableColumns}
+          data={page}
+          defaultViewMode="table"
+          serverPagination={paging}
+          serverSorting={{ sorting: [{ id: 'name', desc: false }], onSortingChange: vi.fn(), sortableColumnIds: ['name'] }}
+        />,
+      );
+      const cells = screen.getAllByRole('cell').map((c) => c.textContent);
+      expect(cells.indexOf('Zed Last')).toBeLessThan(cells.indexOf('Amy First'));
+    });
+
+    it('sorts nothing on a paged list the API cannot sort', () => {
+      render(
+        <DataTable columns={sortableColumns} data={page} defaultViewMode="table" serverPagination={paging} />,
+      );
+      expect(screen.queryByRole('button', { name: /Name/ })).toBeNull();
+    });
+
+    it('exports every matching row, not just the page', async () => {
+      const everything = Array.from({ length: 240 }, (_, i) => ({ id: `${i}`, name: `N${i}`, email: `${i}@x` }));
+      const serverExport = vi.fn(async () => ({ rows: everything, total: 240, capped: false }));
+      render(
+        <DataTable
+          columns={sortableColumns}
+          data={page}
+          defaultViewMode="table"
+          serverPagination={paging}
+          serverExport={serverExport}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Export/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export as CSV' }));
+
+      await waitFor(() => expect(exportMocks.exportToCSV).toHaveBeenCalledWith(everything));
+      expect(serverExport).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('says so when the export stopped at the cap', async () => {
+      const serverExport = vi.fn(async () => ({ rows: page, total: 12_345, capped: true }));
+      render(
+        <DataTable
+          columns={sortableColumns}
+          data={page}
+          defaultViewMode="table"
+          serverPagination={paging}
+          serverExport={serverExport}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Export/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export as JSON' }));
+
+      await waitFor(() => expect(exportMocks.exportToJSON).toHaveBeenCalledWith(page));
+      expect(screen.getByRole('status')).toHaveTextContent(/first 2 of 12,345 rows/);
+    });
+
+    it('says so when the export fails, and writes nothing', async () => {
+      const serverExport = vi.fn(async () => {
+        throw new Error('Network down');
+      });
+      render(
+        <DataTable
+          columns={sortableColumns}
+          data={page}
+          defaultViewMode="table"
+          serverPagination={paging}
+          serverExport={serverExport}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Export/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export as CSV' }));
+
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Export failed: Network down'));
+      expect(exportMocks.exportToCSV).not.toHaveBeenCalled();
     });
   });
 });

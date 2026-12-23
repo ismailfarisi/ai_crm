@@ -1,5 +1,5 @@
-import { ContactsService } from './contacts.service';
-import { PERMISSIONS } from '@saas/shared';
+import { CONTACT_SORT_COLUMNS, ContactsService } from './contacts.service';
+import { PERMISSIONS, contactQuerySchema } from '@saas/shared';
 
 const vi = typeof jest !== 'undefined' ? jest : (globalThis as any).vi;
 
@@ -303,5 +303,75 @@ describe('ContactsService', () => {
       expect(renamed.firstName).toBe('Telegram user');
       expect(kept.firstName).toBe('Sara');
     });
+  });
+});
+
+/*
+ * The web list sorts on the server now, so every column it lets you sort must
+ * map to real columns here, and nothing from the query string may reach SQL.
+ */
+describe('ContactsService.list sorting', () => {
+  const actor: any = {
+    id: 'user-1',
+    organizationId: 'tenant-1',
+    permissions: [PERMISSIONS.CONTACT_READ_ALL],
+    teamId: null,
+  };
+
+  function recordingService() {
+    const orderBys: unknown[][] = [];
+    const qb: any = new Proxy(
+      {},
+      {
+        get: (_t, prop: string) => {
+          if (prop === 'getManyAndCount') return async () => [[], 0];
+          if (prop === 'orderBy' || prop === 'addOrderBy') {
+            return (...args: unknown[]) => {
+              if (prop === 'orderBy') orderBys.length = 0;
+              orderBys.push(args);
+              return qb;
+            };
+          }
+          return () => qb;
+        },
+      },
+    );
+    const service = new ContactsService(
+      { createQueryBuilder: () => qb } as any,
+      {} as any,
+    );
+    return { service, orderBys };
+  }
+
+  it('sorts a name the way it is shown, first then last, with the id breaking ties', async () => {
+    const { service, orderBys } = recordingService();
+    await service.list(
+      actor,
+      contactQuerySchema.parse({ sortBy: 'fullName', sortOrder: 'DESC' }),
+    );
+    expect(orderBys).toEqual([
+      ['contact.firstName', 'DESC', 'NULLS LAST'],
+      ['contact.lastName', 'DESC', 'NULLS LAST'],
+      ['contact.id', 'ASC'],
+    ]);
+  });
+
+  it('sorts by source', async () => {
+    const { service, orderBys } = recordingService();
+    await service.list(
+      actor,
+      contactQuerySchema.parse({ sortBy: 'source', sortOrder: 'ASC' }),
+    );
+    expect(orderBys[0]).toEqual(['contact.source', 'ASC', 'NULLS LAST']);
+  });
+
+  it('maps every sort the schema accepts, and refuses anything else', () => {
+    for (const key of contactQuerySchema.shape.sortBy.unwrap().options) {
+      expect(CONTACT_SORT_COLUMNS[key].length).toBeGreaterThan(0);
+      for (const column of CONTACT_SORT_COLUMNS[key]) {
+        expect(column).toMatch(/^contact\.[a-zA-Z]+$/);
+      }
+    }
+    expect(() => contactQuerySchema.parse({ sortBy: 'owner.passwordHash' })).toThrow();
   });
 });

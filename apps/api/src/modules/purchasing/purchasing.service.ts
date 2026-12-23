@@ -257,11 +257,15 @@ export class PurchasingService {
       createdAt: 's.createdAt',
       updatedAt: 's.updatedAt',
       companyName: 's.company_name',
+      contactName: 's.contact_name',
       country: 's.country',
+      leadTimeDays: 's.lead_time_days',
+      currency: 's.currency',
     }[query.sortBy];
 
+    // Blanks go last whichever way the list is sorted.
     const [data, total] = await qb
-      .orderBy(sortColumn, query.sortOrder)
+      .orderBy(sortColumn, query.sortOrder, 'NULLS LAST')
       .addOrderBy('s.id', 'ASC') // stable paging when sort keys tie
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
@@ -461,10 +465,14 @@ export class PurchasingService {
       orderDate: 'po.order_date',
       expectedDate: 'po.expected_date',
       totalAmount: 'po.total_amount',
+      poNumber: 'po.po_number',
+      supplierName: 'po.supplier_name',
+      status: 'po.status',
     }[query.sortBy];
 
+    // Blanks go last whichever way the list is sorted.
     const [items, total] = await qb
-      .orderBy(sortColumn, query.sortOrder)
+      .orderBy(sortColumn, query.sortOrder, 'NULLS LAST')
       .addOrderBy('po.id', 'ASC') // stable paging when sort keys tie
       .skip((query.page - 1) * query.limit)
       .take(query.limit)

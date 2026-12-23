@@ -110,7 +110,7 @@ export const customerQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   search: z.string().trim().max(200).optional(),
   sortBy: z
-    .enum(['createdAt', 'updatedAt', 'companyName', 'city', 'country'])
+    .enum(['createdAt', 'updatedAt', 'companyName', 'contactName', 'city', 'country', 'currency'])
     .default('createdAt'),
   sortOrder: z.enum(['ASC', 'DESC']).default('DESC'),
 });

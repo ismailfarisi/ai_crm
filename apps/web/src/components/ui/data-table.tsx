@@ -39,6 +39,32 @@ export interface ServerSearch {
   onChange: (value: string) => void;
 }
 
+/**
+ * Sorting done by the API. Only `sortableColumnIds` can be sorted; on a list
+ * the API pages, sorting the page in the browser would only reorder the rows
+ * on screen, so any other column's header is plain text.
+ */
+export interface ServerSorting {
+  sorting: SortingState;
+  onSortingChange: (sorting: SortingState) => void;
+  sortableColumnIds: readonly string[];
+}
+
+/** Every row matching the list's search and filters, for an export. */
+export interface ExportAllResult<TData> {
+  rows: TData[];
+  /** How many rows matched; more than `rows.length` when `capped`. */
+  total: number;
+  capped: boolean;
+}
+
+/** A column's id as the table resolves it: `id`, else its `accessorKey`. */
+function columnIdOf<TData, TValue>(column: ColumnDef<TData, TValue>): string | undefined {
+  if (column.id) return column.id;
+  const key = (column as { accessorKey?: unknown }).accessorKey;
+  return key === undefined ? undefined : String(key).replace(/\./g, '_');
+}
+
 export interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
@@ -71,6 +97,13 @@ export interface DataTableProps<TData, TValue> {
   /** The rows are one page of a list the API pages; see `useServerPaging`. */
   serverPagination?: ServerPagination;
   serverSearch?: ServerSearch;
+  /** With `serverPagination`: the columns the API sorts. Without it, nothing sorts. */
+  serverSorting?: ServerSorting;
+  /**
+   * With `serverPagination`: fetches every matching row for an export, so
+   * the file is not just the page on screen. A selection still exports as is.
+   */
+  serverExport?: () => Promise<ExportAllResult<TData>>;
 
   // Empty State
   emptyTitle?: string;
@@ -104,6 +137,8 @@ export function DataTable<TData, TValue>({
   initialPageSize = 10,
   serverPagination,
   serverSearch,
+  serverSorting,
+  serverExport,
   emptyTitle = 'No data found',
   emptyDescription = 'There are no records matching your criteria.',
   emptyIcon = <TableIcon className="size-8 text-ink-muted" />,
@@ -129,9 +164,22 @@ export function DataTable<TData, TValue>({
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
+  // On a list the API pages, a column sorts only if the API can sort by it.
+  const serverPaged = serverPagination !== undefined;
+  const sortableIds = serverSorting?.sortableColumnIds;
+  const sortedColumns = useMemo(() => {
+    if (!serverPaged) return userColumns;
+    return userColumns.map((column) => {
+      const id = columnIdOf(column);
+      const sortable =
+        column.enableSorting !== false && id !== undefined && (sortableIds ?? []).includes(id);
+      return { ...column, enableSorting: sortable };
+    });
+  }, [userColumns, serverPaged, sortableIds]);
+
   // Prepend Row Selection Checkbox column if enabled
   const columns = useMemo(() => {
-    if (!enableRowSelection) return userColumns;
+    if (!enableRowSelection) return sortedColumns;
 
     const selectColumn: ColumnDef<TData, any> = {
       id: 'select',
@@ -157,8 +205,8 @@ export function DataTable<TData, TValue>({
       enableHiding: false,
     };
 
-    return [selectColumn, ...userColumns];
-  }, [userColumns, enableRowSelection]);
+    return [selectColumn, ...sortedColumns];
+  }, [sortedColumns, enableRowSelection]);
 
   const searchValue = serverSearch ? serverSearch.value : globalFilter;
   const setSearchValue = serverSearch ? serverSearch.onChange : setGlobalFilter;
@@ -168,7 +216,7 @@ export function DataTable<TData, TValue>({
     columns,
     getRowId,
     state: {
-      sorting,
+      sorting: serverSorting ? serverSorting.sorting : sorting,
       globalFilter: searchValue,
       columnVisibility,
       rowSelection,
@@ -205,7 +253,15 @@ export function DataTable<TData, TValue>({
         }
       : {}),
     manualFiltering: serverSearch !== undefined,
-    onSortingChange: setSorting,
+    // The API sorted the page already; re-sorting it here would only shuffle
+    // the rows on screen.
+    manualSorting: serverPaged,
+    onSortingChange: serverSorting
+      ? (updater) =>
+          serverSorting.onSortingChange(
+            typeof updater === 'function' ? updater(serverSorting.sorting) : updater,
+          )
+      : setSorting,
     onGlobalFilterChange: (updater) =>
       setSearchValue(typeof updater === 'function' ? updater(searchValue) : updater),
     onColumnVisibilityChange: setColumnVisibility,
@@ -256,6 +312,7 @@ export function DataTable<TData, TValue>({
         enableViewToggle={enableViewToggle}
         toolbarActions={toolbarActions}
         bulkActions={bulkActions}
+        serverExport={serverPaged ? serverExport : undefined}
       />
 
       {/* Main Content Area: Table vs Cards vs Empty */}

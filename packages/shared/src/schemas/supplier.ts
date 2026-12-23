@@ -103,7 +103,9 @@ export const supplierQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   search: z.string().trim().max(200).optional(),
   includeInactive: z.coerce.boolean().default(false),
-  sortBy: z.enum(['createdAt', 'updatedAt', 'companyName', 'country']).default('createdAt'),
+  sortBy: z
+    .enum(['createdAt', 'updatedAt', 'companyName', 'contactName', 'country', 'leadTimeDays', 'currency'])
+    .default('createdAt'),
   sortOrder: z.enum(['ASC', 'DESC']).default('DESC'),
 });
 
