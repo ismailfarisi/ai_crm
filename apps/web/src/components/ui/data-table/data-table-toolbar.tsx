@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { exportToCSV, exportToJSON } from './data-table-export';
 import { columnLabel } from './column-label';
+import type { ExportAllResult } from '../data-table';
 
 export type ViewMode = 'table' | 'card' | 'auto';
 export type DensityMode = 'comfortable' | 'compact';
@@ -35,6 +36,8 @@ interface DataTableToolbarProps<TData> {
   enableViewToggle?: boolean;
   toolbarActions?: React.ReactNode;
   bulkActions?: (selectedRows: TData[], clearSelection: () => void) => React.ReactNode;
+  /** Every matching row, for a list the API pages; see `DataTable`. */
+  serverExport?: () => Promise<ExportAllResult<TData>>;
 }
 
 export function DataTableToolbar<TData>({
@@ -53,28 +56,50 @@ export function DataTableToolbar<TData>({
   enableViewToggle = true,
   toolbarActions,
   bulkActions,
+  serverExport,
 }: DataTableToolbarProps<TData>) {
   const [showColumnDropdown, setShowColumnDropdown] = useState(false);
   const [showExportDropdown, setShowExportDropdown] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportNote, setExportNote] = useState<string | null>(null);
 
   const selectedRows = table.getSelectedRowModel().rows.map((r) => r.original);
   const hasSelection = selectedRows.length > 0;
 
-  const handleExportCSV = () => {
-    const rowsToExport = hasSelection
-      ? selectedRows
-      : table.getFilteredRowModel().rows.map((r) => r.original);
-    exportToCSV(rowsToExport as any);
-    setShowExportDropdown(false);
+  // A selection exports as selected. Otherwise a list the API pages fetches
+  // every matching row, not just the page on screen.
+  const rowsForExport = async (): Promise<TData[]> => {
+    if (hasSelection) return selectedRows;
+    if (!serverExport) return table.getFilteredRowModel().rows.map((r) => r.original);
+    const result = await serverExport();
+    if (result.capped) {
+      setExportNote(
+        `Exported the first ${result.rows.length.toLocaleString()} of ${result.total.toLocaleString()} rows. Narrow the search or filters to export the rest.`,
+      );
+    }
+    return result.rows;
   };
 
-  const handleExportJSON = () => {
-    const rowsToExport = hasSelection
-      ? selectedRows
-      : table.getFilteredRowModel().rows.map((r) => r.original);
-    exportToJSON(rowsToExport as any);
+  const runExport = async (write: (rows: TData[]) => void) => {
     setShowExportDropdown(false);
+    setExportNote(null);
+    setExporting(true);
+    try {
+      const rows = await rowsForExport();
+      if (rows.length === 0) setExportNote('Nothing to export.');
+      else write(rows);
+    } catch (err) {
+      setExportNote(
+        `Export failed: ${err instanceof Error ? err.message : 'please try again.'}`,
+      );
+    } finally {
+      setExporting(false);
+    }
   };
+
+  const handleExportCSV = () => runExport((rows) => exportToCSV(rows as any));
+
+  const handleExportJSON = () => runExport((rows) => exportToJSON(rows as any));
 
   return (
     <div className="flex flex-col gap-3 p-4 border-b border-border/30 bg-transparent">
@@ -192,10 +217,11 @@ export function DataTableToolbar<TData>({
                 variant="outline"
                 size="sm"
                 onClick={() => setShowExportDropdown(!showExportDropdown)}
+                disabled={exporting}
                 className="gap-1.5 text-xs rounded-full border-border/40 hover:border-border cursor-pointer"
               >
                 <Download className="size-3.5" />
-                <span className="hidden sm:inline">Export</span>
+                <span className="hidden sm:inline">{exporting ? 'Exporting…' : 'Export'}</span>
               </Button>
               {showExportDropdown && (
                 <div className="absolute right-0 mt-1 z-20 w-36 rounded-xl border border-border bg-surface p-1.5 shadow-lg">
@@ -245,6 +271,20 @@ export function DataTableToolbar<TData>({
           )}
         </div>
       </div>
+
+      {exportNote && (
+        <p role="status" className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+          <span>{exportNote}</span>
+          <button
+            type="button"
+            onClick={() => setExportNote(null)}
+            aria-label="Dismiss"
+            className="text-ink-muted hover:text-ink cursor-pointer p-0.5 rounded-full hover:bg-surface-muted transition-colors"
+          >
+            <X className="size-3.5" />
+          </button>
+        </p>
+      )}
     </div>
   );
 }

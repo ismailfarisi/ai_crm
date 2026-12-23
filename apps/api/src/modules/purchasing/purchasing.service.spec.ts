@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PurchasingService } from './purchasing.service';
+import { purchaseOrderQuerySchema, supplierQuerySchema } from '@saas/shared';
 
 const tenantId = '11111111-1111-1111-1111-111111111111';
 const otherTenant = '22222222-2222-2222-2222-222222222222';
@@ -400,5 +401,74 @@ describe('PurchasingService — paging is stable when sort keys tie', () => {
       ['po.expected_date', 'DESC'],
       ['po.id', 'ASC'],
     ]);
+  });
+});
+
+/*
+ * The web lists sort on the server now: each column they let you sort must be
+ * a sort the API takes, mapped to a real column, with blanks last.
+ */
+describe('PurchasingService — sorting the columns the lists show', () => {
+  function recordingRepo() {
+    const orderBys: unknown[][] = [];
+    const qb: any = new Proxy(
+      {},
+      {
+        get: (_t, prop: string) => {
+          if (prop === 'getManyAndCount') return async () => [[], 0];
+          if (prop === 'orderBy' || prop === 'addOrderBy') {
+            return (...args: unknown[]) => {
+              if (prop === 'orderBy') orderBys.length = 0;
+              orderBys.push(args);
+              return qb;
+            };
+          }
+          return () => qb;
+        },
+      },
+    );
+    return { repo: { createQueryBuilder: () => qb }, orderBys };
+  }
+  const none = {} as any;
+
+  it.each([
+    ['contactName', 's.contact_name'],
+    ['leadTimeDays', 's.lead_time_days'],
+    ['currency', 's.currency'],
+  ])('sorts suppliers by %s', async (sortBy, column) => {
+    const { repo, orderBys } = recordingRepo();
+    const service = new PurchasingService(repo as any, none, none, none, none, none, none, none);
+    await service.listSuppliers(
+      tenantId,
+      supplierQuerySchema.parse({ sortBy, sortOrder: 'DESC' }),
+    );
+    expect(orderBys).toEqual([
+      [column, 'DESC', 'NULLS LAST'],
+      ['s.id', 'ASC'],
+    ]);
+  });
+
+  it.each([
+    ['poNumber', 'po.po_number'],
+    ['supplierName', 'po.supplier_name'],
+    ['status', 'po.status'],
+  ])('sorts purchase orders by %s', async (sortBy, column) => {
+    const { repo, orderBys } = recordingRepo();
+    const service = new PurchasingService(none, none, repo as any, none, none, none, none, none);
+    await service.listPurchaseOrders(
+      tenantId,
+      purchaseOrderQuerySchema.parse({ sortBy, sortOrder: 'ASC' }),
+    );
+    expect(orderBys).toEqual([
+      [column, 'ASC', 'NULLS LAST'],
+      ['po.id', 'ASC'],
+    ]);
+  });
+
+  it('refuses a sort that is not on the list', () => {
+    expect(() => supplierQuerySchema.parse({ sortBy: 'notes' })).toThrow();
+    expect(() =>
+      purchaseOrderQuerySchema.parse({ sortBy: 'po_number; DROP TABLE x' }),
+    ).toThrow();
   });
 });

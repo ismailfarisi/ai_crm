@@ -56,7 +56,9 @@ export const purchaseOrderQuerySchema = z.object({
     ])
     .optional(),
   supplierId: z.string().uuid().optional(),
-  sortBy: z.enum(['createdAt', 'orderDate', 'expectedDate', 'totalAmount']).default('createdAt'),
+  sortBy: z
+    .enum(['createdAt', 'orderDate', 'expectedDate', 'totalAmount', 'poNumber', 'supplierName', 'status'])
+    .default('createdAt'),
   sortOrder: z.enum(['ASC', 'DESC']).default('DESC'),
 });
 

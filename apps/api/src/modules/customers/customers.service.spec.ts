@@ -1,7 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { Customer } from './entities/customer.entity';
-import { CustomersService } from './customers.service';
+import { CUSTOMER_SORT_COLUMNS, CustomersService } from './customers.service';
+import { customerQuerySchema } from '@saas/shared';
 import { Invoice } from '../quotes/entities/invoice.entity';
 import { Quote } from '../quotes/entities/quote.entity';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
@@ -309,5 +310,58 @@ describe('CustomersService', () => {
         'APPROVED',
       ]);
     });
+  });
+});
+
+/*
+ * The web list sorts on the server now, so every column it lets you sort must
+ * map to a real column here, and nothing from the query string may reach SQL.
+ */
+describe('CustomersService.list sorting', () => {
+  function recordingService() {
+    const orderBys: unknown[][] = [];
+    const qb: any = new Proxy(
+      {},
+      {
+        get: (_t, prop: string) => {
+          if (prop === 'getManyAndCount') return async () => [[], 0];
+          if (prop === 'orderBy' || prop === 'addOrderBy') {
+            return (...args: unknown[]) => {
+              if (prop === 'orderBy') orderBys.length = 0;
+              orderBys.push(args);
+              return qb;
+            };
+          }
+          return () => qb;
+        },
+      },
+    );
+    const service = new CustomersService({ createQueryBuilder: () => qb } as any);
+    return { service, orderBys };
+  }
+
+  it('sorts by a mapped column, blanks last, with the id breaking ties', async () => {
+    const { service, orderBys } = recordingService();
+    await service.list(
+      actor,
+      customerQuerySchema.parse({ sortBy: 'contactName', sortOrder: 'ASC' }),
+    );
+    expect(orderBys).toEqual([
+      ['customer.contactName', 'ASC', 'NULLS LAST'],
+      ['customer.id', 'ASC'],
+    ]);
+  });
+
+  it('maps every sort the schema accepts', () => {
+    for (const key of customerQuerySchema.shape.sortBy.unwrap().options) {
+      expect(CUSTOMER_SORT_COLUMNS[key]).toMatch(/^customer\.[a-zA-Z]+$/);
+    }
+  });
+
+  it('refuses a sort that is not on the list', () => {
+    expect(() =>
+      customerQuerySchema.parse({ sortBy: 'companyName; DROP TABLE customers' }),
+    ).toThrow();
+    expect(() => customerQuerySchema.parse({ sortBy: 'notes' })).toThrow();
   });
 });

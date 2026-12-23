@@ -68,6 +68,10 @@ export const billQuerySchema = z.object({
   purchaseOrderId: z.string().uuid().optional(),
   /** Matches our bill number, the supplier's invoice number or the supplier's name. */
   search: z.string().trim().max(200).optional(),
+  sortBy: z
+    .enum(['billDate', 'billNumber', 'supplierName', 'status', 'totalAmount', 'dueDate', 'createdAt'])
+    .default('billDate'),
+  sortOrder: z.enum(['ASC', 'DESC']).default('DESC'),
 });
 
 export const billReasonSchema = z.object({ reason: optionalText(500) });

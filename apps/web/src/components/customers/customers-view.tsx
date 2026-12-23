@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { PERMISSIONS, type CustomerDto } from '@saas/shared';
+import { PERMISSIONS, type CustomerDto, type CustomerQuery } from '@saas/shared';
 import { useCustomers, useDeleteCustomer } from '@/hooks/use-customers';
-import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { fetchAllPages, useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { api } from '@/lib/api/endpoints';
 import { formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,16 @@ import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-col
 import { ImportLink } from '@/components/imports/import-link';
 import { CustomerFormDialog } from './customer-form-dialog';
 
+/** The columns the API can sort customers by, by table column id. */
+const SORT_FIELDS: Record<string, NonNullable<CustomerQuery['sortBy']>> = {
+  companyName: 'companyName',
+  contactName: 'contactName',
+  city: 'city',
+  country: 'country',
+  currency: 'currency',
+  createdAt: 'createdAt',
+};
+
 export function CustomersView() {
   const [editing, setEditing] = useState<CustomerDto | null>(null);
   const [creating, setCreating] = useState(false);
@@ -24,7 +35,7 @@ export function CustomersView() {
 
   // Paged and searched by the API: fetching the first hundred and searching
   // those in the browser hid every customer after the hundredth.
-  const paging = useServerPaging();
+  const paging = useServerPaging({ sortFields: SORT_FIELDS });
   const { data, isPending, isError, error } = useCustomers(paging.params);
   useClampPage(paging, data?.meta?.total);
   const remove = useDeleteCustomer();
@@ -159,6 +170,8 @@ export function CustomersView() {
           enableRowSelection
           serverPagination={paging.table(data?.meta?.total)}
           serverSearch={paging.searchProps}
+          serverSorting={paging.sortingProps}
+          serverExport={() => fetchAllPages(api.customers.list, paging.params, { getId: (c) => c.id })}
           searchPlaceholder="Search company, contact, email or city…"
           emptyTitle={searching ? 'No matching customers' : 'No customers yet'}
           emptyDescription={

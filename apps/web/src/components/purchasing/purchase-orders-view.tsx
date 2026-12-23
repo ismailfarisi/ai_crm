@@ -4,9 +4,15 @@ import { useMemo, useState, type ComponentProps } from 'react';
 import Link from 'next/link';
 import { ColumnDef } from '@tanstack/react-table';
 import { ClipboardList, Plus } from 'lucide-react';
-import { PERMISSIONS, type PurchaseOrderDto, type PurchaseOrderStatus } from '@saas/shared';
+import {
+  PERMISSIONS,
+  type PurchaseOrderDto,
+  type PurchaseOrderQueryPayload,
+  type PurchaseOrderStatus,
+} from '@saas/shared';
 import { usePurchaseOrders } from '@/hooks/use-purchase-orders';
-import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { fetchAllPages, useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { api } from '@/lib/api/endpoints';
 import { formatDate, formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -52,15 +58,23 @@ export function StatusPill({ status }: { status: PurchaseOrderStatus }) {
 const money = (amount: number, currency: string) =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
 
+/** The columns the API can sort purchase orders by, by table column id. */
+const SORT_FIELDS: Record<string, PurchaseOrderQueryPayload['sortBy']> = {
+  poNumber: 'poNumber',
+  supplierName: 'supplierName',
+  status: 'status',
+  totalAmount: 'totalAmount',
+  expectedDate: 'expectedDate',
+  createdAt: 'createdAt',
+};
+
 export function PurchaseOrdersView() {
   const [status, setStatus] = useState<PurchaseOrderStatus | ''>('');
   const [creating, setCreating] = useState(false);
   // Paged and searched by the API, so order 101 onwards can be found.
-  const paging = useServerPaging();
-  const { data, isPending, isError, error } = usePurchaseOrders({
-    ...paging.params,
-    ...(status ? { status } : {}),
-  });
+  const paging = useServerPaging({ sortFields: SORT_FIELDS });
+  const listParams = { ...paging.params, ...(status ? { status } : {}) };
+  const { data, isPending, isError, error } = usePurchaseOrders(listParams);
   useClampPage(paging, data?.meta?.total);
 
   const orders = data?.items ?? [];
@@ -172,6 +186,8 @@ export function PurchaseOrdersView() {
           cardSubtitleKey="supplierName"
           serverPagination={paging.table(data?.meta?.total)}
           serverSearch={paging.searchProps}
+          serverSorting={paging.sortingProps}
+          serverExport={() => fetchAllPages(api.purchaseOrders.list, listParams, { getId: (o) => o.id })}
           searchPlaceholder="Search order number or supplier…"
           emptyTitle={filtered ? 'No matching purchase orders' : 'No purchase orders yet'}
           emptyDescription={

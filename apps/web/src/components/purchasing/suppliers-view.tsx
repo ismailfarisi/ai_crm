@@ -3,9 +3,10 @@
 import { useMemo, useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { Factory, Pencil, Plus, Trash2 } from 'lucide-react';
-import { PERMISSIONS, type SupplierDto } from '@saas/shared';
+import { PERMISSIONS, type SupplierDto, type SupplierQuery } from '@saas/shared';
 import { useDeleteSupplier, useSuppliers } from '@/hooks/use-suppliers';
-import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { fetchAllPages, useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { api } from '@/lib/api/endpoints';
 import { formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -15,13 +16,23 @@ import { DataTable } from '@/components/ui/data-table';
 import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-column-header';
 import { SupplierFormDialog } from './supplier-form-dialog';
 
+/** The columns the API can sort suppliers by, by table column id. */
+const SORT_FIELDS: Record<string, NonNullable<SupplierQuery['sortBy']>> = {
+  companyName: 'companyName',
+  contactName: 'contactName',
+  country: 'country',
+  leadTimeDays: 'leadTimeDays',
+  currency: 'currency',
+  createdAt: 'createdAt',
+};
+
 export function SuppliersView() {
   const [editing, setEditing] = useState<SupplierDto | null>(null);
   const [creating, setCreating] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SupplierDto | null>(null);
 
   // Paged and searched by the API, so supplier 101 onwards can be found.
-  const paging = useServerPaging();
+  const paging = useServerPaging({ sortFields: SORT_FIELDS });
   const { data, isPending, isError, error } = useSuppliers(paging.params);
   useClampPage(paging, data?.meta?.total);
   const remove = useDeleteSupplier();
@@ -138,6 +149,8 @@ export function SuppliersView() {
           enableRowSelection
           serverPagination={paging.table(data?.meta?.total)}
           serverSearch={paging.searchProps}
+          serverSorting={paging.sortingProps}
+          serverExport={() => fetchAllPages(api.suppliers.list, paging.params, { getId: (s) => s.id })}
           searchPlaceholder="Search company, contact or email…"
           emptyTitle={searching ? 'No matching suppliers' : 'No suppliers yet'}
           emptyDescription={

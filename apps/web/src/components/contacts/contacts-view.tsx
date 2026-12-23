@@ -12,11 +12,12 @@ import {
   CONTACT_STATUS_LABELS,
   PERMISSIONS,
   type ContactDto,
+  type ContactQuery,
   type ContactStatus,
 } from '@saas/shared';
 import { useSession } from '@/lib/session-context';
 import { useContacts, useDeleteContact, useUpdateContact } from '@/hooks/use-contacts';
-import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { fetchAllPages, useClampPage, useServerPaging } from '@/hooks/use-server-paging';
 import { api, queryKeys } from '@/lib/api/endpoints';
 import { formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
@@ -39,6 +40,18 @@ const STATUS_TONES: Record<ContactStatus, 'brand' | 'success' | 'warning' | 'dan
   archived: 'neutral',
 };
 
+/**
+ * The columns the API can sort contacts by, by table column id. The owner is
+ * another table's name, so it isn't sortable.
+ */
+const SORT_FIELDS: Record<string, NonNullable<ContactQuery['sortBy']>> = {
+  fullName: 'fullName',
+  company: 'company',
+  status: 'status',
+  source: 'source',
+  createdAt: 'createdAt',
+};
+
 export function ContactsView() {
   const { can } = useSession();
   const canSeeAll = can(PERMISSIONS.CONTACT_READ_ALL);
@@ -46,7 +59,7 @@ export function ContactsView() {
 
   // Paged by the API. The page used to be fixed at 1, so only the first
   // twenty contacts could ever be seen.
-  const paging = useServerPaging();
+  const paging = useServerPaging({ sortFields: SORT_FIELDS });
   const { search, setSearch, debouncedSearch, resetPage } = paging;
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
@@ -329,6 +342,8 @@ export function ContactsView() {
                 enableRowSelection
                 enableSearch={false}
                 serverPagination={paging.table(data?.meta?.total)}
+                serverSorting={paging.sortingProps}
+                serverExport={() => fetchAllPages(api.contacts.list, params, { getId: (c) => c.id })}
                 emptyTitle={debouncedSearch || status || source ? 'No matching contacts' : 'No contacts yet'}
                 emptyDescription={
                   debouncedSearch || status || source
