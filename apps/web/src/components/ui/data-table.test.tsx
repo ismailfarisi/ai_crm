@@ -110,7 +110,7 @@ describe('DataTable', () => {
    * screen: the sort reordered 25 rows, and the export wrote those 25.
    */
   describe('sorted and exported by the API', () => {
-    const sortableColumns: ColumnDef<User, any>[] = [
+    const sortableColumns: ColumnDef<User, unknown>[] = [
       { accessorKey: 'name', header: ({ column }) => <DataTableColumnHeader column={column} title="Name" /> },
       { accessorKey: 'email', header: ({ column }) => <DataTableColumnHeader column={column} title="Email" /> },
     ];
