@@ -11,6 +11,11 @@ import * as bcrypt from 'bcrypt';
 import type { AssignRolesInput, RoleSummaryDto, UserDto } from '@saas/shared';
 import type { AppConfig } from '@/config/configuration';
 import { RbacService } from '@/modules/rbac/rbac.service';
+import {
+  assertActorCanAssignRoles,
+  assertActorOutranks,
+  type RbacActor,
+} from '@/modules/rbac/escalation';
 import type { Role } from '@/modules/rbac/entities/role.entity';
 import { Team } from '@/modules/teams/entities/team.entity';
 import { User } from './entities/user.entity';
@@ -124,7 +129,7 @@ export class UsersService {
 
   async inviteMember(
     organizationId: string,
-    actorLevel: number,
+    actor: RbacActor,
     input: {
       email: string;
       firstName: string;
@@ -141,7 +146,7 @@ export class UsersService {
     }
 
     const roles = await this.rbac.findRolesByIds(organizationId, input.roleIds);
-    this.assertNoEscalation(actorLevel, roles);
+    assertActorCanAssignRoles(actor, roles);
 
     let teamId: string | null = null;
     if (input.teamId) {
@@ -164,28 +169,20 @@ export class UsersService {
 
   async assignRoles(
     organizationId: string,
-    actorId: string,
-    actorLevel: number,
+    actor: RbacActor,
     userId: string,
     input: AssignRolesInput,
   ): Promise<UserDto> {
-    const user = await this.findMember(organizationId, userId);
+    const user = await this.findMemberForChange(organizationId, userId);
 
-    if (user.id === actorId) {
+    if (user.id === actor.id) {
       throw new ForbiddenException('You cannot change your own roles');
     }
 
-    const targetLevel = user.roles.length
-      ? Math.min(...user.roles.map((r) => r.level))
-      : Number.MAX_SAFE_INTEGER;
-    if (targetLevel <= actorLevel) {
-      throw new ForbiddenException(
-        'You cannot modify a user at or above your own level',
-      );
-    }
+    assertActorOutranks(actor, user.roles);
 
     const roles = await this.rbac.findRolesByIds(organizationId, input.roleIds);
-    this.assertNoEscalation(actorLevel, roles);
+    assertActorCanAssignRoles(actor, roles);
 
     if (!roles.length) {
       throw new BadRequestException('A user must hold at least one role');
@@ -200,25 +197,17 @@ export class UsersService {
 
   async setActive(
     organizationId: string,
-    actorId: string,
-    actorLevel: number,
+    actor: RbacActor,
     userId: string,
     isActive: boolean,
   ): Promise<UserDto> {
-    const user = await this.findMember(organizationId, userId);
+    const user = await this.findMemberForChange(organizationId, userId);
 
-    if (user.id === actorId) {
+    if (user.id === actor.id) {
       throw new ForbiddenException('You cannot deactivate your own account');
     }
 
-    const targetLevel = user.roles.length
-      ? Math.min(...user.roles.map((r) => r.level))
-      : Number.MAX_SAFE_INTEGER;
-    if (targetLevel <= actorLevel) {
-      throw new ForbiddenException(
-        'You cannot modify a user at or above your own level',
-      );
-    }
+    assertActorOutranks(actor, user.roles);
 
     if (!isActive && (await this.isLastActiveOwner(organizationId, user))) {
       throw new BadRequestException(
@@ -258,6 +247,21 @@ export class UsersService {
     return user;
   }
 
+  /** A member with their roles' permissions, for the escalation checks. */
+  private async findMemberForChange(
+    organizationId: string,
+    userId: string,
+  ): Promise<User> {
+    const user = await this.users.findOne({
+      where: { id: userId, tenantId: organizationId },
+      relations: { roles: { permissions: true } },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    return user;
+  }
+
   /** Lower-cased emails of the organization's active members. */
   async findActiveEmails(organizationId: string): Promise<string[]> {
     const rows = await this.users.find({
@@ -270,25 +274,17 @@ export class UsersService {
   /** Move a member into a team, or clear their team with null. */
   async assignTeam(
     organizationId: string,
-    actorId: string,
-    actorLevel: number,
+    actor: RbacActor,
     userId: string,
     teamId: string | null,
   ): Promise<UserDto> {
-    const user = await this.findMember(organizationId, userId);
+    const user = await this.findMemberForChange(organizationId, userId);
 
-    if (user.id === actorId) {
+    if (user.id === actor.id) {
       throw new ForbiddenException('You cannot change your own team');
     }
 
-    const targetLevel = user.roles.length
-      ? Math.min(...user.roles.map((r) => r.level))
-      : Number.MAX_SAFE_INTEGER;
-    if (targetLevel <= actorLevel) {
-      throw new ForbiddenException(
-        'You cannot modify a user at or above your own level',
-      );
-    }
+    assertActorOutranks(actor, user.roles);
 
     if (teamId) {
       const team = await this.findTeamInOrg(organizationId, teamId);
@@ -338,18 +334,6 @@ export class UsersService {
       .getCount();
 
     return otherActiveOwners === 0;
-  }
-
-  /** An actor may never assign a role at or above their own level. */
-  private assertNoEscalation(actorLevel: number, roles: Role[]): void {
-    if (actorLevel === 0) return; // owner
-
-    const tooPowerful = roles.filter((role) => role.level <= actorLevel);
-    if (tooPowerful.length) {
-      throw new ForbiddenException(
-        `You cannot assign these roles: ${tooPowerful.map((r) => r.name).join(', ')}`,
-      );
-    }
   }
 
   toDto(user: User): UserDto {

@@ -67,13 +67,28 @@ export interface LineAmounts {
   salaryCost: number;
 }
 
-/** Overtime and unpaid leave use the UAE ÷ 30 daily rate; overtime is on basic, 8-hour days. */
+/**
+ * Overtime and unpaid leave use the UAE ÷ 30 daily rate; overtime is on basic, 8-hour days.
+ *
+ * The month's pay is prorated over its calendar days, so ÷ 30 per unpaid day
+ * can take more than the month paid (31 unpaid days of a 31-day month) or
+ * less (all 28 days of February). Unpaid leave therefore never deducts more
+ * than the prorated gross, and when every day employed in the month is
+ * unpaid it deducts exactly that: nothing is paid for days not worked.
+ * Half-pay days come off what is left.
+ */
 export function computeLine(i: LineInput): LineAmounts {
   const proratedGross = round2((i.gross * i.daysEmployed) / i.daysInMonth);
   const hourly = i.basic / 30 / 8;
   const overtimeAmount = round2(hourly * (1.25 * i.overtimeHours + 1.5 * i.overtimeHoursPremium));
-  const unpaidLeaveAmount = round2((i.gross / 30) * i.unpaidLeaveDays);
-  const halfPayAmount = round2((i.gross / 30) * 0.5 * (i.halfPayDays ?? 0));
+  const unpaidLeaveAmount =
+    i.unpaidLeaveDays > 0 && i.unpaidLeaveDays >= i.daysEmployed
+      ? proratedGross
+      : Math.min(round2((i.gross / 30) * i.unpaidLeaveDays), proratedGross);
+  const halfPayAmount = Math.min(
+    round2((i.gross / 30) * 0.5 * (i.halfPayDays ?? 0)),
+    round2(proratedGross - unpaidLeaveAmount),
+  );
   const salaryCost = round2(proratedGross + overtimeAmount + i.bonusAmount - unpaidLeaveAmount - halfPayAmount);
   const netPay = round2(salaryCost - i.advanceRecovery - i.otherDeductionAmount - (i.pensionEmployee ?? 0));
   return { proratedGross, overtimeAmount, unpaidLeaveAmount, halfPayAmount, netPay, salaryCost };

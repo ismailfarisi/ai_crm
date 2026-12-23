@@ -222,15 +222,13 @@ async function seed(): Promise<void> {
       );
       await users.assignTeam(
         organizationId,
-        ownerId,
-        0,
+        { id: ownerId, level: 0, permissions: [], isOwner: true },
         created[SYSTEM_ROLES.MEMBER],
         team.id,
       );
       await users.assignTeam(
         organizationId,
-        ownerId,
-        0,
+        { id: ownerId, level: 0, permissions: [], isOwner: true },
         created[SYSTEM_ROLES.VIEWER],
         team.id,
       );

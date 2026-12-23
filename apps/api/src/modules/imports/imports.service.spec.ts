@@ -136,6 +136,28 @@ describe('ImportsService', () => {
     });
   });
 
+  /**
+   * A ';' CSV comes from a locale that writes decimals with a comma; reading
+   * its commas as thousands separators imported "2,5" as 25 and "4,80" as 480.
+   */
+  it('reads comma decimals in a semicolon CSV', async () => {
+    const { service, saved } = setup();
+    const run = await service.commit(
+      actor([PERMISSIONS.CATALOG_MANAGE]),
+      'materials',
+      file(
+        'Name;Unit;Cost per unit;Sheet width (mm);Sheet height (mm);Waste (%)\nGreyboard;Sheet;4,80;1.000;700;2,5\n',
+      ),
+      { onDuplicate: 'skip' },
+    );
+    expect(run).toMatchObject({ created: 1, failed: 0 });
+    expect(saved[0]).toMatchObject({
+      costPerUom: 4.8,
+      sheetWidthMm: 1000,
+      wastePct: 0.025,
+    });
+  });
+
   it('commits in batches, skips or updates duplicates, and reports each count', async () => {
     const existing = [
       {

@@ -25,6 +25,7 @@ import { CurrentUser, Public } from '@/common/decorators';
 import { zodQuery } from '@/common/pipes/zod-validation.pipe';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
 import { AttachmentsService } from './attachments.service';
+import { UTF8_FILENAME_UPLOAD, attachmentDisposition } from './filenames';
 import type { UploadedFileLike } from './storage.types';
 
 /**
@@ -49,7 +50,10 @@ export class AttachmentsController {
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Attach a file to a record' })
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: ATTACHMENT_MAX_BYTES } }),
+    FileInterceptor('file', {
+      ...UTF8_FILENAME_UPLOAD,
+      limits: { fileSize: ATTACHMENT_MAX_BYTES },
+    }),
   )
   upload(
     @CurrentUser() user: AuthenticatedUser,
@@ -91,7 +95,7 @@ export class AttachmentsController {
       'Content-Type': file.contentType,
       // Always an attachment: a stored SVG rendered inline would run its own
       // script on the API's origin.
-      'Content-Disposition': `attachment; filename="${file.filename.replace(/"/g, '')}"`,
+      'Content-Disposition': attachmentDisposition(file.filename),
       'Cache-Control': 'private, no-store',
     });
     // Sent once, by Nest. Returning `res.send()` from a passthrough handler

@@ -36,12 +36,7 @@ export class InvitationsController {
   ): Promise<InvitationDto> {
     return this.invitations.createInvitation(
       user.organizationId,
-      {
-        id: user.id,
-        level: user.level,
-        firstName: user.firstName,
-        lastName: user.lastName,
-      },
+      user,
       input,
     );
   }
@@ -60,7 +55,7 @@ export class InvitationsController {
     return this.invitations.resendInvitation(
       user.organizationId,
       id,
-      `${user.firstName} ${user.lastName}`.trim(),
+      user,
     );
   }
 

@@ -19,6 +19,8 @@ export interface BillListParams {
   status?: string;
   supplierId?: string;
   purchaseOrderId?: string;
+  /** Bill number, the supplier's invoice number or the supplier's name. */
+  search?: string;
 }
 
 export interface BillMatchDto {

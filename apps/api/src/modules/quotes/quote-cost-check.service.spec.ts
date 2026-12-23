@@ -14,7 +14,10 @@ const line = {
   cost: { unitCost: 8, totalCost: 4000, source: 'COMPUTED' as const },
 };
 
-function setup(quote: Record<string, unknown>) {
+function setup(
+  quote: Record<string, unknown>,
+  templatePrices: Record<string, number> = { l1: 12.9 },
+) {
   const q = {
     id: 'q1',
     quoteNumber: 'Q-0007',
@@ -33,7 +36,7 @@ function setup(quote: Record<string, unknown>) {
       violations: [],
       staleLineIds: [],
       movedLineIds: ['l1'],
-      templatePrices: { l1: 12.9 },
+      templatePrices,
     }),
   };
   const quotesService = {
@@ -99,5 +102,12 @@ describe('QuoteCostCheckService', () => {
       accepted.service.recost(TENANT, 'q1', 'COSTS', null),
     ).rejects.toThrow(/keeps the costs it was made with/);
     expect(accepted.quotesService.updateQuote).not.toHaveBeenCalled();
+  });
+
+  it('offers a re-price when the unit price moves by less than a cent on a long run', async () => {
+    // 0.004 more on 500 is 2.00 on the line.
+    const { service } = setup({ status: QuoteStatus.DRAFT }, { l1: 12.004 });
+    const [check] = await service.openQuotesWithMovedCosts(TENANT);
+    expect(check.canReprice).toBe(true);
   });
 });

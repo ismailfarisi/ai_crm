@@ -80,19 +80,57 @@ describe('TokensService', () => {
   });
 
   describe('rotate', () => {
-    it('revokes the presented token, mints a new one in the same family', async () => {
-      const stored = {
-        tokenHash: 'abc',
-        revokedAt: null,
-        expiresAt: new Date(Date.now() + 60_000),
-        familyId: '33333333-3333-3333-3333-333333333333',
+    const FAMILY = '33333333-3333-3333-3333-333333333333';
+
+    /**
+     * A refresh_tokens table of one row. Reads return a copy, as a database
+     * would; the conditional UPDATE is atomic, as it is in Postgres.
+     */
+    function fakeTable(row: {
+      revokedAt: Date | null;
+      expiresAt: Date;
+    }) {
+      const stored = { tokenHash: 'any', familyId: FAMILY, ...row };
+      const tick = () => new Promise((resolve) => setImmediate(resolve));
+      const builder = {
+        update: () => builder,
+        set: () => builder,
+        where: () => builder,
+        andWhere: () => builder,
+        returning: () => builder,
+        execute: jest.fn(async () => {
+          await tick();
+          if (stored.revokedAt || stored.expiresAt.getTime() <= Date.now()) {
+            return { affected: 0, raw: [] };
+          }
+          stored.revokedAt = new Date();
+          return { affected: 1, raw: [{ familyId: stored.familyId }] };
+        }),
       };
       const repo = {
-        findOne: jest.fn().mockResolvedValue(stored),
-        save: jest.fn(async (token) => token),
-        create: jest.fn((token) => token),
+        createQueryBuilder: jest.fn(() => builder),
+        findOne: jest.fn(async () => {
+          await tick();
+          return { ...stored };
+        }),
+        save: jest.fn(async (token) => {
+          await tick();
+          if (token.tokenHash === stored.tokenHash) {
+            stored.revokedAt = token.revokedAt;
+          }
+          return token;
+        }),
+        create: jest.fn((token) => ({ ...token, tokenHash: 'minted' })),
         update: jest.fn().mockResolvedValue({ affected: 1 }),
-      } as unknown as Repository<RefreshToken>;
+      };
+      return { stored, repo: repo as unknown as Repository<RefreshToken>, raw: repo };
+    }
+
+    it('revokes the presented token, mints a new one in the same family', async () => {
+      const { stored, repo, raw } = fakeTable({
+        revokedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
       const { service } = makeService({ repo });
 
       const loadUser = jest.fn().mockResolvedValue(user);
@@ -100,29 +138,62 @@ describe('TokensService', () => {
 
       expect(stored.revokedAt).not.toBeNull();
       expect(tokens.refreshToken).toBeTruthy();
+      expect(raw.create).toHaveBeenCalledWith(
+        expect.objectContaining({ familyId: FAMILY }),
+      );
+    });
+
+    it('lets only one of two concurrent refreshes with the same token through', async () => {
+      const { repo, raw } = fakeTable({
+        revokedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      const { service } = makeService({ repo });
+      const loadUser = jest.fn().mockResolvedValue(user);
+
+      const results = await Promise.allSettled([
+        service.rotate('presented-token', loadUser),
+        service.rotate('presented-token', loadUser),
+      ]);
+
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const rejected = results.find((r) => r.status === 'rejected');
+      expect((rejected as PromiseRejectedResult).reason).toBeInstanceOf(
+        UnauthorizedException,
+      );
+      // The loser is treated as reuse: the whole family goes.
+      const [where] = raw.update.mock.calls[0];
+      expect(where.familyId).toBe(FAMILY);
     });
 
     it('revokes the whole family when a revoked token is replayed', async () => {
-      const stored = {
-        tokenHash: 'abc',
+      const { repo, raw } = fakeTable({
         revokedAt: new Date(),
         expiresAt: new Date(Date.now() + 60_000),
-        familyId: '33333333-3333-3333-3333-333333333333',
-      };
-      const repo = {
-        findOne: jest.fn().mockResolvedValue(stored),
-        update: jest.fn().mockResolvedValue({ affected: 1 }),
-      } as unknown as Repository<RefreshToken>;
+      });
       const { service } = makeService({ repo });
 
       await expect(
         service.rotate('presented-token', jest.fn()),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      const [where, set] = (repo.update as jest.Mock).mock.calls[0];
-      expect(where.familyId).toBe(stored.familyId);
+      const [where, set] = raw.update.mock.calls[0];
+      expect(where.familyId).toBe(FAMILY);
       // The `revokedAt: IsNull()` condition arrives as a FindOperator.
       expect(where.revokedAt).toBeInstanceOf(Object);
       expect(set.revokedAt).toBeInstanceOf(Date);
+    });
+
+    it('rejects an expired token without revoking the family', async () => {
+      const { repo, raw } = fakeTable({
+        revokedAt: null,
+        expiresAt: new Date(Date.now() - 1000),
+      });
+      const { service } = makeService({ repo });
+
+      await expect(
+        service.rotate('presented-token', jest.fn()),
+      ).rejects.toThrow(/expired/);
+      expect(raw.update).not.toHaveBeenCalled();
     });
   });
 

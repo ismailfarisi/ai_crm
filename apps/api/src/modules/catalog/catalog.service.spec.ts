@@ -509,4 +509,72 @@ describe('CatalogService', () => {
       }
     });
   });
+  /**
+   * updateMaterial validated the patch, not the material it produced: a
+   * patch could clear a sheet material's dimensions, or change the unit of
+   * a material with stock on the shelf or open purchase orders.
+   */
+  describe('updateMaterial', () => {
+    const sheet = () => ({
+      id: materialId,
+      tenantId,
+      name: 'Greyboard',
+      uom: 'SHEET',
+      sheetWidthMm: 1000,
+      sheetHeightMm: 700,
+    });
+    let query: jest.Mock;
+
+    beforeEach(() => {
+      materials.findOne = jest.fn().mockResolvedValue(sheet());
+      materials.save = jest.fn().mockImplementation(async (row) => row);
+      query = jest.fn().mockResolvedValue([]);
+      (dataSource as any).query = query;
+    });
+
+    it('refuses clearing a sheet material dimension', async () => {
+      await expect(
+        service.updateMaterial(tenantId, materialId, { sheetWidthMm: null }),
+      ).rejects.toThrow(/sheet width and height/);
+      expect(materials.save).not.toHaveBeenCalled();
+    });
+
+    it('still saves a patch that leaves the dimensions in place', async () => {
+      await expect(
+        service.updateMaterial(tenantId, materialId, { name: 'Grey board' }),
+      ).resolves.toMatchObject({ name: 'Grey board', sheetWidthMm: 1000 });
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it('refuses a unit change while the material has stock', async () => {
+      query.mockResolvedValueOnce([{ '?column?': 1 }]);
+      await expect(
+        service.updateMaterial(tenantId, materialId, { uom: 'KG' }),
+      ).rejects.toThrow(/has stock counted in sheet/);
+      expect(materials.save).not.toHaveBeenCalled();
+    });
+
+    it('refuses a unit change while the material is on an open purchase order', async () => {
+      query
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ po_number: 'PO-2026-0007' }]);
+      await expect(
+        service.updateMaterial(tenantId, materialId, { uom: 'KG' }),
+      ).rejects.toThrow(/open purchase orders \(PO-2026-0007\)/);
+      expect(query.mock.calls[1][1][2]).toEqual(
+        expect.arrayContaining(['SENT', 'PARTIALLY_RECEIVED']),
+      );
+    });
+
+    it('changes the unit when nothing is counted in it', async () => {
+      await expect(
+        service.updateMaterial(tenantId, materialId, {
+          uom: 'KG',
+          sheetWidthMm: null,
+          sheetHeightMm: null,
+        }),
+      ).resolves.toMatchObject({ uom: 'KG' });
+      expect(query).toHaveBeenCalledTimes(2);
+    });
+  });
 });

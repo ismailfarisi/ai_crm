@@ -2,7 +2,11 @@ import { BadRequestException } from '@nestjs/common';
 import { parse } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { Readable } from 'node:stream';
-import { IMPORT_LIMITS } from '@saas/shared';
+import {
+  IMPORT_LIMITS,
+  numberFormatForDelimiter,
+  type ImportNumberFormat,
+} from '@saas/shared';
 import type { UploadedFileLike } from '../storage/storage.types';
 
 export interface ParsedSheet {
@@ -11,6 +15,11 @@ export interface ParsedSheet {
   rows: string[][];
   /** Each row's number as the spreadsheet shows it (header = 1), blank rows counted. */
   rowNumbers: number[];
+  /**
+   * How the file writes decimals. A ';'-separated CSV comes from a locale
+   * that writes "2,5"; an .xlsx stores numbers as numbers.
+   */
+  numberFormat: ImportNumberFormat;
 }
 
 /** A row of cells and the spreadsheet row it came from. */
@@ -77,7 +86,10 @@ function delimiterOf(text: string): string {
   return counts.sort((a, b) => b.n - a.n)[0].d;
 }
 
-function parseCsv(buffer: Buffer): RawRow[] {
+function parseCsv(buffer: Buffer): {
+  rows: RawRow[];
+  numberFormat: ImportNumberFormat;
+} {
   let text: string;
   try {
     // Excel's plain "CSV" is saved in the PC's code page, which would turn
@@ -94,10 +106,11 @@ function parseCsv(buffer: Buffer): RawRow[] {
   let kept = 0;
   let over = false;
   const numbers: number[] = [];
+  const delimiter = delimiterOf(text.replace(/^\uFEFF/, ''));
   try {
     const records: string[][] = parse(text, {
       bom: true,
-      delimiter: delimiterOf(text.replace(/^\uFEFF/, '')),
+      delimiter,
       relax_column_count: true,
       relax_quotes: true,
       skip_empty_lines: false,
@@ -113,7 +126,10 @@ function parseCsv(buffer: Buffer): RawRow[] {
         return cells;
       },
     });
-    return records.map((cells, i) => ({ number: numbers[i], cells }));
+    return {
+      rows: records.map((cells, i) => ({ number: numbers[i], cells })),
+      numberFormat: numberFormatForDelimiter(delimiter),
+    };
   } catch (e) {
     if (over) throw tooMany();
     throw new BadRequestException(
@@ -193,8 +209,13 @@ export async function parseSpreadsheet(
   if (!kind) {
     throw new BadRequestException('Upload a .csv or .xlsx file.');
   }
-  const all =
-    kind === 'csv' ? parseCsv(file.buffer) : await parseXlsx(file.buffer);
+  const { rows: all, numberFormat } =
+    kind === 'csv'
+      ? parseCsv(file.buffer)
+      : {
+          rows: await parseXlsx(file.buffer),
+          numberFormat: numberFormatForDelimiter(','),
+        };
   // The first row with anything in it is the header.
   const [header, ...rest] = all;
   if (!header) {
@@ -214,5 +235,5 @@ export async function parseSpreadsheet(
   if (rows.length === 0) {
     throw new BadRequestException('This file has a header but no rows.');
   }
-  return { headers, rows, rowNumbers };
+  return { headers, rows, rowNumbers, numberFormat };
 }

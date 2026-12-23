@@ -23,6 +23,7 @@ import {
   type OpeningLeavePreviewDto,
   type PeriodLeave,
   type PostOpeningLeavePayload,
+  todayInDubai,
 } from '@saas/shared';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
 import { LedgerService } from '../finance/ledger.service';
@@ -35,7 +36,8 @@ import { LeaveLedgerEntry } from './entities/leave-ledger-entry.entity';
 import { GratuityService, lockGratuityOpening } from './gratuity.service';
 import { PayrollSettingsService } from './payroll-settings.service';
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The UAE day: between midnight and 04:00 Dubai the UTC day is still yesterday.
+const today = () => todayInDubai();
 const dayToDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 const iso = (d: Date | string) => new Date(d).toISOString();
 
@@ -280,10 +282,9 @@ export class LeaveService {
   private async defaultCutover(manager: EntityManager, tenantId: string): Promise<string> {
     const existing = await this.gratuity.latestCutover(manager, tenantId);
     if (existing) return existing;
-    const now = new Date();
-    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0))
-      .toISOString()
-      .slice(0, 10);
+    // The last day of last month, counted from the UAE day.
+    const [year, month] = today().split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10);
   }
 
   async previewOpening(tenantId: string, cutoverDate?: string): Promise<OpeningLeavePreviewDto> {

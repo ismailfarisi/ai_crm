@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -18,6 +17,10 @@ import { MailService } from '@/modules/mail/mail.service';
 import { Organization } from '@/modules/organizations/entities/organization.entity';
 import type { Role } from '@/modules/rbac/entities/role.entity';
 import { RbacService } from '@/modules/rbac/rbac.service';
+import {
+  assertActorCanAssignRoles,
+  type RbacActor,
+} from '@/modules/rbac/escalation';
 import { Team } from '@/modules/teams/entities/team.entity';
 import { UsersService } from '@/modules/users/users.service';
 import { TenantContextService } from '@/common/context/tenant-context.service';
@@ -42,12 +45,12 @@ export class InvitationsService {
 
   /**
    * Creates a pending invitation and emails it. Role assignment is validated
-   * against the inviter's level exactly like the old direct-create flow, so an
-   * admin still cannot invite someone into a role above their own.
+   * like a direct role change: no role at or above the inviter's level, and no
+   * custom role carrying a permission the inviter does not hold.
    */
   async createInvitation(
     organizationId: string,
-    actor: { id: string; level: number; firstName: string; lastName: string },
+    actor: RbacActor & { firstName: string; lastName: string },
     input: InviteUserInput,
   ): Promise<InvitationDto> {
     if (await this.users.emailExists(input.email)) {
@@ -70,7 +73,7 @@ export class InvitationsService {
     }
 
     const roles = await this.rbac.findRolesByIds(organizationId, input.roleIds);
-    this.assertNoEscalation(actor.level, roles);
+    assertActorCanAssignRoles(actor, roles);
 
     let teamId: string | null = null;
     if (input.teamId) {
@@ -116,13 +119,30 @@ export class InvitationsService {
    * Re-sends an existing pending invitation's email with a fresh token, and
    * hands the caller the same link so they can pass it on by hand when the
    * mail does not arrive.
+   *
+   * The link is as good as the roles on the invite, so the caller must be
+   * allowed to grant every one of them — exactly as if they were inviting
+   * afresh. An expired invite is not revived: whoever sent it may have lost
+   * the right to, so it has to be cancelled and sent again.
    */
   async resendInvitation(
     organizationId: string,
     invitationId: string,
-    actorName: string,
+    actor: RbacActor & { firstName: string; lastName: string },
   ): Promise<ResentInvitationDto> {
     const invitation = await this.findPending(organizationId, invitationId);
+
+    if (invitation.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException(
+        'This invite has expired. Cancel it and send a new invite.',
+      );
+    }
+
+    const roles = await this.rbac.findRolesByIds(
+      organizationId,
+      invitation.roleIds,
+    );
+    assertActorCanAssignRoles(actor, roles);
 
     const rawToken = randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
@@ -135,7 +155,8 @@ export class InvitationsService {
     await this.mail.sendInvite({
       to: invitation.email,
       organizationName: organization,
-      inviterName: actorName,
+      inviterName:
+        `${actor.firstName} ${actor.lastName}`.trim() || 'A teammate',
       acceptUrl,
       expiresAt,
     });
@@ -242,18 +263,6 @@ export class InvitationsService {
       expiresAt: invitation.expiresAt.toISOString(),
       createdAt: invitation.createdAt.toISOString(),
     };
-  }
-
-  /** An actor may never invite into a role at or above their own level. */
-  private assertNoEscalation(actorLevel: number, roles: Role[]): void {
-    if (actorLevel === 0) return; // owner
-
-    const tooPowerful = roles.filter((role) => role.level <= actorLevel);
-    if (tooPowerful.length) {
-      throw new ForbiddenException(
-        `You cannot assign these roles: ${tooPowerful.map((r) => r.name).join(', ')}`,
-      );
-    }
   }
 
   private hash(token: string): string {

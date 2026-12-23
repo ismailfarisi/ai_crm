@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -58,7 +59,7 @@ export class SavedViewsController {
   })
   async update(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body(zodBody(updateSavedViewSchema)) body: UpdateSavedViewPayload,
   ) {
     const userId = (user as any).userId ?? user.id;
@@ -77,7 +78,7 @@ export class SavedViewsController {
   })
   async delete(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     const userId = (user as any).userId ?? user.id;
     const isAdmin = Boolean(

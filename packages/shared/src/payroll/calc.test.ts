@@ -51,6 +51,50 @@ describe('computeLine', () => {
     expect(r.salaryCost).toBe(8400);
   });
 
+  describe('a whole month unpaid pays nothing for days worked', () => {
+    const month = { ...base, gross: 9300, basic: 6000 };
+
+    it('31-day month: never deducts more than the month pays', () => {
+      // 9300 ÷ 30 × 31 = 9610 would leave net pay at −310.
+      const r = computeLine({ ...month, daysEmployed: 31, daysInMonth: 31, unpaidLeaveDays: 31 });
+      expect(r.unpaidLeaveAmount).toBe(9300);
+      expect(r.salaryCost).toBe(0);
+      expect(r.netPay).toBe(0);
+    });
+
+    it('30-day month', () => {
+      const r = computeLine({ ...month, daysEmployed: 30, daysInMonth: 30, unpaidLeaveDays: 30 });
+      expect(r.unpaidLeaveAmount).toBe(9300);
+      expect(r.netPay).toBe(0);
+    });
+
+    it('February: no longer pays two days nobody worked', () => {
+      // 9300 ÷ 30 × 28 = 8680 used to leave 620.
+      const r = computeLine({ ...month, daysEmployed: 28, daysInMonth: 28, unpaidLeaveDays: 28 });
+      expect(r.unpaidLeaveAmount).toBe(9300);
+      expect(r.netPay).toBe(0);
+    });
+
+    it('every day of a part month: joined on the 20th of a 31-day month, all 12 days unpaid', () => {
+      const r = computeLine({ ...month, daysEmployed: 12, daysInMonth: 31, unpaidLeaveDays: 12 });
+      expect(r.proratedGross).toBe(3600);
+      expect(r.unpaidLeaveAmount).toBe(3600);
+      expect(r.netPay).toBe(0);
+    });
+
+    it('still deducts ÷ 30 a day when some days were worked', () => {
+      const r = computeLine({ ...month, daysEmployed: 31, daysInMonth: 31, unpaidLeaveDays: 30 });
+      expect(r.unpaidLeaveAmount).toBe(9300);
+      expect(computeLine({ ...month, daysEmployed: 28, daysInMonth: 28, unpaidLeaveDays: 27 }).unpaidLeaveAmount).toBe(8370);
+    });
+
+    it('half-pay days come off only what unpaid leave left', () => {
+      const r = computeLine({ ...month, daysEmployed: 31, daysInMonth: 31, unpaidLeaveDays: 30, halfPayDays: 1 });
+      expect(r.halfPayAmount).toBe(0);
+      expect(r.netPay).toBe(0);
+    });
+  });
+
   it('employee pension reduces net pay, not salary cost', () => {
     const r = computeLine({ ...base, pensionEmployee: 990 });
     expect(r.salaryCost).toBe(9000);

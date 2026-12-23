@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { costTemplate } from './engine';
+import { ceilToStep, costTemplate } from './engine';
+import { quoteLineSubtotal } from '../quotes/types';
 import { RIGID_BOX_TEMPLATE } from './templates/rigid-box';
 import {
   STARTER_INDUSTRIES,
@@ -254,5 +255,23 @@ describe('starter template library', () => {
       });
       expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
     }
+  });
+});
+
+describe('unit price precision', () => {
+  // A label is priced to a tenth of a fil. Rounding that unit price to the cent
+  // made the quote line (quantity × unit price) disagree with the engine total.
+  it.each([1000, 10_000, 50_000])('label run of %i: quantity × unit price is the total', (quantity) => {
+    const result = cost('label-run', {}, quantity);
+    const line = quoteLineSubtotal({ quantity, unitPrice: result.price.unitPrice, discount: 0 });
+    expect(line).toBe(result.price.totalPrice);
+  });
+
+  it('rounds up to the increment without float noise', () => {
+    expect(ceilToStep(0.07, 0.01)).toBe(0.07);
+    expect(ceilToStep(0.0701, 0.01)).toBe(0.08);
+    expect(ceilToStep(0.074, 0.001)).toBe(0.074);
+    expect(ceilToStep(1.15, 0.05)).toBe(1.15);
+    expect(ceilToStep(21.428571, 0.0001)).toBe(21.4286);
   });
 });

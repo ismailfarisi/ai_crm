@@ -45,6 +45,11 @@ export class TokensService {
   /**
    * Rotates a refresh token. Presenting an already-rotated token means the
    * cookie leaked, so we kill every token in that family and force a re-login.
+   *
+   * The presented token is spent by one conditional UPDATE, so of two
+   * concurrent refreshes with the same token exactly one wins; the other
+   * finds it already revoked and is treated as reuse. Reading the row, then
+   * saving it, let both through.
    */
   async rotate(
     presentedToken: string,
@@ -52,35 +57,44 @@ export class TokensService {
     context: TokenContext = {},
   ): Promise<{ tokens: IssuedTokens; user: User }> {
     const payload = await this.verifyRefreshJwt(presentedToken);
-    const stored = await this.refreshTokens.findOne({
-      where: { tokenHash: this.hash(presentedToken) },
-    });
+    const tokenHash = this.hash(presentedToken);
 
-    if (!stored) {
-      throw new UnauthorizedException('Refresh token is not recognised');
-    }
+    const claim = await this.refreshTokens
+      .createQueryBuilder()
+      .update(RefreshToken)
+      .set({ revokedAt: () => 'now()' })
+      .where('"tokenHash" = :tokenHash', { tokenHash })
+      .andWhere('"revokedAt" IS NULL')
+      .andWhere('"expiresAt" > now()')
+      .returning('"familyId"')
+      .execute();
+    const claimed = (claim.raw as Array<{ familyId: string }> | undefined)?.[0];
 
-    if (stored.revokedAt) {
-      await this.revokeFamily(stored.familyId);
-      throw new UnauthorizedException(
-        'Refresh token was already used — all sessions revoked',
-      );
-    }
-
-    if (stored.expiresAt.getTime() <= Date.now()) {
+    if (!claim.affected || !claimed) {
+      // Not spent by us: unknown, already used (perhaps a moment ago, by a
+      // concurrent refresh), or expired.
+      const stored = await this.refreshTokens.findOne({
+        where: { tokenHash },
+      });
+      if (!stored) {
+        throw new UnauthorizedException('Refresh token is not recognised');
+      }
+      if (stored.revokedAt) {
+        await this.revokeFamily(stored.familyId);
+        throw new UnauthorizedException(
+          'Refresh token was already used — all sessions revoked',
+        );
+      }
       throw new UnauthorizedException('Refresh token has expired');
     }
 
     const user = await loadUser(payload.sub);
     if (!user || !user.isActive) {
-      await this.revokeFamily(stored.familyId);
+      await this.revokeFamily(claimed.familyId);
       throw new UnauthorizedException('Account is no longer active');
     }
 
-    stored.revokedAt = new Date();
-    await this.refreshTokens.save(stored);
-
-    const tokens = await this.mint(user, stored.familyId, context);
+    const tokens = await this.mint(user, claimed.familyId, context);
     return { tokens, user };
   }
 

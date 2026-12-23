@@ -20,6 +20,25 @@ import { DataTableToolbar, ViewMode, DensityMode } from './data-table/data-table
 import { DataTablePagination } from './data-table/data-table-pagination';
 import { DataTableCardGrid } from './data-table/data-table-card-grid';
 
+/**
+ * Paging done by the API. `page` counts from 1, as the API's does; the table
+ * shows `total` and asks for other pages instead of slicing `data`, which is
+ * only ever the current page.
+ */
+export interface ServerPagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
+}
+
+/** Search done by the API: the toolbar's box drives `value` and filters nothing itself. */
+export interface ServerSearch {
+  value: string;
+  onChange: (value: string) => void;
+}
+
 export interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
@@ -49,6 +68,9 @@ export interface DataTableProps<TData, TValue> {
   // Pagination
   pageSizeOptions?: number[];
   initialPageSize?: number;
+  /** The rows are one page of a list the API pages; see `useServerPaging`. */
+  serverPagination?: ServerPagination;
+  serverSearch?: ServerSearch;
 
   // Empty State
   emptyTitle?: string;
@@ -80,6 +102,8 @@ export function DataTable<TData, TValue>({
   bulkActions,
   pageSizeOptions = [10, 25, 50, 100],
   initialPageSize = 10,
+  serverPagination,
+  serverSearch,
   emptyTitle = 'No data found',
   emptyDescription = 'There are no records matching your criteria.',
   emptyIcon = <TableIcon className="size-8 text-ink-muted" />,
@@ -136,23 +160,54 @@ export function DataTable<TData, TValue>({
     return [selectColumn, ...userColumns];
   }, [userColumns, enableRowSelection]);
 
+  const searchValue = serverSearch ? serverSearch.value : globalFilter;
+  const setSearchValue = serverSearch ? serverSearch.onChange : setGlobalFilter;
+
   const table = useReactTable({
     data,
     columns,
     getRowId,
     state: {
       sorting,
-      globalFilter,
+      globalFilter: searchValue,
       columnVisibility,
       rowSelection,
+      ...(serverPagination
+        ? {
+            pagination: {
+              pageIndex: serverPagination.page - 1,
+              pageSize: serverPagination.pageSize,
+            },
+          }
+        : {}),
     },
     initialState: {
       pagination: {
         pageSize: initialPageSize,
       },
     },
+    ...(serverPagination
+      ? {
+          manualPagination: true,
+          rowCount: serverPagination.total,
+          onPaginationChange: (updater) => {
+            const current = {
+              pageIndex: serverPagination.page - 1,
+              pageSize: serverPagination.pageSize,
+            };
+            const next = typeof updater === 'function' ? updater(current) : updater;
+            if (next.pageSize !== current.pageSize) {
+              serverPagination.onPageSizeChange?.(next.pageSize);
+            } else if (next.pageIndex !== current.pageIndex) {
+              serverPagination.onPageChange(next.pageIndex + 1);
+            }
+          },
+        }
+      : {}),
+    manualFiltering: serverSearch !== undefined,
     onSortingChange: setSorting,
-    onGlobalFilterChange: setGlobalFilter,
+    onGlobalFilterChange: (updater) =>
+      setSearchValue(typeof updater === 'function' ? updater(searchValue) : updater),
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
     getCoreRowModel: getCoreRowModel(),
@@ -187,8 +242,8 @@ export function DataTable<TData, TValue>({
       {/* Header Toolbar */}
       <DataTableToolbar
         table={table}
-        globalFilter={globalFilter}
-        setGlobalFilter={setGlobalFilter}
+        globalFilter={searchValue}
+        setGlobalFilter={setSearchValue}
         viewMode={viewMode}
         setViewMode={setViewMode}
         density={density}

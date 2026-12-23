@@ -105,6 +105,35 @@ function formatMoney(
   }
 }
 
+/**
+ * A unit price: cents as usual, but up to four places when it has them. A
+ * label priced at 0.074 a piece prints as 0.074, so quantity × unit price is
+ * the line total the reader sees.
+ */
+function formatUnitPrice(
+  amount: number | undefined | null,
+  currency = 'USD',
+): string {
+  if (amount == null) return '—';
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 4,
+    }).format(amount);
+  } catch {
+    return `${currency} ${unitPriceDigits(amount)}`;
+  }
+}
+
+/** 2 to 4 decimal places, as many as the price needs. */
+function unitPriceDigits(amount: number): string {
+  return Number(amount).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  });
+}
+
 function formatDate(
   value: Date | string | undefined | null,
   arabic = false,
@@ -359,6 +388,10 @@ export class DocumentPdfRendererService {
             : value;
         const money = (amount: number | undefined | null, currency?: string) =>
           digits(formatMoney(amount, currency));
+        const unitMoney = (
+          amount: number | undefined | null,
+          currency?: string,
+        ) => digits(formatUnitPrice(amount, currency));
         const date = (value: Date | string | undefined | null) =>
           digits(formatDate(value, language === 'ar'));
         // Phone numbers, emails and TRNs read left to right inside Arabic.
@@ -1232,7 +1265,7 @@ export class DocumentPdfRendererService {
                 case 'unitPrice':
                   cellText =
                     item.unitPrice != null
-                      ? money(item.unitPrice, docData.currency)
+                      ? unitMoney(item.unitPrice, docData.currency)
                       : '—';
                   break;
                 case 'discount':
@@ -1744,6 +1777,8 @@ export class DocumentPdfRendererService {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           })} ${ccy}`;
+    const unitMoney = (v: number | null | undefined) =>
+      v == null ? '' : `${unitPriceDigits(v)} ${ccy}`;
     const nDate = (v: Date | string | null | undefined) =>
       formatDisplayDate(v, { timeZone: DOCUMENT_TIME_ZONE }, '');
     const typeName =
@@ -1998,7 +2033,7 @@ export class DocumentPdfRendererService {
       doc
         .fillColor(BLACK)
         .text(desc, 146, y + 8, { width: 188 })
-        .text(item.unitPrice != null ? money(item.unitPrice) : '', 351, mid, {
+        .text(unitMoney(item.unitPrice), 351, mid, {
           width: 62,
           lineBreak: false,
         })

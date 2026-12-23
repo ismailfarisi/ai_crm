@@ -205,7 +205,7 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
           </div>
           <p className="text-[11px] text-ink-subtle">
             {provider === 'TELEGRAM'
-              ? 'Registered with Telegram automatically when you save — no manual setup needed.'
+              ? 'Registered with Telegram automatically, with a secret token, when you save — no manual setup needed. A bot set up before the token existed: save once more to turn it on.'
               : provider === 'SLACK'
                 ? 'Paste this URL into Slack → Event Subscriptions → Request URL, then enable message events.'
                 : `Paste this URL into your ${PROVIDER_TITLES[provider].split(' ')[0]} webhook settings.`}
@@ -247,6 +247,14 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
               onChange={(val) => updateField('verifyToken', val)}
               hint="Must match the verification token configured in Meta App Dashboard."
               required
+            />
+            <SecretInput
+              label="App Secret"
+              placeholder="From Meta App Dashboard → App settings → Basic"
+              value={formData.appSecret || ''}
+              error={errors.appSecret}
+              onChange={(val) => updateField('appSecret', val)}
+              hint="Verifies that webhooks really come from Meta. Without it, staff commands and approvals sent on WhatsApp are refused."
             />
             <Input
               label="Template for sending quotes and invoices (optional)"

@@ -6,7 +6,7 @@ import { AlertCircle, ArrowRight } from 'lucide-react';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
-import { invoiceBalanceDue, paymentDateProblem, utcDay } from '@saas/shared';
+import { invoiceBalanceDue, paymentDateProblem, utcDay, todayInDubai } from '@saas/shared';
 import type { FinanceAccountDto, InvoiceDto, RecordInvoicePaymentPayload } from '@saas/shared';
 import { formatFinanceCurrency } from '../finance/dashboard/treasury-stat-cards';
 import { formatAccountNumber } from '../finance/dashboard/account-balance-grid';
@@ -30,7 +30,7 @@ export function RecordPaymentModal({
 }: RecordPaymentModalProps) {
   const [accountId, setAccountId] = useState<string>('');
   const [amount, setAmount] = useState<string>('');
-  const [paidAt, setPaidAt] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [paidAt, setPaidAt] = useState<string>(() => todayInDubai());
   const [error, setError] = useState<string | null>(null);
 
   // The same balance the API checks a payment against.
@@ -43,7 +43,7 @@ export function RecordPaymentModal({
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setAccountId(accounts[0]?.id || '');
       setAmount(String(invoiceBalanceDue(invoice)));
-      setPaidAt(new Date().toISOString().split('T')[0]);
+      setPaidAt(todayInDubai());
       setError(null);
     }
   }, [open, invoice, accounts]);

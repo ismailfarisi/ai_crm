@@ -73,4 +73,11 @@ describe('LoginForm', () => {
     expect(link).toHaveClass('text-ink', 'underline');
     expect(link).not.toHaveClass('text-brand');
   });
+
+  it('says why when the session was ended by the server', () => {
+    query = 'expired=1';
+    render(<LoginForm />);
+    expect(screen.getByText('Your session has ended. Sign in again to continue.')).toBeInTheDocument();
+    query = '';
+  });
 });

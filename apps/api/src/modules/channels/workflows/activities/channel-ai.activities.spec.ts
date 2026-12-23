@@ -63,6 +63,46 @@ const params = {
   summary: 'Quote for 500 boxes',
 };
 
+describe('sendClarifyingQuestionActivity idempotency', () => {
+  const question = {
+    organizationId: 'org-1',
+    provider: ChannelProviderType.WHATSAPP_META,
+    senderIdentifier: '971500000000',
+    contactId: 'contact-1',
+    question: 'How many boxes?',
+    messageId: 'msg-1',
+  };
+
+  it('asks once when the activity is retried after the send went out', async () => {
+    const sendMessage = jest.fn().mockResolvedValue({});
+    const { activities } = makeActivities(sendMessage);
+
+    await activities.sendClarifyingQuestionActivity(question);
+    await activities.sendClarifyingQuestionActivity(question);
+    await activities.sendClarifyingQuestionActivity({
+      ...question,
+      messageId: 'msg-2',
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again after a send that failed', async () => {
+    const sendMessage = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('channel down'))
+      .mockResolvedValue({});
+    const { activities } = makeActivities(sendMessage);
+
+    await expect(
+      activities.sendClarifyingQuestionActivity(question),
+    ).rejects.toThrow('channel down');
+    await activities.sendClarifyingQuestionActivity(question);
+
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('dispatchAgentActivity idempotency', () => {
   it('does not draft a second quote when the activity is retried after succeeding', async () => {
     const sendMessage = jest.fn().mockResolvedValue({});

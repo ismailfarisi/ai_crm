@@ -181,6 +181,14 @@ describe('GratuityService', () => {
       );
     });
 
+    it('counts last month from the UAE day, not the UTC one', async () => {
+      // 01:00 on 1 Nov in Dubai is still 31 Oct in UTC.
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-31T21:00:00Z'));
+      const { service } = setup();
+      const dto = await service.previewOpening(T);
+      expect(dto.cutoverDate).toBe('2026-10-31');
+    });
+
     it('defaults to the month before the earliest non-voided run', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-10-16T09:00:00Z'));
       const { service, runs } = setup();

@@ -206,6 +206,87 @@ describe('RbacService', () => {
     });
   });
 
+  describe('syncSystemRolesForAllOrganizations keeps hand edits', () => {
+    const managerDef = SYSTEM_ROLE_DEFINITIONS.find(
+      (r) => r.slug === SYSTEM_ROLES.MANAGER,
+    )!;
+    const defKeys = [...(managerDef.permissions ?? [])];
+    const entity = (key: string) => {
+      const { subject, action } = splitPermission(key as Permission);
+      return { id: key, key, subject, action, description: '' } as PermissionEntity;
+    };
+    const keysOf = (role: Partial<Role>) =>
+      (role.permissions ?? []).map((p) => p.key).sort();
+
+    beforeEach(() => {
+      dataSource.getRepository.mockReturnValue({
+        find: jest.fn().mockResolvedValue([{ id: orgId }]),
+      });
+      permissionsRepo.find.mockResolvedValue(ALL_PERMISSIONS.map(entity));
+    });
+
+    it('does not re-add a permission an owner removed', async () => {
+      const removed = defKeys[0];
+      const role: Partial<Role> = {
+        id: 'role-manager',
+        tenantId: orgId,
+        slug: SYSTEM_ROLES.MANAGER,
+        isSystem: true,
+        syncedPermissions: [...defKeys].sort(),
+        permissions: defKeys.filter((k) => k !== removed).map(entity),
+      };
+      rolesRepo.find.mockResolvedValue([role]);
+
+      await service.syncSystemRolesForAllOrganizations();
+
+      expect(rolesRepo.save).not.toHaveBeenCalled();
+      expect(keysOf(role)).not.toContain(removed);
+    });
+
+    it('keeps a permission an owner added', async () => {
+      const extra = ALL_PERMISSIONS.find((k) => !defKeys.includes(k))!;
+      const role: Partial<Role> = {
+        id: 'role-manager',
+        tenantId: orgId,
+        slug: SYSTEM_ROLES.MANAGER,
+        isSystem: true,
+        syncedPermissions: [...defKeys].sort(),
+        permissions: [...defKeys, extra].map(entity),
+      };
+      rolesRepo.find.mockResolvedValue([role]);
+
+      await service.syncSystemRolesForAllOrganizations();
+
+      expect(rolesRepo.save).not.toHaveBeenCalled();
+      expect(keysOf(role)).toContain(extra);
+    });
+
+    it('adds what the definition gained and drops what it lost, keeping the edits', async () => {
+      // As synced last time: the definition without `gained`, with `lost`.
+      const gained = defKeys[1];
+      const lost = ALL_PERMISSIONS.find((k) => !defKeys.includes(k))!;
+      const removedByOwner = defKeys[2];
+      const synced = [...defKeys.filter((k) => k !== gained), lost].sort();
+      const role: Partial<Role> = {
+        id: 'role-manager',
+        tenantId: orgId,
+        slug: SYSTEM_ROLES.MANAGER,
+        isSystem: true,
+        syncedPermissions: synced,
+        permissions: synced.filter((k) => k !== removedByOwner).map(entity),
+      };
+      rolesRepo.find.mockResolvedValue([role]);
+
+      await service.syncSystemRolesForAllOrganizations();
+
+      expect(rolesRepo.save).toHaveBeenCalledTimes(1);
+      expect(keysOf(role)).toContain(gained);
+      expect(keysOf(role)).not.toContain(lost);
+      expect(keysOf(role)).not.toContain(removedByOwner);
+      expect(role.syncedPermissions).toEqual([...defKeys].sort());
+    });
+  });
+
   describe('resolveAccess', () => {
     it('resolves permissions from user roles and handles caching', async () => {
       const qb = {

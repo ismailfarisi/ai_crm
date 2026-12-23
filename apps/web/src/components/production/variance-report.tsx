@@ -3,16 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useWorkOrderVariance } from '@/hooks/use-work-orders';
+import { dubaiDaysAgo } from '@/lib/dubai-dates';
 import { EmptyState, PageHeader } from '@/components/ui/primitives';
 
 const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const mins = (n: number) => `${Math.round(n)} min`;
 
-function daysAgo(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
-}
+const daysAgo = (days: number) => dubaiDaysAgo(days);
 
 /**
  * Which template rates are wrong, and by how much.

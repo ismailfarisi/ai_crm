@@ -39,10 +39,34 @@ export function suggestMapping(entity: ImportEntity, headers: string[]): ImportM
 const TRUE = new Set(['yes', 'y', 'true', '1', 'active', 'on', 'x']);
 const FALSE = new Set(['no', 'n', 'false', '0', 'inactive', 'off']);
 
-/** "AED 1,250.50" → "1250.50". Leaves anything it does not recognise alone, for the schema to reject. */
-const cleanNumber = (value: string): string => {
-  const stripped = value.replace(/[\s,]/g, '').replace(/^[A-Za-z]{3}(?=[-\d.])/, '');
-  return stripped;
+/**
+ * How a file writes numbers. Excel saves CSV with ';' between cells where the
+ * PC's locale writes decimals with a comma ("2,5"), so such a file's commas
+ * are decimal points, not thousands separators.
+ */
+export interface ImportNumberFormat {
+  decimal: '.' | ',';
+}
+
+const POINT_DECIMALS: ImportNumberFormat = { decimal: '.' };
+
+/** The number format a CSV with this cell delimiter was written in. */
+export const numberFormatForDelimiter = (delimiter: string): ImportNumberFormat =>
+  delimiter === ';' ? { decimal: ',' } : POINT_DECIMALS;
+
+/**
+ * "AED 1,250.50" → "1250.50", or with comma decimals "AED 1.250,50" →
+ * "1250.50". Leaves anything it does not recognise alone, for the schema to
+ * reject.
+ */
+const cleanNumber = (value: string, format: ImportNumberFormat = POINT_DECIMALS): string => {
+  const stripped = value.replace(/[\s\u00a0\u202f]/g, '').replace(/^[A-Za-z]{3}(?=[-\d.,])/, '');
+  if (format.decimal === '.') return stripped.replace(/,/g, '');
+  // Dots grouping the whole part in threes separate thousands ("1.250,50");
+  // any other dot can only be a decimal point ("4.80", "0.5").
+  return stripped
+    .replace(/^(-?)([1-9]\d{0,2}(?:\.\d{3})+)(?=[,%]|$)/, (_, sign: string, whole: string) => sign + whole.replace(/\./g, ''))
+    .replace(/,/g, '.');
 };
 
 /**
@@ -50,18 +74,22 @@ const cleanNumber = (value: string): string => {
  * cell is omitted so the schema's default applies, exactly as an untouched
  * form field would.
  */
-export function cellToValue(field: ImportField, raw: string | undefined): unknown {
+export function cellToValue(
+  field: ImportField,
+  raw: string | undefined,
+  format: ImportNumberFormat = POINT_DECIMALS,
+): unknown {
   const value = (raw ?? '').trim();
   if (value === '') return undefined;
   switch (field.type) {
     case 'number':
-      return cleanNumber(value);
+      return cleanNumber(value, format);
     case 'percent': {
-      // Waste and scrap are stored as fractions. "5%" and "5" both mean 5%;
-      // "0.05" is already a fraction.
-      const n = Number(cleanNumber(value).replace(/%$/, ''));
+      // The column is a percentage ("Waste (%)"), stored as a fraction: "5%"
+      // and "5" both mean 5%, and "0.5" means half a percent, not 50%.
+      const n = Number(cleanNumber(value, format).replace(/%$/, ''));
       if (!Number.isFinite(n)) return value;
-      return value.endsWith('%') || n > 1 ? n / 100 : n;
+      return n / 100;
     }
     case 'boolean': {
       const lower = value.toLowerCase();
@@ -99,11 +127,15 @@ export function readRow(entity: ImportEntity, cells: string[], mapping: ImportMa
 }
 
 /** Validates one row with the entity's create schema, the same one the form uses. */
-export function validateImportRow(entity: ImportEntity, values: Record<string, string>): ImportRowValidation {
+export function validateImportRow(
+  entity: ImportEntity,
+  values: Record<string, string>,
+  format: ImportNumberFormat = POINT_DECIMALS,
+): ImportRowValidation {
   const definition = IMPORT_DEFINITIONS[entity];
   const input: Record<string, unknown> = {};
   for (const field of definition.fields) {
-    const value = cellToValue(field, values[field.key]);
+    const value = cellToValue(field, values[field.key], format);
     if (value !== undefined) input[field.key] = value;
   }
   const parsed = definition.schema.safeParse(input);

@@ -1,6 +1,6 @@
 import type { BillingStage } from '../orders/billing';
 import { documentTaxLines, type DocumentTaxLine } from '../tax/tax';
-import { startOfDocumentDay } from '../platform/dates';
+import { addCalendarDays, documentDay, endOfDocumentDate, startOfDocumentDay } from '../platform/dates';
 import type { QuickCostInput } from '../costing/quick';
 
 export type QuoteLineItemType = 'product' | 'section' | 'note';
@@ -103,6 +103,17 @@ export interface QuoteLineItem {
 
   /** Template inputs, so a parametric line can be reopened and re-costed. */
   parameters?: Record<string, string | number | boolean> | null;
+  /**
+   * Template lines: the tooling ids the customer already owns, as the line was
+   * costed with. Kept so a re-cost on save does not charge the die again.
+   */
+  toolingAlreadyOwned?: string[] | null;
+  /**
+   * Set on the line that bills a template line's tooling in full ("whole cost
+   * on first order"): the id of that template line. It is priced at cost and
+   * re-costed from its template line, never added a second time.
+   */
+  toolingForLineId?: string | null;
 
   cost?: QuoteLineCostSnapshot | null;
 
@@ -419,24 +430,51 @@ export function isInvoiceOverdue(
 }
 
 /**
+ * The last moment a quote valid until `validUntil` can be accepted: the end
+ * of that day in UAE time, the day its PDF and acceptance page print. A quote
+ * valid until 31 Dec is open all of 31 Dec in Dubai and closes at midnight
+ * (20:00 UTC). `validUntil` is stored as UTC midnight of the chosen day, which
+ * is 04:00 in Dubai, so comparing it with now directly closed the quote four
+ * hours into its last day.
+ */
+export function quoteValidityEndsAt(validUntil: Date | string): Date {
+  return endOfDocumentDate(documentDay(validUntil));
+}
+
+/** True once the whole UAE day `validUntil` names has passed. */
+export function isQuoteValidityPast(
+  validUntil: Date | string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!validUntil) return false;
+  return quoteValidityEndsAt(validUntil).getTime() < now.getTime();
+}
+
+/**
  * Shared by the Nest service (sync fallback) and the DI-free Temporal
  * activity that creates the invoice when the quote is accepted, so both paths agree
  * on how a quote's paymentTerms turn into a due date.
+ *
+ * Days are counted on the UAE calendar, the day every screen, PDF and the
+ * overdue check ({@link isPastDueDay}) read, never on the server's clock: an
+ * invoice issued at 01:00 on 1 Dec in Dubai is still 30 Nov in UTC. A net or
+ * month-end due date is the last moment of its UAE due day.
  */
 export function calculateInvoiceDueDate(issuedAt: Date, paymentTerms: string): Date | null {
   if (paymentTerms === 'immediate') {
     return new Date(issuedAt);
   }
 
+  const issuedDay = documentDay(issuedAt);
+
   const netMatch = /^net_(\d+)$/.exec(paymentTerms);
   if (netMatch) {
-    const due = new Date(issuedAt);
-    due.setDate(due.getDate() + Number(netMatch[1]));
-    return due;
+    return endOfDocumentDate(addCalendarDays(issuedDay, Number(netMatch[1])));
   }
 
   if (paymentTerms === 'end_of_month') {
-    return new Date(issuedAt.getFullYear(), issuedAt.getMonth() + 1, 0);
+    const [year, month] = issuedDay.split('-').map(Number);
+    return endOfDocumentDate(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10));
   }
 
   return null;

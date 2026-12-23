@@ -9,6 +9,7 @@ import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import {
   applyIssue,
   applyReceipt,
+  DEFAULT_PURCHASE_POLICY,
   isReceiptWithinTolerance,
   LEDGER_ROLES,
   needsReorder,
@@ -581,7 +582,11 @@ export class InventoryService {
       const policy = await manager
         .getRepository(PurchasePolicyEntity)
         .findOne({ where: { tenantId } });
-      const tolerance = policy?.varianceTolerancePct ?? 0;
+      // No row means "not configured", which getPolicy reports as the
+      // default: receiving honours the tolerance the owner is shown.
+      const tolerance =
+        policy?.varianceTolerancePct ??
+        DEFAULT_PURCHASE_POLICY.varianceTolerancePct;
 
       const orderLines = order.lines;
       const byId = new Map(orderLines.map((l) => [l.id, l]));
@@ -607,6 +612,8 @@ export class InventoryService {
       );
 
       const receiptLines: GoodsReceiptLine[] = [];
+      /** What leaves on-order: never more than each line still had outstanding. */
+      const offOrder: { materialId: string | null; qty: number }[] = [];
       /** In base currency: stock and the ledger are kept in it. */
       let totalValue = 0;
       // The rate the goods came in at. Stock is valued at it, GRNI is credited
@@ -709,6 +716,17 @@ export class InventoryService {
           );
         }
 
+        // Over-receipt within tolerance was never on order: only what this
+        // line still had outstanding comes off, or it would eat into another
+        // order's on-order quantity for the same material.
+        const outstanding = Math.max(
+          0,
+          orderLine.qtyOrdered - orderLine.qtyReceived,
+        );
+        offOrder.push({
+          materialId: orderLine.materialId,
+          qty: -Math.min(input_line.qtyReceived, outstanding),
+        });
         orderLine.qtyReceived = Number(
           (orderLine.qtyReceived + input_line.qtyReceived).toFixed(4),
         );
@@ -787,14 +805,7 @@ export class InventoryService {
       }
 
       // Whatever arrived is no longer on order.
-      await this.adjustOnOrder(
-        tenantId,
-        requested.map(({ line, orderLine }) => ({
-          materialId: orderLine.materialId,
-          qty: -line.qtyReceived,
-        })),
-        manager,
-      );
+      await this.adjustOnOrder(tenantId, offOrder, manager);
 
       // Status follows the lines, not the other way round. The locked lines
       // are current: every change to them in this transaction was made here.
@@ -922,23 +933,22 @@ export class InventoryService {
       : await this.ensureDefaultLocation(params.tenantId, manager);
     if (!location) throw new NotFoundException('Stock location not found');
 
-    if (params.qty > 0) {
-      const onHand = await manager.getRepository(StockItem).findOne({
-        where: {
-          tenantId: params.tenantId,
-          materialId: params.materialId,
-          locationId: location.id,
-        },
-      });
-      const available = onHand?.qtyOnHand ?? 0;
-      if (available < params.qty) {
-        throw new BadRequestException(
-          `Only ${available} on hand at ${location.name}. Book in the delivery or correct the count before issuing ${params.qty}.`,
-        );
-      }
-    }
+    // Checked against the locked position: read before the lock, two issues
+    // racing for the same shelf could both pass and drive it negative.
+    const assertPosition =
+      params.qty > 0
+        ? (position: StockPosition) => {
+            const available = Number(position.qtyOnHand ?? 0);
+            if (available < params.qty) {
+              throw new BadRequestException(
+                `Only ${available} on hand at ${location.name}. Book in the delivery or correct the count before issuing ${params.qty}.`,
+              );
+            }
+          }
+        : undefined;
 
     const { movement, valueDelta } = await this.applyMovement(manager, {
+      assertPosition,
       tenantId: params.tenantId,
       materialId: params.materialId,
       locationId: location.id,

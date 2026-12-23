@@ -189,7 +189,8 @@ export class ImportsService {
     file: UploadedFileLike | undefined,
     requested: ImportMapping | undefined,
   ): Promise<Plan> {
-    const { headers, rows, rowNumbers } = await parseSpreadsheet(file);
+    const { headers, rows, rowNumbers, numberFormat } =
+      await parseSpreadsheet(file);
     const definition = IMPORT_DEFINITIONS[entity];
     const mapping = this.checkMapping(
       entity,
@@ -198,7 +199,7 @@ export class ImportsService {
     );
     const planned: PlannedRow[] = rows.map((cells, i) => {
       const values = readRow(entity, cells, mapping);
-      const result = validateImportRow(entity, values);
+      const result = validateImportRow(entity, values, numberFormat);
       // An unmapped required column shows on every row as "<field> is required".
       const issues: ImportRowIssue[] = result.ok ? [] : result.issues;
       return {

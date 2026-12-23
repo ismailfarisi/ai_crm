@@ -7,6 +7,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { StorageDriver, StoredObject } from '../storage.types';
+import { attachmentDisposition } from '../filenames';
 
 /**
  * Objects in a bucket, following the shape `MAIL_PROVIDER=console|ses` already
@@ -72,7 +73,7 @@ export class S3StorageDriver implements StorageDriver {
         Key: key,
         // The stored key is a uuid; the browser should still save it under the
         // name the person uploaded.
-        ResponseContentDisposition: `attachment; filename="${filename.replace(/"/g, '')}"`,
+        ResponseContentDisposition: attachmentDisposition(filename),
       }),
       { expiresIn: ttlSeconds },
     );

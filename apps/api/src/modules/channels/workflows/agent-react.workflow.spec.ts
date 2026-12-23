@@ -130,6 +130,35 @@ describe('agentReActWorkflow logic', () => {
     expect(mockActivities.commitToolMutationActivity).not.toHaveBeenCalled();
   });
 
+  it('runs its tools as the automation execution that started it', async () => {
+    mockActivities.planReActTurn
+      .mockResolvedValueOnce({
+        thought: 'Create it.',
+        toolCalls: [{ id: 'call-1', name: 'draft_quote', args: {} }],
+      })
+      .mockResolvedValueOnce({ thought: 'Done.', finalAnswer: 'Drafted.' });
+    mockActivities.executeToolActivity.mockResolvedValueOnce({
+      toolCallId: 'call-1',
+      toolName: 'draft_quote',
+      isMutating: false,
+      requiresApproval: false,
+      output: {},
+    });
+
+    await agentReActWorkflow({
+      organizationId: 'org-123',
+      userId: 'user-456',
+      conversationId: 'auto-exec-1-node-1',
+      prompt: 'Draft a quote',
+      automationExecutionId: 'exec-1',
+    });
+
+    expect(mockActivities.executeToolActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'call-1' }),
+      expect.objectContaining({ automationExecutionId: 'exec-1' }),
+    );
+  });
+
   it('handles mutating tool requiring approval when user approves', async () => {
     mockActivities.planReActTurn
       .mockResolvedValueOnce({

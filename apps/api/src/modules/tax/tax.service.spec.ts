@@ -547,3 +547,160 @@ describe('TaxService: expense claims in the tax report and the VAT201', () => {
     expect((await s.report(tenantId, ...october)).inputTax).toBe(10);
   });
 });
+
+describe('TaxService: voided invoices in the tax report and the VAT201', () => {
+  const october = [
+    new Date('2026-10-01T00:00:00Z'),
+    new Date('2026-10-31T23:59:59Z'),
+  ] as const;
+  const november = [
+    new Date('2026-11-01T00:00:00Z'),
+    new Date('2026-11-30T23:59:59Z'),
+  ] as const;
+  const salesCodes = [
+    {
+      id: 'sr',
+      tenantId,
+      kind: 'SALES',
+      code: 'SR',
+      rate: 5,
+      isReverseCharge: false,
+      treatment: 'STANDARD',
+    },
+  ];
+  const invoice = (over: Record<string, unknown>) => ({
+    id: 'i',
+    tenantId,
+    status: 'SENT',
+    issuedAt: new Date('2026-10-16T09:00:00Z'),
+    voidedAt: null,
+    fxRate: 1,
+    subtotalAmount: 1000,
+    taxAmount: 50,
+    taxBreakdown: [
+      {
+        taxCodeId: 'sr',
+        code: 'SR',
+        rate: 5,
+        reverseCharge: false,
+        net: 1000,
+        tax: 50,
+      },
+    ],
+    ...over,
+  });
+
+  /** An invoices repository that answers the period queries as Postgres would. */
+  function service(invoices: Array<ReturnType<typeof invoice>>) {
+    const matches = (row: any, where: any): boolean =>
+      Object.entries(where).every(([key, op]: [string, any]): boolean => {
+        const value = row[key];
+        if (op && typeof op === 'object' && '_type' in op) {
+          if (op._type === 'between')
+            return !!value && value >= op._value[0] && value <= op._value[1];
+          if (op._type === 'isNull') return value == null;
+          if (op._type === 'not') {
+            const inner = op._value;
+            return inner && typeof inner === 'object' && '_type' in inner
+              ? !matches(row, { [key]: inner })
+              : value !== inner;
+          }
+          throw new Error(`Unhandled operator ${op._type}`);
+        }
+        return value === op;
+      });
+    const invoiceRepo = {
+      find: jest.fn(async ({ where }: any) =>
+        invoices.filter((row) =>
+          (Array.isArray(where) ? where : [where]).some((w) => matches(row, w)),
+        ),
+      ),
+    };
+    const rows = (list: unknown[]) => ({
+      find: jest.fn(async ({ where }: any = {}) =>
+        list.filter((row: any) => !where?.kind || row.kind === where.kind),
+      ),
+      findOne: jest.fn(async () => null),
+    });
+    const organizations = {
+      findOne: jest.fn(async () => ({
+        id: tenantId,
+        country: 'AE',
+        taxId: '100123456700003',
+        baseCurrency: 'AED',
+      })),
+      manager: {
+        getRepository: () => ({
+          findOne: jest.fn(async () => ({ emirate: 'DXB' })),
+        }),
+      },
+    };
+    return new TaxService(
+      rows(salesCodes) as any,
+      rows([]) as any,
+      rows([]) as any,
+      rows([]) as any,
+      rows([]) as any,
+      invoiceRepo as any,
+      rows([]) as any,
+      rows([]) as any,
+      organizations as any,
+      rows([]) as any,
+    );
+  }
+  const dubai = (vat201: {
+    rows: Array<{
+      box: string;
+      label: string;
+      amount: number;
+      vat: number;
+      adjustment: number;
+    }>;
+  }) => vat201.rows.find((r) => r.label.includes('Dubai'))!;
+
+  it('keeps an invoice voided the next month in the month it was issued in', async () => {
+    const s = service([
+      invoice({
+        status: 'CANCELLED',
+        voidedAt: new Date('2026-11-05T09:00:00Z'),
+      }),
+    ]);
+    // October's return, already filed, still holds the sale…
+    expect((await s.report(tenantId, ...october)).outputTax).toBe(50);
+    expect(dubai(await s.vat201(tenantId, ...october))).toMatchObject({
+      amount: 1000,
+      vat: 50,
+    });
+    // …and November reverses it, as the void's journal does.
+    const report = await s.report(tenantId, ...november);
+    expect(report.output).toEqual([
+      expect.objectContaining({ code: 'SR', net: -1000, tax: -50 }),
+    ]);
+    expect(report.outputTax).toBe(-50);
+    expect(dubai(await s.vat201(tenantId, ...november))).toMatchObject({
+      amount: -1000,
+      vat: 0,
+      adjustment: -50,
+    });
+  });
+
+  it('nets to nothing when issue and void fall in the same period', async () => {
+    const s = service([
+      invoice({
+        status: 'CANCELLED',
+        voidedAt: new Date('2026-10-20T09:00:00Z'),
+      }),
+    ]);
+    expect((await s.report(tenantId, ...october)).outputTax).toBe(0);
+    expect(dubai(await s.vat201(tenantId, ...october))).toMatchObject({
+      amount: 0,
+      vat: 0,
+      adjustment: 0,
+    });
+  });
+
+  it('leaves out a cancelled invoice with no void date, as before', async () => {
+    const s = service([invoice({ status: 'CANCELLED' })]);
+    expect((await s.report(tenantId, ...october)).outputTax).toBe(0);
+  });
+});

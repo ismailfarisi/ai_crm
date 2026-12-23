@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatDisplayDate, formatDisplayDateTime, formatDisplayMonth } from './dates';
+import {
+  addCalendarDays,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatDisplayMonth,
+  startOfDocumentDate,
+} from './dates';
 
 describe('formatDisplayDate', () => {
   it('writes the day first with the month as a word', () => {
@@ -44,5 +50,19 @@ describe('formatDisplayMonth', () => {
   it('names the month and year', () => {
     expect(formatDisplayMonth('2026-11-01')).toBe('November 2026');
     expect(formatDisplayMonth('2026-11-01', { short: true })).toBe('Nov 2026');
+  });
+});
+
+describe('startOfDocumentDate', () => {
+  it('is midnight in the UAE, 20:00 UTC the day before', () => {
+    expect(startOfDocumentDate('2026-12-31').toISOString()).toBe('2026-12-30T20:00:00.000Z');
+    expect(startOfDocumentDate('2027-01-01').toISOString()).toBe('2026-12-31T20:00:00.000Z');
+  });
+});
+
+describe('addCalendarDays', () => {
+  it('crosses month and year ends', () => {
+    expect(addCalendarDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addCalendarDays('2026-03-01', -1)).toBe('2026-02-28');
   });
 });

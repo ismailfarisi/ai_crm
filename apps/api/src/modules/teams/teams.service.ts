@@ -13,7 +13,10 @@ import {
   type UpdateTeamInput,
   type UserDto,
 } from '@saas/shared';
-import type { RbacActor } from '@/modules/rbac/rbac.service';
+import {
+  assertActorOutranks,
+  type RbacActor,
+} from '@/modules/rbac/escalation';
 import { User } from '@/modules/users/entities/user.entity';
 import { Team } from './entities/team.entity';
 
@@ -68,6 +71,8 @@ export class TeamsService {
     let lead: User | null = null;
     if (input.leadId) {
       lead = await this.findMemberInOrg(organizationId, input.leadId);
+      // Making someone lead moves them into the team.
+      this.assertCanMoveMember(actor, lead);
     }
 
     // The team and its lead's membership commit together: saved apart, a
@@ -120,6 +125,7 @@ export class TeamsService {
         team.lead = null;
       } else {
         newLead = await this.findMemberInOrg(organizationId, input.leadId);
+        this.assertCanMoveMember(actor, newLead);
         team.leadId = newLead.id;
         team.lead = newLead;
       }
@@ -164,14 +170,29 @@ export class TeamsService {
     });
   }
 
-  /** Assign a member to a team, or clear it with null. Returns the updated user. */
+  /**
+   * Put a member into the team in the address (`teamId` equal to it), or take
+   * them out of it (`teamId` null). Returns the updated user.
+   */
   async setMemberTeam(
     organizationId: string,
     actor: RbacActor,
+    routeTeamId: string,
     userId: string,
     teamId: string | null,
   ): Promise<UserDto> {
+    // The address names the team; a body naming a different one is a mistake,
+    // not a second way to move people around.
+    if (teamId !== null && teamId !== routeTeamId) {
+      throw new BadRequestException(
+        'teamId must be the team in the address, or null to remove the member',
+      );
+    }
+    const routeTeam = await this.findTeam(organizationId, routeTeamId);
     const user = await this.findMemberInOrg(organizationId, userId);
+    if (teamId === null && user.teamId !== routeTeam.id) {
+      throw new BadRequestException('This member is not in that team');
+    }
 
     // A team lead can move members within their own team; owners/admins can move anyone.
     const managingOwnTeam =
@@ -179,9 +200,10 @@ export class TeamsService {
     if (!managingOwnTeam) {
       this.assertCanManageTeams(actor);
     }
+    this.assertCanMoveMember(actor, user);
 
     if (teamId) {
-      const team = await this.findTeam(organizationId, teamId);
+      const team = routeTeam;
       if (team.leadId === user.id) {
         throw new BadRequestException(
           'Reassign the team lead before moving them to another team',
@@ -223,7 +245,8 @@ export class TeamsService {
   ): Promise<User> {
     const user = await this.users.findOne({
       where: { id: userId, tenantId: organizationId },
-      relations: { roles: true },
+      // Permissions too, for the escalation check in assertCanMoveMember.
+      relations: { roles: { permissions: true } },
     });
     if (!user) {
       throw new NotFoundException('User not found in this organization');
@@ -255,6 +278,17 @@ export class TeamsService {
     if (!actor.permissions.includes(PERMISSIONS.USER_UPDATE)) {
       throw new ForbiddenException('You cannot manage teams');
     }
+  }
+
+  /**
+   * The same rules as UsersService.assignTeam: nobody changes their own team,
+   * and nobody moves a member at or above them.
+   */
+  private assertCanMoveMember(actor: RbacActor, member: User): void {
+    if (member.id === actor.id) {
+      throw new ForbiddenException('You cannot change your own team');
+    }
+    assertActorOutranks(actor, member.roles ?? []);
   }
 
   /** Whether the given actor leads the given team. */

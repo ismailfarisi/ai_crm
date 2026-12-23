@@ -3,7 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { PERMISSIONS } from '@saas/shared';
+import { PERMISSIONS, billQuerySchema } from '@saas/shared';
 import { PayablesService } from './payables.service';
 
 const tenantId = '11111111-1111-1111-1111-111111111111';
@@ -22,6 +22,7 @@ interface Seed {
   existingBills?: any[];
   savedSchedules?: any[];
   fxRate?: number;
+  taxCode?: any;
 }
 
 function draftBill(overrides: any = {}) {
@@ -129,6 +130,7 @@ function makeService(seed: Seed = {}) {
           : { varianceTolerancePct: seed.tolerance };
       if (name === 'FinanceAccount')
         return { id: 'acc-1', name: 'Operating Bank', tenantId };
+      if (name === 'TaxCode') return seed.taxCode ?? null;
       if (name === 'SupplierBill') {
         if (where.supplierInvoiceNumber) {
           return (
@@ -186,7 +188,9 @@ function makeService(seed: Seed = {}) {
     ledger as any,
     { manager, transaction: jest.fn(async (cb: any) => cb(manager)) } as any,
     {
-      findCode: jest.fn(async (_t: string, id: string) => ({ id })),
+      findCode: jest.fn(async (_t: string, id: string) =>
+        seed.taxCode?.id === id ? seed.taxCode : { id },
+      ),
       purchaseCodeForSupplier: jest.fn(async () => null),
     } as any,
     {
@@ -570,5 +574,119 @@ describe('spread lines', () => {
     const sum = saved.reduce((t, r) => t + r.totalBase, 0);
     expect(saved).toHaveLength(2);
     expect(Math.round(sum * 100)).toBe(Math.round(debit * 100));
+  });
+});
+
+describe('supplier VAT on a reverse-charge or import bill', () => {
+  const reverseCharge = {
+    id: 'rc',
+    tenantId,
+    code: 'RC',
+    kind: 'PURCHASE',
+    rate: 5,
+    isReverseCharge: true,
+    treatment: 'REVERSE_CHARGE',
+  };
+  const input = (taxAmount: number) => ({
+    supplierId: 'sup-1',
+    purchaseOrderId: null,
+    supplierInvoiceNumber: 'INV-RC',
+    billDate: new Date('2026-09-01T00:00:00Z'),
+    dueDate: null,
+    taxAmount,
+    taxCodeId: 'rc',
+    notes: null,
+    salesOrderId: null,
+    lines: [
+      {
+        purchaseOrderLineId: null,
+        description: 'Cloud hosting',
+        qty: 1,
+        unitCost: 1000,
+        category: null,
+        servicePeriodStart: null,
+        servicePeriodEnd: null,
+      },
+    ],
+  });
+
+  it('refuses a typed tax amount, which would be reclaimed on top of the self-assessed VAT', async () => {
+    const { service } = makeService({ taxCode: reverseCharge });
+    await expect(service.create(tenantId, 'u', input(50))).rejects.toThrow(
+      /RC is a reverse-charge or import tax code/,
+    );
+    await expect(
+      service.create(tenantId, 'u', input(50)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('takes the bill with no tax typed', async () => {
+    const { service } = makeService({ taxCode: reverseCharge });
+    const bill = await service.create(tenantId, 'u', input(0));
+    expect(bill.taxCodeId).toBe('rc');
+  });
+
+  it('will not approve a draft that already carries the tax, and posts nothing', async () => {
+    const { service, saved } = makeService({
+      taxCode: reverseCharge,
+      bill: draftBill({
+        taxCodeId: 'rc',
+        subtotalAmount: 1000,
+        taxAmount: 50,
+        totalAmount: 1050,
+        lines: [{ description: 'Cloud hosting', qty: 1, unitCost: 1000 }],
+      }),
+    });
+    await expect(
+      service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(saved.journal).toHaveLength(0);
+  });
+});
+
+/*
+ * The bills list is paged, and the web app searched only the page it had
+ * loaded, so a bill past the first hundred could not be found at all.
+ */
+describe('PayablesService.list search', () => {
+  function listWith(query: Record<string, unknown>) {
+    const findAndCount = jest.fn(async () => [[], 0]);
+    const service = new PayablesService(
+      { findAndCount } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    return service
+      .list(tenantId, billQuerySchema.parse(query))
+      .then(() => (findAndCount.mock.calls[0] as any[])[0]);
+  }
+
+  it('matches the bill number, the supplier invoice number or the supplier', async () => {
+    const { where } = await listWith({ search: 'paper', status: 'APPROVED' });
+
+    expect(where).toHaveLength(3);
+    for (const branch of where) {
+      expect(branch).toMatchObject({ tenantId, status: 'APPROVED' });
+    }
+    const searched = where.map((b: any) =>
+      Object.keys(b).find((k) => !['tenantId', 'deletedAt', 'status'].includes(k)),
+    );
+    expect(searched).toEqual(['billNumber', 'supplierInvoiceNumber', 'supplierName']);
+    expect(where[2].supplierName.value).toBe('%paper%');
+  });
+
+  it('takes % and _ in the term literally', async () => {
+    const { where } = await listWith({ search: '50%_off' });
+    expect(where[0].billNumber.value).toBe('%50\\%\\_off%');
+  });
+
+  it('pages without a search as before', async () => {
+    const { where, skip, take } = await listWith({ page: 3, limit: 50 });
+    expect(Array.isArray(where)).toBe(false);
+    expect(skip).toBe(100);
+    expect(take).toBe(50);
   });
 });

@@ -143,6 +143,22 @@ describe('EmployeesService', () => {
     expect(await service.packageAt(manager, T, v.id, '2026-01-14')).toBeNull();
   });
 
+  it('shows the package in force on the UAE day, not the UTC one', async () => {
+    const { service } = setup();
+    const v = await service.create(T, ACTOR, input);
+    const base = { otherAllowances: [], housing: 0, transport: 0 };
+    await service.addPackage(T, v.id, ACTOR, { ...base, effectiveFrom: '2026-01-15', basic: 5000 });
+    await service.addPackage(T, v.id, ACTOR, { ...base, effectiveFrom: '2026-07-01', basic: 6000 });
+    // 01:00 on 1 July in Dubai is still 30 June in UTC.
+    jest.useFakeTimers({ now: new Date('2026-06-30T21:00:00Z') });
+    try {
+      expect((await service.get(T, v.id)).currentPackage!.basic).toBe(6000);
+      expect((await service.list(T, {})).find((e) => e.id === v.id)!.currentPackage!.basic).toBe(6000);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('list searches name, number and job title, scoped to the tenant', async () => {
     const { service, employees } = setup();
     await service.create(T, ACTOR, input);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { todayInDubai } from '@saas/shared';
 import { toast } from 'sonner';
 import type { AttachmentOwnerType } from '@saas/shared';
 import {
@@ -158,7 +159,7 @@ export async function downloadReportCsv(report: FinancialReport, params: ReportP
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${report}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `${report}-${todayInDubai()}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();

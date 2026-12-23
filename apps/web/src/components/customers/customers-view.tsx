@@ -6,6 +6,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { PERMISSIONS, type CustomerDto } from '@saas/shared';
 import { useCustomers, useDeleteCustomer } from '@/hooks/use-customers';
+import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
 import { formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
@@ -16,17 +17,20 @@ import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-col
 import { ImportLink } from '@/components/imports/import-link';
 import { CustomerFormDialog } from './customer-form-dialog';
 
-const PAGE_SIZE = 20;
-
 export function CustomersView() {
   const [editing, setEditing] = useState<CustomerDto | null>(null);
   const [creating, setCreating] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<CustomerDto | null>(null);
 
-  const { data, isPending, isError, error } = useCustomers({ page: 1, limit: 100 });
+  // Paged and searched by the API: fetching the first hundred and searching
+  // those in the browser hid every customer after the hundredth.
+  const paging = useServerPaging();
+  const { data, isPending, isError, error } = useCustomers(paging.params);
+  useClampPage(paging, data?.meta?.total);
   const remove = useDeleteCustomer();
 
   const customers = data?.items ?? [];
+  const searching = paging.debouncedSearch !== '';
 
   const columns = useMemo<ColumnDef<CustomerDto, any>[]>(
     () => [
@@ -153,11 +157,19 @@ export function CustomersView() {
           cardTitleKey="companyName"
           cardSubtitleKey="contactName"
           enableRowSelection
+          serverPagination={paging.table(data?.meta?.total)}
+          serverSearch={paging.searchProps}
           searchPlaceholder="Search company, contact, email or city…"
-          emptyTitle="No customers yet"
-          emptyDescription="Add your first customer to start building your book of business."
+          emptyTitle={searching ? 'No matching customers' : 'No customers yet'}
+          emptyDescription={
+            searching
+              ? 'Try a different search.'
+              : 'Add your first customer to start building your book of business.'
+          }
           emptyIcon={<Building2 className="size-8 text-ink-muted" />}
-          emptyAction={<ImportLink entity="customers" label="Import from a spreadsheet" />}
+          emptyAction={
+            searching ? undefined : <ImportLink entity="customers" label="Import from a spreadsheet" />
+          }
         />
       )}
 

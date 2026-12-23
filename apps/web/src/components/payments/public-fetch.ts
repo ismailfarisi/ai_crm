@@ -1,4 +1,5 @@
 import { API_PUBLIC_URL } from '@/lib/api/config';
+import { formatMoney } from '@/lib/utils';
 
 /**
  * Plain `fetch` for the customer's pages, not `apiFetch`: nothing here should
@@ -22,5 +23,9 @@ export async function publicCall<T>(path: string, init?: RequestInit): Promise<T
   return body as T;
 }
 
-export const money = (n: number, currency: string) =>
-  `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+/**
+ * The customer's pages write money as the app and the PDF do. It used the
+ * browser's locale, so a customer abroad read 2.100,00 on the page and
+ * 2,100.00 on the invoice they were paying.
+ */
+export const money = (n: number, currency: string) => formatMoney(n, currency);

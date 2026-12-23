@@ -1467,6 +1467,37 @@ describe('ExpensesService', () => {
       expect(scanResult.confidence).toBe(0);
     });
 
+    it('dates an unread receipt today in the UAE, on the day of the scan', async () => {
+      // 21:30 UTC on 15 October is already 01:30 on the 16th in Dubai.
+      jest.useFakeTimers({
+        now: new Date('2026-10-15T21:30:00Z'),
+        doNotFake: [
+          'nextTick',
+          'setImmediate',
+          'queueMicrotask',
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+        ],
+      });
+      try {
+        (aiService.generateStructured as jest.Mock).mockRejectedValue(
+          new Error('Network error'),
+        );
+        expect(
+          (await service.scanReceipt({ rawText: 'faded' }, actor)).expenseDate,
+        ).toBe('2026-10-16');
+        // Not frozen at the first call (or at boot).
+        jest.setSystemTime(new Date('2026-11-02T08:00:00Z'));
+        expect((await service.scanReceipt({}, actor)).expenseDate).toBe(
+          '2026-11-02',
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('does not call AiService when neither rawText nor image is provided', async () => {
       const scanResult = await service.scanReceipt({}, actor);
 

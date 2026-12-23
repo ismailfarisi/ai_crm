@@ -5,7 +5,7 @@ import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Plus, Trash2 } from 'lucide-react';
 import type { z } from 'zod';
-import { createSalaryPackageSchema, packageGross, type CreateSalaryPackagePayload } from '@saas/shared';
+import { createSalaryPackageSchema, packageGross, type CreateSalaryPackagePayload, todayInDubai } from '@saas/shared';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
@@ -16,7 +16,7 @@ type FormOut = z.output<typeof createSalaryPackageSchema>;
 
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayInDubai();
 }
 
 const EMPTY: FormIn = { effectiveFrom: '', basic: '', housing: 0, transport: 0, otherAllowances: [] };

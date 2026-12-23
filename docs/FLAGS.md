@@ -210,7 +210,10 @@ year is the calendar year in Dubai, not the server's UTC clock.
 numbered. Two things keep counting: employee numbers, and any sequence whose
 custom `number_pattern` has no `{Y}`, since restarting a number with no year
 in it would reissue one already used. To keep one running count for a
-document type, give it a pattern without `{Y}`.
+document type, give it a pattern without `{Y}`. The stored year only moves forward:
+an allocation that read the old year but reaches the row after the first
+number of the new one carries on the new year's count, rather than restarting
+it or going back a year.
 
 ### UAE e-invoicing is not built — open
 
@@ -333,7 +336,11 @@ on a UAE day that has already ended (`invoiceOverdueCutoff`, `daysOverdue`)? So
 an invoice on "Due on receipt" terms, whose due date is the moment it was
 issued, is current for the rest of that day and overdue from midnight Dubai
 time. It is the same day the screens and PDFs print (`DOCUMENT_TIME_ZONE`), so
-an invoice shown as due 25 Nov is never overdue on 25 Nov. The ledger, period
+an invoice shown as due 25 Nov is never overdue on 25 Nov. Due dates from
+payment terms count on the same calendar (`calculateInvoiceDueDate`): net days
+and month end run from the UAE issue day, to the end of the UAE due day. A
+quote's valid-until date is read the same way (`quoteValidityEndsAt`): it can
+be accepted until midnight Dubai at the end of that day. The ledger, period
 lock and report ranges still compare in UTC; a shop outside the UAE would need
 a per-organisation timezone setting the app does not have.
 
@@ -381,7 +388,10 @@ compare in UTC, like every report's range, so an entry made at 01:00 in Dubai
 on the 1st is dated the last day of the previous month. The one automated
 posting that moves itself forward rather than failing is an expense claim's
 accrual (`BooksService.openPostingDate`): its date is the employee's, not the
-approver's. Revaluing a locked month fails, which is the point.
+approver's. Revaluing a locked month fails, which is the point. Payroll's
+own "as of today" (leave and gratuity balances, the salary package in force,
+the default opening cut-over) is the UAE day; the journals payroll posts keep
+UTC entry dates like every other posting.
 
 ### Manual journals cannot touch receivables, payables, stock or 1000 — by design
 
@@ -640,6 +650,10 @@ An approved bill on a reverse-charge code (UAE `RC` or `IM`) self-assesses the
 code's rate on its net: debit and credit tax payable by the same amount, fixed
 in `supplier_bills.reverse_charge_tax`. The tax report shows it as both output
 and input tax; the VAT201 puts it in box 3 or 6 and in box 10.
+
+Such a bill carries no supplier VAT: a tax amount typed on it is refused (on
+entry and again on approval, for drafts entered before), since it would be
+reclaimed as input tax on top of the self-assessed amount.
 
 Outside UAE VAT mode a reverse-charge code must carry 0% (EU rule in
 `assertCodeShape`), so an EU purchase still self-assesses nothing. Supporting it
@@ -1064,13 +1078,26 @@ status, and the total only once approved. Never notes, costs or unit prices.
 
 Known limits:
 
-- **Inbound webhooks for WhatsApp, Telegram and email are not signature
-  checked** (only Slack is). Anyone who knows an organisation's id can post a
-  message "from" any number. That does not leak: the reply is sent to the
-  number or address itself, never to the caller. It can make the business
-  send an unasked-for status message to a real customer and spend AI calls.
-  Closing it means verifying `X-Hub-Signature-256` with the Meta app secret,
-  which is not stored today.
+- **Inbound webhooks are signature checked for WhatsApp, Telegram and Slack;
+  email is not.** WhatsApp checks `X-Hub-Signature-256` (HMAC-SHA256 of the
+  raw body) with the channel's App Secret, else the server's
+  `META_APP_SECRET`. Telegram's webhook is registered with the channel's
+  `webhookSecret` as `secret_token` on every save, and each delivery's
+  `X-Telegram-Bot-Api-Secret-Token` must match it. A bad signature is a 401
+  and nothing is stored. A channel with no secret yet (WhatsApp with no app
+  secret anywhere; a Telegram bot not saved since the token was added) is
+  *unsigned*: customer messages are still taken, so old setups keep working,
+  but staff commands, link codes and approval replies are refused — a linked
+  staff number gets one notice saying commands are paused. On such a channel
+  anyone who knows the organisation id can still post a customer message
+  "from" any number: the reply goes to that number, never to the caller, but
+  it can make the business send an unasked-for status message and spend AI
+  calls. Email webhooks (SMTP relay, Resend) carry no checked signature, so a
+  forged email delivery can still act as a staff address linked on an email
+  channel — open.
+- **A Telegram group is never staff.** Its id is shared by everyone in it, so
+  a link code sent there is not consumed and a group linked before this check
+  gets no commands.
 - **Changing the phone or email on a customer record changes who is
   verified**, so `customer:update` is the permission that matters.
 - **Reading is logged, not audited.** The worker logs agent, customer and
@@ -1325,6 +1352,14 @@ What payroll leaves for compliance and job costing, and the choices behind it.
 - **Approval re-checks every line — by design.** Net pay >= 0, unpaid leave <=
   days employed, and advance recovery <= outstanding across drafts, because
   refresh keeps stale extras.
+- **Unpaid leave uses the UAE ÷ 30 daily rate, capped at the month's
+  prorated pay — by design.** Pay is prorated over the month's calendar days,
+  but each unpaid day deducts gross ÷ 30, so a fully unpaid 31-day month
+  would deduct more than it paid (negative net pay, which blocks the run) and
+  a fully unpaid February less (two days' pay for no work). Unpaid leave never
+  deducts more than the prorated gross, and when every day employed in the
+  month is unpaid it deducts exactly that, so nothing is paid for the month.
+  Half-pay days come off only what is left after unpaid leave.
 - **Gratuity for leavers is computed to the leaving date — by design.**
   Service stops at the leaving date, but unpaid leave recorded on the final
   month's run (which ends after it) still reduces it.
@@ -1757,8 +1792,8 @@ schedule itself is in the automation's own time zone.
 
 ### No automation chaining — by design, this round
 
-Changes made by an automation step (an Update CRM record step, for instance)
-never start other automations. Chaining invites loops; revisit it with an
+Changes made by an automation step (an Update CRM record step, for instance,
+or a tool the AI agent step uses) never start other automations. Chaining invites loops; revisit it with an
 explicit depth limit.
 
 ### The automation AI agent step acts as the triggering user when there is one, otherwise the owner — by design

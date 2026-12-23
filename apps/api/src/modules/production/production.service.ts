@@ -295,7 +295,13 @@ export class ProductionService {
         continue;
       }
 
-      const qty = Math.max(1, Math.round(line.qtyOrdered));
+      if (!(Number(line.qtyOrdered) > 0)) {
+        skip('Nothing is ordered on this line');
+        continue;
+      }
+      // The costing engine plans whole pieces. Rounding to nearest planned
+      // 1 for an order of 1.4; a part piece still has to be made.
+      const qty = Math.ceil(round4(Number(line.qtyOrdered)));
       let planned: Awaited<ReturnType<CostingService['breakdownForTemplate']>>;
       try {
         planned = await this.costing.breakdownForTemplate(
@@ -356,6 +362,23 @@ export class ProductionService {
       planned: Awaited<ReturnType<CostingService['breakdownForTemplate']>>;
     },
   ): Promise<WorkOrder> {
+    // The order row, shared: a cancellation holds it FOR UPDATE while it
+    // cancels the order's jobs, so a job planned now either waits and sees
+    // the cancellation, or commits first and is cancelled with the others.
+    const current = await manager
+      .getRepository(SalesOrder)
+      .createQueryBuilder('o')
+      .setLock('pessimistic_read')
+      .where('o.id = :id', { id: p.order.id })
+      .andWhere('o.tenant_id = :tenantId', { tenantId: p.tenantId })
+      .getOne();
+    if (!current) throw new NotFoundException('Sales order not found');
+    if (current.status === 'CANCELLED' || current.status === 'CLOSED') {
+      throw new BadRequestException(
+        `${current.orderNumber} is ${current.status.toLowerCase()} and cannot be put into production`,
+      );
+    }
+
     const { breakdown, template, catalog } = p.planned;
     const number = await allocateNextSequence(
       manager,
@@ -572,6 +595,7 @@ export class ProductionService {
 
       const wasPlanned = wo.status === 'PLANNED';
       if (targetCol.status !== wo.status) {
+        await this.assertOrderNotCancelled(manager, wo, 'moved on');
         if (wo.status === 'PLANNED' && targetCol.status === 'IN_PROGRESS') {
           wo.releasedAt = new Date();
           wo.status = 'IN_PROGRESS';
@@ -617,6 +641,7 @@ export class ProductionService {
     await this.dataSource.transaction(async (manager) => {
       const wo = await this.lock(manager, tenantId, id);
       this.assertTransition(wo, 'RELEASED');
+      await this.assertOrderNotCancelled(manager, wo, 'released');
       wo.status = 'RELEASED';
       wo.releasedAt = new Date();
       await manager.getRepository(WorkOrder).save(wo);
@@ -655,6 +680,7 @@ export class ProductionService {
       await lockJobCosting(manager, tenantId);
       const wo = await this.lock(manager, tenantId, id);
       this.assertTransition(wo, 'COMPLETE');
+      await this.assertOrderNotCancelled(manager, wo, 'completed');
 
       const ops = await manager.getRepository(WorkOrderOperation).find({
         where: { workOrderId: wo.id },
@@ -785,65 +811,133 @@ export class ProductionService {
     await this.dataSource.transaction(async (manager) => {
       await lockJobCosting(manager, tenantId);
       const wo = await this.lock(manager, tenantId, id);
-      this.assertTransition(wo, 'CANCELLED');
-      const mats = await manager.getRepository(WorkOrderMaterial).find({
-        where: { workOrderId: wo.id },
-      });
-      const onJob = mats.filter(
-        (m) => Number(m.qtyIssued) - Number(m.qtyReturned) > 0,
-      );
-      if (onJob.length) {
-        throw new BadRequestException(
-          `Return ${onJob.map((m) => m.materialName).join(', ')} to stock before cancelling ${wo.woNumber}.`,
-        );
-      }
-      const labour = await this.absorption.wipLabour(manager, tenantId, wo.id);
-      if (labour.amount > 0) {
-        const description = `${wo.woNumber} cancelled: labour back to overhead`;
-        await this.post(manager, tenantId, {
-          entryNumber: `JE-${wo.woNumber}-LAB-CANCEL`,
-          workOrderId: wo.id,
-          amount: labour.amount,
-          lines: [
-            {
-              role: LEDGER_ROLES.LABOUR_ABSORBED,
-              accountName: 'Labour absorbed',
-              debit: labour.amount,
-              credit: 0,
-              description,
-            },
-            {
-              role: LEDGER_ROLES.WIP,
-              accountName: 'Work in progress',
-              debit: 0,
-              credit: labour.amount,
-              description,
-            },
-          ],
-        });
-      }
-      await this.absorption.clear(manager, tenantId, labour.ids, 'EXPENSE');
-      await manager
-        .getRepository(WorkOrderOperation)
-        .update(
-          { workOrderId: wo.id, status: 'RUNNING' },
-          { status: 'PAUSED', runningSince: null },
-        );
-      await manager
-        .getRepository(WorkOrder)
-        .update(
-          { id: wo.id, tenantId },
-          {
-            status: 'CANCELLED',
-            cancelledAt: new Date(),
-            cancelReason: reason,
-          },
-        );
-      await this.shopEvents?.emit('work_order.cancelled', tenantId, wo.id, {
-        manager,
-      });
+      await this.cancelLocked(manager, tenantId, wo, reason);
     });
     return this.get(tenantId, id, canSeeCost);
+  }
+
+  /**
+   * Cancels the live jobs of a sales order that is being cancelled, inside
+   * the caller's transaction (which holds the order row `FOR UPDATE`).
+   *
+   * The jobs follow the same rules as cancelling them one by one: a completed
+   * job cannot be cancelled, and material still on a job has to go back to
+   * the shelf first. Either refuses the whole order cancellation, so the order
+   * is never cancelled with work still standing against it.
+   */
+  async cancelForSalesOrder(
+    manager: EntityManager,
+    tenantId: string,
+    order: Pick<SalesOrder, 'id' | 'orderNumber'>,
+    reason: string | null,
+  ): Promise<void> {
+    await lockJobCosting(manager, tenantId);
+    const jobs = await manager.getRepository(WorkOrder).find({
+      where: { tenantId, salesOrderId: order.id, status: Not('CANCELLED') },
+    });
+    if (!jobs.length) return;
+
+    const locked: WorkOrder[] = [];
+    for (const job of jobs) {
+      locked.push(await this.lock(manager, tenantId, job.id));
+    }
+    const live = locked.filter((wo) => wo.status !== 'CANCELLED');
+
+    const complete = live.filter((wo) => wo.status === 'COMPLETE');
+    if (complete.length) {
+      throw new BadRequestException(
+        `${order.orderNumber} cannot be cancelled: ${complete
+          .map((wo) => wo.woNumber)
+          .join(', ')} ${complete.length === 1 ? 'is' : 'are'} already complete.`,
+      );
+    }
+    const mats = live.length
+      ? await manager.getRepository(WorkOrderMaterial).find({
+          where: { workOrderId: In(live.map((wo) => wo.id)) },
+        })
+      : [];
+    const onJob = mats.filter(
+      (m) => Number(m.qtyIssued) - Number(m.qtyReturned) > 0,
+    );
+    if (onJob.length) {
+      const woNumber = new Map(live.map((wo) => [wo.id, wo.woNumber]));
+      throw new BadRequestException(
+        `${order.orderNumber} cannot be cancelled while material is on its jobs. Return ${onJob
+          .map((m) => `${m.materialName} (${woNumber.get(m.workOrderId)})`)
+          .join(', ')} to stock first.`,
+      );
+    }
+
+    const jobReason = `${order.orderNumber} cancelled${reason ? `: ${reason}` : ''}`;
+    for (const wo of live) {
+      await this.cancelLocked(manager, tenantId, wo, jobReason);
+    }
+  }
+
+  /** Caller holds `lockJobCosting` and the work order row. */
+  private async cancelLocked(
+    manager: EntityManager,
+    tenantId: string,
+    wo: WorkOrder,
+    reason: string | null,
+  ): Promise<void> {
+    this.assertTransition(wo, 'CANCELLED');
+    const mats = await manager.getRepository(WorkOrderMaterial).find({
+      where: { workOrderId: wo.id },
+    });
+    const onJob = mats.filter(
+      (m) => Number(m.qtyIssued) - Number(m.qtyReturned) > 0,
+    );
+    if (onJob.length) {
+      throw new BadRequestException(
+        `Return ${onJob.map((m) => m.materialName).join(', ')} to stock before cancelling ${wo.woNumber}.`,
+      );
+    }
+    const labour = await this.absorption.wipLabour(manager, tenantId, wo.id);
+    if (labour.amount > 0) {
+      const description = `${wo.woNumber} cancelled: labour back to overhead`;
+      await this.post(manager, tenantId, {
+        entryNumber: `JE-${wo.woNumber}-LAB-CANCEL`,
+        workOrderId: wo.id,
+        amount: labour.amount,
+        lines: [
+          {
+            role: LEDGER_ROLES.LABOUR_ABSORBED,
+            accountName: 'Labour absorbed',
+            debit: labour.amount,
+            credit: 0,
+            description,
+          },
+          {
+            role: LEDGER_ROLES.WIP,
+            accountName: 'Work in progress',
+            debit: 0,
+            credit: labour.amount,
+            description,
+          },
+        ],
+      });
+    }
+    await this.absorption.clear(manager, tenantId, labour.ids, 'EXPENSE');
+    await manager
+      .getRepository(WorkOrderOperation)
+      .update(
+        { workOrderId: wo.id, status: 'RUNNING' },
+        { status: 'PAUSED', runningSince: null },
+      );
+    await manager
+      .getRepository(WorkOrder)
+      .update(
+        { id: wo.id, tenantId },
+        {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancelReason: reason,
+        },
+      );
+    await this.shopEvents?.emit('work_order.cancelled', tenantId, wo.id, {
+      manager,
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -890,7 +984,11 @@ export class ProductionService {
     let capped = false;
     await this.dataSource.transaction(async (manager) => {
       await lockJobCosting(manager, tenantId);
-      const wo = await this.lockOnFloor(manager, tenantId, id);
+      // Stopping a clock records time already spent, so it stays possible
+      // on a job whose order was cancelled.
+      const wo = await this.lockOnFloor(manager, tenantId, id, {
+        orderMayBeCancelled: true,
+      });
       const op = await this.findOperation(manager, wo, operationId);
       if (op.status === 'DONE' || op.status === 'SKIPPED') {
         if (finish) return;
@@ -977,7 +1075,11 @@ export class ProductionService {
     canSeeCost: boolean,
   ): Promise<WorkOrderDto> {
     await this.dataSource.transaction(async (manager) => {
-      const wo = await this.lockOnFloor(manager, tenantId, id);
+      // A return stays possible on a cancelled order: material has to go back
+      // to the shelf before its job can be cancelled.
+      const wo = await this.lockOnFloor(manager, tenantId, id, {
+        orderMayBeCancelled: input.qty < 0,
+      });
       const mat = await manager
         .getRepository(WorkOrderMaterial)
         .createQueryBuilder('m')
@@ -1170,6 +1272,7 @@ export class ProductionService {
     manager: EntityManager,
     tenantId: string,
     id: string,
+    opts: { orderMayBeCancelled?: boolean } = {},
   ): Promise<WorkOrder> {
     const wo = await this.lock(manager, tenantId, id);
     if (!isOnTheFloor(wo.status)) {
@@ -1179,7 +1282,32 @@ export class ProductionService {
           : `${wo.woNumber} is ${wo.status.toLowerCase()}`,
       );
     }
+    if (!opts.orderMayBeCancelled) {
+      await this.assertOrderNotCancelled(manager, wo, 'worked on');
+    }
     return wo;
+  }
+
+  /**
+   * No new work on a job whose sales order was cancelled. Read after the
+   * work order row is locked: `OrdersService.cancel` locks every live job of
+   * the order before it commits, so a cancellation is either visible here or
+   * waits for this transaction and then sees what it did.
+   */
+  private async assertOrderNotCancelled(
+    manager: EntityManager,
+    wo: WorkOrder,
+    verb: string,
+  ): Promise<void> {
+    if (!wo.salesOrderId) return;
+    const order = await manager.getRepository(SalesOrder).findOne({
+      where: { id: wo.salesOrderId, tenantId: wo.tenantId },
+    });
+    if (order?.status === 'CANCELLED') {
+      throw new BadRequestException(
+        `${order.orderNumber} has been cancelled, so ${wo.woNumber} cannot be ${verb}. Cancel the work order instead.`,
+      );
+    }
   }
 
   private async findOperation(

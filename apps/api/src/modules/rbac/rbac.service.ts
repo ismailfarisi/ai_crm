@@ -25,6 +25,7 @@ import { Permission as PermissionEntity } from './entities/permission.entity';
 import { Role } from './entities/role.entity';
 import { Organization } from '@/modules/organizations/entities/organization.entity';
 import { TenantContextService } from '@/common/context/tenant-context.service';
+import { assertActorCanGrant, type RbacActor } from './escalation';
 
 interface ResolvedAccess {
   permissions: Permission[];
@@ -33,13 +34,7 @@ interface ResolvedAccess {
   isOwner: boolean;
 }
 
-/** The subset of the authenticated user that role administration needs. */
-export interface RbacActor {
-  id: string;
-  level: number;
-  permissions: Permission[];
-  isOwner: boolean;
-}
+export type { RbacActor };
 
 @Injectable()
 export class RbacService implements OnModuleInit {
@@ -124,9 +119,14 @@ export class RbacService implements OnModuleInit {
   /**
    * System role definitions evolve in code. New orgs get the current set at
    * signup, but orgs created before a definition changed keep their old
-   * permission sets. On boot we re-sync every org's system roles to the code's
-   * definition — except the owner's wildcard, which must never be narrowed, and
-   * never touching custom roles.
+   * permission sets. On boot we carry each org's system roles forward by what
+   * changed in the code since the last sync — permissions the definition gained
+   * are added, permissions it lost are removed — and leave alone everything an
+   * owner or admin changed by hand (a permission they removed stays removed,
+   * one they added stays). `syncedPermissions` is the definition as of the last
+   * sync; a role without one is taken to match its current permissions.
+   *
+   * The owner's wildcard is never narrowed, and custom roles are never touched.
    */
   async syncSystemRolesForAllOrganizations(): Promise<void> {
     const orgs = await this.dataSource
@@ -157,18 +157,33 @@ export class RbacService implements OnModuleInit {
         if (definition.permissions === null) continue;
 
         const currentKeys = new Set((role.permissions ?? []).map((p) => p.key));
-        const targetKeys = new Set(definition.permissions);
-        const same =
-          currentKeys.size === targetKeys.size &&
-          [...targetKeys].every((k) => currentKeys.has(k));
+        const targetKeys = new Set<string>(definition.permissions);
+        const previousKeys = new Set<string>(
+          role.syncedPermissions ?? currentKeys,
+        );
 
-        if (same) continue;
+        const nextKeys = new Set(currentKeys);
+        for (const key of targetKeys) {
+          if (!previousKeys.has(key)) nextKeys.add(key);
+        }
+        for (const key of previousKeys) {
+          if (!targetKeys.has(key)) nextKeys.delete(key);
+        }
 
-        role.permissions = definition.permissions
-          .map((key) => byKey.get(key))
-          .filter((p): p is PermissionEntity => !!p);
+        const permissionsChanged = !sameKeys(currentKeys, nextKeys);
+        const definitionChanged =
+          !role.syncedPermissions ||
+          !sameKeys(new Set(role.syncedPermissions), targetKeys);
+        if (!permissionsChanged && !definitionChanged) continue;
+
+        if (permissionsChanged) {
+          role.permissions = [...nextKeys]
+            .map((key) => byKey.get(key))
+            .filter((p): p is PermissionEntity => !!p);
+          updated += 1;
+        }
+        role.syncedPermissions = [...targetKeys].sort();
         await this.roles.save(role);
-        updated += 1;
       }
     }
 
@@ -205,6 +220,10 @@ export class RbacService implements OnModuleInit {
         isSystem: true,
         level: definition.level,
         grantsAllPermissions: definition.permissions === null,
+        syncedPermissions:
+          definition.permissions === null
+            ? null
+            : [...definition.permissions].sort(),
         permissions:
           definition.permissions === null
             ? []
@@ -317,7 +336,7 @@ export class RbacService implements OnModuleInit {
     }
 
     const requested = (input.permissions ?? []) as Permission[];
-    this.assertActorCanGrant(actor, requested);
+    assertActorCanGrant(actor, requested);
 
     const role = this.roles.create({
       tenantId: organizationId,
@@ -364,7 +383,7 @@ export class RbacService implements OnModuleInit {
     }
     if (input.permissions) {
       const requested = input.permissions as Permission[];
-      this.assertActorCanGrant(actor, requested);
+      assertActorCanGrant(actor, requested);
       role.permissions = await this.loadPermissions(requested);
     }
 
@@ -425,29 +444,6 @@ export class RbacService implements OnModuleInit {
     return role;
   }
 
-  /**
-   * You cannot hand out access you do not have yourself. Without this, an admin
-   * could mint a custom role holding `org:manage_billing` and assign it to
-   * themselves.
-   *
-   * This checks against the actor's OWN effective permissions — the set the auth
-   * guard already resolved for this request. Deriving it from their role level
-   * instead would be wrong: "every role at or above level N" sweeps in the more
-   * powerful roles the actor does not hold, including the owner's wildcard.
-   */
-  private assertActorCanGrant(actor: RbacActor, requested: Permission[]): void {
-    if (actor.isOwner) return;
-
-    const held = new Set(actor.permissions);
-    const escalation = requested.filter((permission) => !held.has(permission));
-
-    if (escalation.length) {
-      throw new ForbiddenException(
-        `You cannot grant permissions you do not hold: ${escalation.join(', ')}`,
-      );
-    }
-  }
-
   private async loadPermissions(
     keys: Permission[],
   ): Promise<PermissionEntity[]> {
@@ -487,4 +483,8 @@ export class RbacService implements OnModuleInit {
       .replace(/^-+|-+$/g, '')
       .slice(0, 60);
   }
+}
+
+function sameKeys(a: Set<string>, b: Set<string>): boolean {
+  return a.size === b.size && [...a].every((key) => b.has(key));
 }

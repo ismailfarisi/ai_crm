@@ -65,6 +65,23 @@ const serve = (body: PublicQuoteDto) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('PublicQuoteView', () => {
+  // It used the browser's locale: 6.562,50 on the page, 6,562.50 on the PDF.
+  it('writes money as the app and the PDF do, whatever the browser locale, in Arabic too', async () => {
+    const german = vi
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(function (this: number, locales, options) {
+        return new Intl.NumberFormat(locales ?? 'de-DE', options).format(this);
+      });
+    try {
+      serve(quote({ language: 'ar' }));
+      render(<PublicQuoteView token="t" />);
+      expect((await screen.findAllByText('AED 6,562.50')).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/6\.562,50/)).not.toBeInTheDocument();
+    } finally {
+      german.mockRestore();
+    }
+  });
+
   it('shows an English quote left to right without Arabic', async () => {
     serve(quote());
     render(<PublicQuoteView token="t" />);

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -8,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { PERMISSIONS } from '@saas/shared';
 import { CrmEventBusService } from '@/common/events';
+import { User } from '@/modules/users/entities/user.entity';
 import { CustomRecord } from '../entities/custom-record.entity';
 import type { CustomObjectDefinition } from '../entities/custom-object-definition.entity';
 import { CustomObjectsService } from './custom-objects.service';
@@ -31,6 +33,9 @@ const firstReturnedRow = (result: any): any => {
   if (Array.isArray(result) && Array.isArray(result[0])) return result[0][0];
   return Array.isArray(result) ? result[0] : undefined;
 };
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class CustomRecordsService {
@@ -75,7 +80,10 @@ export class CustomRecordsService {
 
     const page = Math.max(1, Number(params?.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params?.limit) || 25));
-    qb.skip((page - 1) * limit).take(limit).orderBy('r.createdAt', 'DESC');
+    qb.skip((page - 1) * limit)
+      .take(limit)
+      .orderBy('r.createdAt', 'DESC')
+      .addOrderBy('r.id', 'ASC'); // stable paging when timestamps tie
 
     const [items, total] = await qb.getManyAndCount();
     return { items, total, page, limit, object };
@@ -89,6 +97,71 @@ export class CustomRecordsService {
     if (!record) throw new NotFoundException(`Record '${id}' not found`);
     this.assertCanAccess(record, actor);
     return record;
+  }
+
+  private canReadAll(actor: any): boolean {
+    return !!actor.permissions?.includes(PERMISSIONS.CUSTOM_RECORD_READ_ALL);
+  }
+
+  /** A user id or null; anything else is the caller's mistake, not a 500. */
+  private parseOwnerId(value: unknown): string | null {
+    if (value === null) return null;
+    if (typeof value === 'string' && UUID_RE.test(value)) return value;
+    throw new BadRequestException('ownerId must be a user id or null');
+  }
+
+  /** The owner must be someone in this organization, not any user anywhere. */
+  private async assertOwnerInTenant(
+    manager: EntityManager,
+    tenantId: string,
+    ownerId: string,
+  ): Promise<void> {
+    const found = await manager
+      .getRepository(User)
+      .exists({ where: { id: ownerId, tenantId } });
+    if (!found) {
+      throw new BadRequestException('The owner must be a member of this organization');
+    }
+  }
+
+  /**
+   * Who a new record belongs to. As with contacts (ContactsService.
+   * assignableOwner), only someone who can see every record may put one in
+   * another person's name; anyone else's record is theirs.
+   */
+  private async ownerForNewRecord(
+    manager: EntityManager,
+    tenantId: string,
+    requested: unknown,
+    actor: any,
+  ): Promise<string> {
+    if (requested === undefined || requested === null) return actor.id;
+    const ownerId = this.parseOwnerId(requested) as string;
+    if (ownerId === actor.id || !this.canReadAll(actor)) return actor.id;
+    await this.assertOwnerInTenant(manager, tenantId, ownerId);
+    return ownerId;
+  }
+
+  /**
+   * A change of owner on an existing record. Only someone who can see every
+   * record may reassign one — to a member of this organization, or to nobody
+   * (shared). Anyone else can see shared records too, so letting them set an
+   * owner would let them take a shared record for themselves.
+   */
+  private async assertOwnerChange(
+    manager: EntityManager,
+    tenantId: string,
+    record: CustomRecord,
+    ownerId: string | null,
+    actor: any,
+  ): Promise<void> {
+    if (ownerId === (record.ownerId ?? null)) return;
+    if (!this.canReadAll(actor)) {
+      throw new ForbiddenException('You cannot change who owns this record');
+    }
+    if (ownerId !== null) {
+      await this.assertOwnerInTenant(manager, tenantId, ownerId);
+    }
   }
 
   private assertCanAccess(record: CustomRecord, actor: any): void {
@@ -148,13 +221,14 @@ export class CustomRecordsService {
     const validatedValues = this.validationService.validate(object.attributes ?? [], payload?.values ?? {});
 
     return this.recordRepo.manager.transaction(async (manager) => {
+      const ownerId = await this.ownerForNewRecord(manager, tenantId, payload?.ownerId, actor);
       await this.assertUniqueValues(manager, tenantId, object, validatedValues, null);
 
       const repo = manager.getRepository(CustomRecord);
       const record = repo.create({
         tenantId,
         objectId: object.id,
-        ownerId: payload?.ownerId ?? actor.id,
+        ownerId,
         values: validatedValues,
       });
       const saved = await repo.save(record);
@@ -186,6 +260,7 @@ export class CustomRecordsService {
     const object = await this.objectsService.getBySlug(tenantId, slug);
     const patchInput: Record<string, any> = payload?.values ?? {};
     const ownerChanging = payload?.ownerId !== undefined;
+    const requestedOwnerId = ownerChanging ? this.parseOwnerId(payload.ownerId) : undefined;
 
     return this.recordRepo.manager.transaction(
       async (manager) => {
@@ -197,6 +272,9 @@ export class CustomRecordsService {
         });
         if (!record) throw new NotFoundException(`Record '${id}' not found`);
         this.assertCanAccess(record, actor);
+        if (requestedOwnerId !== undefined) {
+          await this.assertOwnerChange(manager, tenantId, record, requestedOwnerId, actor);
+        }
 
         const beforeValues = { ...(record.values ?? {}) };
         const originalOwnerId = record.ownerId;
@@ -221,7 +299,7 @@ export class CustomRecordsService {
         const params: unknown[] = [JSON.stringify(set), remove, record.id, tenantId];
         let ownerSql = '';
         if (ownerChanging) {
-          params.push(payload.ownerId ?? null);
+          params.push(requestedOwnerId ?? null);
           ownerSql = `, "owner_id" = $${params.length}::uuid`;
         }
         const result = await manager.query(

@@ -10,6 +10,7 @@ import {
   type CreateEmployeePayload,
   type EmployeeDto,
   type UpdateEmployeePayload,
+  todayInDubai,
 } from '@saas/shared';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -56,7 +57,7 @@ export function diffEmployee(existing: EmployeeDto, next: CreateEmployeePayload)
 }
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayInDubai();
 }
 
 function toDefaults(e?: EmployeeDto | null): FormIn {

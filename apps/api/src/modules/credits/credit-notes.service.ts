@@ -30,7 +30,6 @@ import { taxPostingLines } from '../orders/order-provisioning';
 import { cashAccountAmount, fxRateFor } from '../finance/fx';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Invoice, InvoiceStatus } from '../quotes/entities/invoice.entity';
-import { TaxCode } from '../tax/entities/tax.entity';
 import { breakdownForInvoice } from '../tax/tax.service';
 import {
   CreditNote,
@@ -146,26 +145,24 @@ export class CreditNotesService {
     let breakdown: TaxBreakdownLine[];
 
     if (input.lines?.length) {
-      const codes = await this.salesCodes(
-        tenantId,
-        input.lines.map((l) => l.taxCodeId),
-      );
+      // A credit gives back tax the invoice charged, so each line has to sit
+      // on one of the invoice's own codes and rates: crediting a code it never
+      // charged would hand back VAT that was never collected.
       const single = invoiceBreakdown.length === 1 ? invoiceBreakdown[0] : null;
       lineInputs = input.lines.map((line, index) => {
-        const code = line.taxCodeId ? codes.get(line.taxCodeId) : undefined;
-        if (line.taxCodeId && !code) {
+        const charged = this.chargedEntry(invoiceBreakdown, line, single);
+        if (!charged) {
           throw new BadRequestException(
-            `Line ${index + 1} names a tax code that does not exist`,
+            line.taxCodeId
+              ? `Line ${index + 1} names a tax code ${invoice.invoiceNumber} did not charge`
+              : line.taxRate != null
+                ? `Line ${index + 1} is at ${line.taxRate}%, a rate ${invoice.invoiceNumber} did not charge`
+                : `Line ${index + 1} needs a tax rate: ${invoice.invoiceNumber} charged more than one`,
           );
         }
-        const rate = code
-          ? code.isReverseCharge
-            ? 0
-            : Number(code.rate)
-          : (line.taxRate ?? single?.rate);
-        if (rate == null) {
+        if (charged === 'AMBIGUOUS') {
           throw new BadRequestException(
-            `Line ${index + 1} needs a tax rate: ${invoice.invoiceNumber} charged more than one`,
+            `Line ${index + 1}: ${invoice.invoiceNumber} charged ${line.taxRate}% under more than one tax code. Choose the code.`,
           );
         }
         return {
@@ -174,16 +171,11 @@ export class CreditNotesService {
           qty: line.qty,
           unitPrice: line.unitPrice,
           net: round2(line.qty * line.unitPrice),
-          taxRate: rate,
-          taxCodeId:
-            code?.id ??
-            (line.taxRate == null ? (single?.taxCodeId ?? null) : null),
-          taxCode:
-            code?.code ??
-            (line.taxRate == null ? (single?.code ?? null) : `${rate}%`),
-          reverseCharge:
-            code?.isReverseCharge ??
-            (line.taxRate == null ? (single?.reverseCharge ?? false) : false),
+          // At the rate the invoice charged, whatever the code says today.
+          taxRate: charged.reverseCharge ? 0 : Number(charged.rate),
+          taxCodeId: charged.taxCodeId,
+          taxCode: charged.code,
+          reverseCharge: charged.reverseCharge,
         };
       });
       breakdown = taxBreakdown(
@@ -235,6 +227,14 @@ export class CreditNotesService {
         `That credits ${total.toFixed(2)}, but only ${position.creditable.toFixed(2)} of ${invoice.invoiceNumber} is left to credit`,
       );
     }
+    this.assertTaxWithinInvoice(
+      invoice.invoiceNumber,
+      invoiceBreakdown,
+      await this.issuedBreakdowns(this.notes, tenantId, invoice.id),
+      breakdown,
+      // Spreading an amount over the invoice's codes rounds each to the cent.
+      input.lines?.length ? 0 : 1,
+    );
 
     const saved = await this.dataSource.transaction(async (manager) => {
       const note = await manager.getRepository(CreditNote).save(
@@ -308,6 +308,18 @@ export class CreditNotesService {
           `Only ${position.creditable.toFixed(2)} of ${invoice.invoiceNumber} is left to credit; this note credits ${Number(note.totalAmount).toFixed(2)}`,
         );
       }
+      // Again per tax code, against credits issued since the draft.
+      this.assertTaxWithinInvoice(
+        invoice.invoiceNumber,
+        breakdownForInvoice(invoice),
+        await this.issuedBreakdowns(
+          manager.getRepository(CreditNote),
+          tenantId,
+          invoice.id,
+        ),
+        note.taxBreakdown ?? [],
+        1,
+      );
 
       const number = await allocateNextSequence(
         manager,
@@ -512,14 +524,83 @@ export class CreditNotesService {
 
   /* ------------------------------------------------------------------ */
 
-  private async salesCodes(tenantId: string, ids: (string | null)[]) {
-    const wanted = ids.filter((v): v is string => Boolean(v));
-    const rows = wanted.length
-      ? await this.dataSource
-          .getRepository(TaxCode)
-          .find({ where: { tenantId, kind: 'SALES', id: In(wanted) } })
-      : [];
-    return new Map(rows.map((r) => [r.id, r]));
+  /**
+   * The entry of the invoice's tax breakdown a credit line falls under: by
+   * code when it names one, else by rate, else the invoice's only one. Null
+   * when the invoice charged no such code or rate, `AMBIGUOUS` when a bare
+   * rate matches more than one of its codes.
+   */
+  private chargedEntry(
+    invoiceBreakdown: TaxBreakdownLine[],
+    line: { taxCodeId?: string | null; taxRate?: number | null },
+    single: TaxBreakdownLine | null,
+  ): TaxBreakdownLine | 'AMBIGUOUS' | null {
+    if (line.taxCodeId) {
+      return (
+        invoiceBreakdown.find((b) => b.taxCodeId === line.taxCodeId) ?? null
+      );
+    }
+    if (line.taxRate != null) {
+      const atRate = invoiceBreakdown.filter(
+        (b) => Number(b.rate) === Number(line.taxRate),
+      );
+      if (atRate.length > 1) return 'AMBIGUOUS';
+      return atRate[0] ?? null;
+    }
+    return single;
+  }
+
+  /** The tax breakdowns of the credit notes already issued against an invoice. */
+  private async issuedBreakdowns(
+    repo: Repository<CreditNote>,
+    tenantId: string,
+    invoiceId: string,
+  ): Promise<TaxBreakdownLine[][]> {
+    const issued = await repo.find({
+      where: { tenantId, invoiceId, status: 'ISSUED' },
+    });
+    return issued.map((note) => note.taxBreakdown ?? []);
+  }
+
+  /**
+   * No tax code may be credited more tax than the invoice charged on it, less
+   * what earlier credits already gave back. Only the total was capped before,
+   * so a credit could move VAT onto a code — or a rate — the invoice never
+   * charged, or give back one code's tax twice.
+   */
+  private assertTaxWithinInvoice(
+    invoiceNumber: string,
+    invoiceBreakdown: TaxBreakdownLine[],
+    earlier: TaxBreakdownLine[][],
+    credit: TaxBreakdownLine[],
+    toleranceCents: number,
+  ): void {
+    const key = (b: TaxBreakdownLine) =>
+      b.taxCodeId ?? `rate:${Number(b.rate)}:${b.reverseCharge ? 'rc' : ''}`;
+    const left = new Map<string, number>();
+    for (const b of invoiceBreakdown) {
+      left.set(key(b), (left.get(key(b)) ?? 0) + cents(Number(b.tax) || 0));
+    }
+    for (const b of earlier.flat()) {
+      if (left.has(key(b))) {
+        left.set(key(b), left.get(key(b))! - cents(Number(b.tax) || 0));
+      }
+    }
+    for (const b of credit) {
+      const tax = cents(Number(b.tax) || 0);
+      if (tax <= 0) continue;
+      const remaining = left.get(key(b));
+      if (remaining == null) {
+        throw new BadRequestException(
+          `${invoiceNumber} charged no ${b.code} tax, so none can be credited`,
+        );
+      }
+      if (tax > Math.max(0, remaining) + toleranceCents) {
+        throw new BadRequestException(
+          `That credits ${(tax / 100).toFixed(2)} of ${b.code} tax, but only ${(Math.max(0, remaining) / 100).toFixed(2)} of what ${invoiceNumber} charged under it is left to credit`,
+        );
+      }
+    }
   }
 
   private async lockNote(

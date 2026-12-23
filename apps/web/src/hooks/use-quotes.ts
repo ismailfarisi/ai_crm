@@ -32,6 +32,16 @@ export { calculateQuoteTotals };
 export type Quote = QuoteDto;
 export type QuoteItem = QuoteLineItem;
 
+/**
+ * The toast's verb for each signal. Built by adding "d" it read "rejectd" and
+ * "overrided".
+ */
+export const QUOTE_SIGNAL_PAST: Record<'APPROVE' | 'REJECT' | 'OVERRIDE', string> = {
+  APPROVE: 'approved',
+  REJECT: 'rejected',
+  OVERRIDE: 'overridden',
+};
+
 export function useQuotes() {
   const [quotes, setQuotes] = useState<QuoteDto[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -112,7 +122,7 @@ export function useQuotes() {
     async (id: string, action: 'APPROVE' | 'REJECT' | 'OVERRIDE', payload?: unknown) => {
       try {
         const updatedQuote = await api.quotes.signal(id, { action, payload });
-        toast.success(`Quote ${action.toLowerCase()}d successfully`);
+        toast.success(`Quote ${QUOTE_SIGNAL_PAST[action]} successfully`);
         await refresh();
         return updatedQuote;
       } catch (err) {

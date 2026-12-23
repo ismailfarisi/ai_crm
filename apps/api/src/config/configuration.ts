@@ -97,6 +97,10 @@ const envSchema = z.object({
   // or your real API domain in production. Falls back to localhost, which
   // works for display purposes but isn't reachable from Telegram's servers.
   PUBLIC_API_URL: z.string().optional(),
+  // Meta app secret used to check X-Hub-Signature-256 on WhatsApp webhooks,
+  // for channels that do not store their own. Unset: deliveries are unsigned
+  // and cannot act as staff.
+  META_APP_SECRET: z.string().optional(),
 
   // How many proxies sit in front of the API, counted from the API outwards.
   // req.ip is taken from X-Forwarded-For by skipping exactly this many hops,
@@ -272,6 +276,7 @@ export function configuration() {
     publicApiUrl:
       env.PUBLIC_API_URL?.replace(/\/$/, '') ??
       `http://localhost:${env.PORT}/${env.API_PREFIX}`,
+    metaAppSecret: env.META_APP_SECRET?.trim() || undefined,
     webOrigin: env.WEB_ORIGIN.split(',').map((o) => o.trim()),
     publicWebUrl: (
       env.PUBLIC_WEB_URL ?? env.WEB_ORIGIN.split(',')[0].trim()

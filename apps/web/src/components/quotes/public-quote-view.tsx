@@ -5,6 +5,7 @@ import { CircleAlert, Loader2 } from 'lucide-react';
 import type { PublicQuoteDto } from '@saas/shared';
 import { DepositPanel } from '@/components/payments/deposit-panel';
 import { API_PUBLIC_URL } from '@/lib/api/config';
+import { formatMoney } from '@/lib/utils';
 import { PublicQuoteProofs, PublicQuoteRespond } from './public-quote-responses';
 import { publicQuoteCopy } from './public-quote-copy';
 import { formatDisplayDate } from '@saas/shared';
@@ -14,8 +15,9 @@ type LoadState =
   | { kind: 'ready'; quote: PublicQuoteDto }
   | { kind: 'refused'; message: string };
 
-const money = (n: number, currency: string) =>
-  `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+// As the app and the PDF write it, whatever the browser's locale. The words
+// may be in Arabic; the figures stay in the one format the documents use.
+const money = (n: number, currency: string) => formatMoney(n, currency);
 
 /**
  * Uses plain `fetch`, not `apiFetch`: that client carries the signed-in

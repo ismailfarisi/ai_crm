@@ -55,7 +55,13 @@ export function LoginForm() {
       <p className="mt-1.5 text-sm text-ink-muted">Sign in to your workspace.</p>
 
       <form onSubmit={onSubmit} className="mt-8 space-y-4" noValidate>
-        {formError && <Alert>{formError}</Alert>}
+        {formError ? (
+          <Alert>{formError}</Alert>
+        ) : (
+          searchParams.has('expired') && (
+            <Alert>Your session has ended. Sign in again to continue.</Alert>
+          )
+        )}
 
         <Input
           label="Email"

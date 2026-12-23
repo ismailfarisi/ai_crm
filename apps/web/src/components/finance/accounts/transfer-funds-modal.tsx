@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { todayInDubai } from '@saas/shared';
 import {
   ArrowRight,
   ArrowLeftRight,
@@ -53,7 +54,7 @@ export function TransferFundsModal({
   const [amount, setAmount] = useState<string>('');
   const [toAmount, setToAmount] = useState<string>('');
   const [transferDate, setTransferDate] = useState<string>(
-    new Date().toISOString().split('T')[0],
+    todayInDubai(),
   );
   const [description, setDescription] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +71,7 @@ export function TransferFundsModal({
       setToAccountId(to);
       setAmount('');
       setToAmount('');
-      setTransferDate(new Date().toISOString().split('T')[0]);
+      setTransferDate(todayInDubai());
       setDescription('');
       setError(null);
     }

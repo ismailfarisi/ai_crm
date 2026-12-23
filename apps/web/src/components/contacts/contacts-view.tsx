@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ColumnDef } from '@tanstack/react-table';
@@ -16,6 +16,7 @@ import {
 } from '@saas/shared';
 import { useSession } from '@/lib/session-context';
 import { useContacts, useDeleteContact, useUpdateContact } from '@/hooks/use-contacts';
+import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
 import { api, queryKeys } from '@/lib/api/endpoints';
 import { formatRelative } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
@@ -38,44 +39,33 @@ const STATUS_TONES: Record<ContactStatus, 'brand' | 'success' | 'warning' | 'dan
   archived: 'neutral',
 };
 
-const PAGE_SIZE = 20;
-
 export function ContactsView() {
   const { can } = useSession();
   const canSeeAll = can(PERMISSIONS.CONTACT_READ_ALL);
   const canSeeTeam = can(PERMISSIONS.CONTACT_READ_TEAM);
 
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  // Paged by the API. The page used to be fixed at 1, so only the first
+  // twenty contacts could ever be seen.
+  const paging = useServerPaging();
+  const { search, setSearch, debouncedSearch, resetPage } = paging;
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
-  const [page, setPage] = useState(1);
 
   const [editing, setEditing] = useState<ContactDto | null>(null);
   const [creating, setCreating] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ContactDto | null>(null);
 
-  // Debounce so typing doesn't fire a request per keystroke.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
   const params = useMemo(
     () => ({
-      page,
-      limit: PAGE_SIZE,
-      search: debouncedSearch || undefined,
+      ...paging.params,
       status: status || undefined,
       source: source || undefined,
     }),
-    [page, debouncedSearch, status, source],
+    [paging.params, status, source],
   );
 
   const { data, isPending, isError, error } = useContacts(params);
+  useClampPage(paging, data?.meta?.total);
   const remove = useDeleteContact();
   const updateContact = useUpdateContact();
 
@@ -269,7 +259,7 @@ export function ContactsView() {
                 value={status}
                 onChange={(event) => {
                   setStatus(event.target.value);
-                  setPage(1);
+                  resetPage();
                 }}
                 options={CONTACT_STATUSES.map((s) => ({ value: s, label: CONTACT_STATUS_LABELS[s] }))}
               />
@@ -280,7 +270,7 @@ export function ContactsView() {
                 value={source}
                 onChange={(event) => {
                   setSource(event.target.value);
-                  setPage(1);
+                  resetPage();
                 }}
                 options={CONTACT_SOURCES.map((s) => ({ value: s, label: CONTACT_SOURCE_LABELS[s] }))}
               />
@@ -338,6 +328,7 @@ export function ContactsView() {
                 cardSubtitleKey="company"
                 enableRowSelection
                 enableSearch={false}
+                serverPagination={paging.table(data?.meta?.total)}
                 emptyTitle={debouncedSearch || status || source ? 'No matching contacts' : 'No contacts yet'}
                 emptyDescription={
                   debouncedSearch || status || source

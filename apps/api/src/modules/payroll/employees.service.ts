@@ -14,6 +14,7 @@ import {
   type EmployeeStatus,
   type SalaryPackageDto,
   type UpdateEmployeePayload,
+  todayInDubai,
 } from '@saas/shared';
 import {
   allocateNextSequence,
@@ -36,7 +37,8 @@ export interface ViewOptions {
 /** Fields a final settlement is worked out on. */
 const EMPLOYMENT_FIELDS = ['status', 'joiningDate', 'leavingDate'] as const;
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The UAE day: between midnight and 04:00 Dubai the UTC day is still yesterday.
+const today = () => todayInDubai();
 const IBAN_PATTERN = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/;
 
 export function toPackageDto(p: SalaryPackage): SalaryPackageDto {

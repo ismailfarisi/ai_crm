@@ -1,9 +1,19 @@
+import { timingSafeEqual } from 'crypto';
 import {
   ChannelDriver,
   InboundMedia,
   OutboundPayload,
   ParsedWebhookMessage,
+  WebhookVerification,
+  WebhookVerificationContext,
 } from '../interfaces/channel-driver.interface';
+
+/**
+ * Set in a Telegram channel's stored credentials, by the server only, once
+ * its webhook has been registered with the channel's secret token. From then
+ * on a delivery without the token is refused rather than taken as unsigned.
+ */
+export const TELEGRAM_SECRET_REGISTERED = 'webhookSecretTokenRegistered';
 
 export class TelegramDriver implements ChannelDriver {
   async testConnection(
@@ -62,6 +72,7 @@ export class TelegramDriver implements ChannelDriver {
   async registerWebhook(
     credentials: Record<string, any>,
     webhookUrl: string,
+    secretToken?: string,
   ): Promise<{ success: boolean; message: string }> {
     if (!credentials?.botToken) {
       return { success: false, message: 'Missing botToken in credentials' };
@@ -72,7 +83,12 @@ export class TelegramDriver implements ChannelDriver {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: webhookUrl }),
+          // Telegram sends the token back in X-Telegram-Bot-Api-Secret-Token
+          // on every delivery, which is how a forged one is told apart.
+          body: JSON.stringify({
+            url: webhookUrl,
+            ...(secretToken ? { secret_token: secretToken } : {}),
+          }),
         },
       );
       const data = await res.json();
@@ -89,6 +105,33 @@ export class TelegramDriver implements ChannelDriver {
         message: err.message || 'Failed to register Telegram webhook',
       };
     }
+  }
+
+  /**
+   * Telegram does not sign the body; it echoes the `secret_token` given to
+   * setWebhook in a header. A channel registered before the token existed
+   * sends none, and stays `unsigned` until its settings are saved again.
+   */
+  verifyWebhook(
+    credentials: Record<string, any>,
+    headers: any,
+    _rawBody: Buffer | undefined,
+    context: WebhookVerificationContext,
+  ): WebhookVerification {
+    const header = (headers as Record<string, unknown> | undefined)?.[
+      'x-telegram-bot-api-secret-token'
+    ];
+    if (typeof header === 'string' && header) {
+      if (!context.webhookSecret) return 'invalid';
+      const a = Buffer.from(context.webhookSecret);
+      const b = Buffer.from(header);
+      return a.length === b.length && timingSafeEqual(a, b)
+        ? 'verified'
+        : 'invalid';
+    }
+    return credentials?.[TELEGRAM_SECRET_REGISTERED] === true
+      ? 'invalid'
+      : 'unsigned';
   }
 
   async parseWebhookPayload(
@@ -112,6 +155,8 @@ export class TelegramDriver implements ChannelDriver {
     return {
       senderIdentifier: String(msg.chat.id),
       senderName: telegramSenderName(msg.from ?? msg.chat),
+      // A group, supergroup or channel: anyone in it writes as the chat id.
+      ...(isSharedChat(msg.chat) ? { sharedChat: true } : {}),
       body:
         text ||
         caption ||
@@ -176,6 +221,15 @@ export class TelegramDriver implements ChannelDriver {
       mimeType: TYPE_BY_EXTENSION[ext] ?? 'application/octet-stream',
     };
   }
+}
+
+/**
+ * Whether a Telegram chat is anything but a one-to-one chat with the bot.
+ * Group and channel ids are negative; a private chat's id is the user's own.
+ */
+export function isSharedChat(chat: any): boolean {
+  if (typeof chat?.type === 'string') return chat.type !== 'private';
+  return Number(chat?.id) < 0;
 }
 
 /**

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { todayInDubai } from '@saas/shared';
 import Link from 'next/link';
 import type { AgingReportDto, FinanceAccountDto, ReceivablesAgingDto } from '@saas/shared';
 import { Card, Skeleton } from '@/components/ui/primitives';
@@ -12,7 +13,7 @@ import { formatFinanceCurrency, OtherCurrencies, splitByBase, totalsByCurrency }
 import { currentTaxRange, formatTaxRange, type TaxRange } from '../tax/vat-period';
 
 const DAY = 24 * 60 * 60 * 1000;
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = () => todayInDubai();
 
 /* ---------------- figures ---------------- */
 

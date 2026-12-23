@@ -94,6 +94,7 @@ export class TeamsController {
     return this.teams.setMemberTeam(
       user.organizationId,
       user,
+      id,
       userId,
       input.teamId ?? null,
     );
