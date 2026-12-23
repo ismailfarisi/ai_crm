@@ -1022,6 +1022,7 @@ function toPolicySpec(row: CostingPolicy | null): CostingPolicySpec {
     enforce: row.enforce,
     overBudgetAlertPct: row.overBudgetAlertPct,
     defaultOverheadPct: row.defaultOverheadPct,
+    defaultBillingPreset: row.defaultBillingPreset ?? 'full',
     defaultOverhead: {
       source: row.defaultOverheadSource,
       setAt: row.defaultOverheadSetAt?.toISOString() ?? null,

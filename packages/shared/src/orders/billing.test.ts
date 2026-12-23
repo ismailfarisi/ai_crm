@@ -189,3 +189,69 @@ describe('invoicing per delivery', () => {
     ).toMatch(/only stage/);
   });
 });
+
+describe('balance on the last delivery (F6)', () => {
+  it('allows a deposit with the balance raised on the last delivery, as a preset', async () => {
+    const { billingPresetStages, BILLING_PRESET_KEYS } = await import('./billing');
+    const stages = billingPresetStages('deposit-50-delivery')!;
+    expect(stages.map((s) => [s.kind, s.percent, s.trigger])).toEqual([
+      ['DEPOSIT', 50, 'ON_APPROVAL'],
+      ['FINAL', 50, 'ON_FINAL_DELIVERY'],
+    ]);
+    expect(validateBillingSchedule(stages)).toEqual([]);
+    expect(BILLING_PRESET_KEYS).toEqual(BILLING_PRESETS.map((p) => p.key));
+    expect(billingPresetStages('full')).toBeNull();
+    expect(billingPresetStages('nonsense')).toBeNull();
+  });
+
+  it('only the final stage can wait for the last delivery', () => {
+    expect(
+      validateBillingSchedule([
+        stage(50, { kind: 'DEPOSIT', trigger: 'ON_FINAL_DELIVERY' }),
+        stage(50, { kind: 'FINAL' }),
+      ]).join(' '),
+    ).toMatch(/Only the final stage can be raised on the last delivery/);
+  });
+
+  it('per-delivery still has to be alone, and says what to use instead', () => {
+    expect(
+      validateBillingSchedule([
+        stage(50, { kind: 'DEPOSIT', trigger: 'ON_APPROVAL' }),
+        stage(50, { kind: 'FINAL', trigger: 'ON_DELIVERY' }),
+      ]).join(' '),
+    ).toMatch(/on the last delivery/);
+  });
+});
+
+describe('stageGoodsItems (F15)', () => {
+  const goods = [
+    { id: 'a', type: 'product' as const, description: 'Rigid box', quantity: 1800, unitPrice: 7.2345, taxRate: 5 },
+    { id: 'b', type: 'product' as const, description: 'Sleeve', quantity: 3, unitPrice: 0.333, taxRate: 0, discount: 10 },
+    { id: 'n', type: 'note' as const, description: 'Ships flat' },
+  ];
+
+  it('lists each line at its ordered quantity and price, with shares adding to the stage net to the cent', async () => {
+    const { stageGoodsItems } = await import('./billing');
+    const items = stageGoodsItems(goods, 6511.5, { sequence: 2, label: 'Balance on delivery' })!;
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ description: 'Rigid box — Balance on delivery (50%)', quantity: 1800, unitPrice: 7.2345, taxRate: 5 });
+    expect(items[1]).toMatchObject({ quantity: 3, unitPrice: 0.333, discount: 10, taxRate: 0 });
+    const sum = items.reduce((s, i) => s + Math.round((i.subtotal ?? 0) * 100), 0);
+    expect(sum).toBe(651150);
+  });
+
+  it('returns null when there is nothing priced to split over', async () => {
+    const { stageGoodsItems } = await import('./billing');
+    expect(stageGoodsItems([goods[2]], 100, { sequence: 1, label: 'Deposit' })).toBeNull();
+  });
+});
+
+describe('default billing preset setting (F22)', () => {
+  it('accepts a preset key and refuses anything else', async () => {
+    const { updateCostingPolicySchema } = await import('../schemas/catalog');
+    expect(updateCostingPolicySchema.parse({ defaultBillingPreset: 'deposit-50-delivery' })).toEqual({
+      defaultBillingPreset: 'deposit-50-delivery',
+    });
+    expect(updateCostingPolicySchema.safeParse({ defaultBillingPreset: 'half' }).success).toBe(false);
+  });
+});

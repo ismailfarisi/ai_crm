@@ -13,6 +13,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
 import { CrmEventBusService } from '@/common/events';
 import {
+  BILLING_TRIGGERS,
+  billingPresetStages,
   calculateQuoteTotals,
   withLineSubtotals,
   CreateQuotePayload,
@@ -431,7 +433,16 @@ export class QuotesService {
         [payload.reviewNotes, drafted?.reviewNotes]
           .filter(Boolean)
           .join('\n\n') || null,
-      billingSchedule: normaliseSchedule(payload.billingSchedule),
+      // A quote sent without a schedule (chat, API) starts with the one the
+      // organisation set as its default; the editor sends its own.
+      billingSchedule: normaliseSchedule(
+        payload.billingSchedule === undefined
+          ? billingPresetStages(
+              (await this.costingService.getPolicy(tenantId))
+                .defaultBillingPreset,
+            )
+          : payload.billingSchedule,
+      ),
       status: QuoteStatus.DRAFT,
       // Set below, and only once a workflow is actually running.
       workflowId: null,
@@ -1514,9 +1525,7 @@ function normaliseSchedule(
     ...(stage.amount != null && Number(stage.amount) > 0
       ? { amount: Math.round(Number(stage.amount) * 100) / 100 }
       : {}),
-    trigger: (['ON_APPROVAL', 'MANUAL', 'ON_DELIVERY'] as const).includes(
-      stage.trigger,
-    )
+    trigger: (BILLING_TRIGGERS as readonly string[]).includes(stage.trigger)
       ? stage.trigger
       : 'MANUAL',
   })) as BillingStage[];

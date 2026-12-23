@@ -145,6 +145,9 @@ describe('QuotesService', () => {
     // Default: lines pass through unchanged and nothing breaches policy, so
     // the existing expectations still describe the same behaviour.
     costingService = {
+      getPolicy: jest
+        .fn()
+        .mockResolvedValue({ defaultBillingPreset: 'full' } as any),
       recostLines: jest.fn().mockImplementation(async (_tenantId, items) => ({
         items,
         totals: calculateQuoteTotals(items),
@@ -723,6 +726,38 @@ describe('QuotesService', () => {
         expect(saved.currency).toBe('AED');
         expect(saved.items).toHaveLength(1);
         expect(saved.reviewNotes).toContain('"Tray" is costed in USD');
+      });
+    });
+
+    describe("the organisation's default billing schedule (F22)", () => {
+      it('starts a quote sent without a schedule with the default', async () => {
+        costingService.getPolicy.mockResolvedValue({
+          defaultBillingPreset: 'deposit-50-delivery',
+        });
+        await service.createQuote(tenantId, { title: 'Chat quote', items: sampleItems });
+        const saved = quoteRepo.create.mock.calls.at(-1)[0];
+        expect(
+          saved.billingSchedule.map((s: any) => [s.kind, s.percent, s.trigger]),
+        ).toEqual([
+          ['DEPOSIT', 50, 'ON_APPROVAL'],
+          ['FINAL', 50, 'ON_FINAL_DELIVERY'],
+        ]);
+      });
+
+      it('keeps a schedule the caller chose, "in full" (null) included, and changes nothing for "full"', async () => {
+        costingService.getPolicy.mockResolvedValue({
+          defaultBillingPreset: 'deposit-50-delivery',
+        });
+        await service.createQuote(tenantId, {
+          title: 'Editor quote',
+          items: sampleItems,
+          billingSchedule: null,
+        });
+        expect(quoteRepo.create.mock.calls.at(-1)[0].billingSchedule).toBeNull();
+
+        costingService.getPolicy.mockResolvedValue({ defaultBillingPreset: 'full' });
+        await service.createQuote(tenantId, { title: 'API quote', items: sampleItems });
+        expect(quoteRepo.create.mock.calls.at(-1)[0].billingSchedule).toBeNull();
       });
     });
   });

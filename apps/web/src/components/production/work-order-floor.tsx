@@ -22,6 +22,7 @@ import { Input, Textarea } from '@/components/ui/field';
 import { EmptyState } from '@/components/ui/primitives';
 import { WO_STATUS_LABELS } from './production-board';
 import { WorkOrderProofCard } from './work-order-proof-card';
+import { CompleteButtons, MaterialShortfallNotice, shortfallFor } from './complete-actions';
 
 const fmtMinutes = (n: number) => {
   const r = Math.round(n);
@@ -73,6 +74,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
 
   const onFloor = isOnTheFloor(wo.status);
   const busy = act.isPending;
+  const shortfall = completing ? shortfallFor(wo, goodQty) : [];
   const liveMinutes = (op: WorkOrderOperationDto) =>
     op.actualMinutes + (op.status === 'RUNNING' && op.runningSince ? elapsedMinutes(op.runningSince, new Date(now)) : 0);
 
@@ -394,17 +396,18 @@ export function WorkOrderFloor({ id }: { id: string }) {
             <Button variant="secondary" size="lg" onClick={() => setCompleting(false)}>
               Not yet
             </Button>
-            <Button
+            <CompleteButtons
+              rows={shortfall}
               size="lg"
               loading={busy}
               disabled={!(Number(goodQty) >= 0) || goodQty === ''}
-              onClick={() =>
-                act.mutate({ kind: 'complete', qtyCompleted: Number(goodQty) }, { onSuccess: () => setCompleting(false) })
+              onComplete={(options) =>
+                act.mutate(
+                  { kind: 'complete', qtyCompleted: Number(goodQty), ...options },
+                  { onSuccess: () => setCompleting(false) },
+                )
               }
-            >
-              <CheckCircle2 className="size-5" />
-              Complete
-            </Button>
+            />
           </>
         }
       >
@@ -418,6 +421,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
           hint={`Ordered ${wo.qty}. Scrap shows up as a dearer unit cost.`}
           className="text-2xl"
         />
+        <MaterialShortfallNotice rows={shortfall} />
       </Dialog>
 
       <Dialog

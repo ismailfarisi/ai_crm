@@ -280,6 +280,15 @@ describe('CatalogController', () => {
       expect(costingService.updatePolicy).toHaveBeenCalled();
     });
 
+    it('lets a manager set the billing schedule new quotes start with (F22)', async () => {
+      await controller.updatePolicy(MANAGER, {
+        defaultBillingPreset: 'deposit-50-delivery',
+      });
+      expect(costingService.updatePolicy).toHaveBeenCalledWith(tenantId, {
+        defaultBillingPreset: 'deposit-50-delivery',
+      });
+    });
+
     it.each([
       { defaultOverheadPct: 0.3 },
       { overheadSuggestionHidden: true },

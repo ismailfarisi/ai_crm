@@ -9,6 +9,7 @@ import type { DocumentLanguage } from '../templates/document-language';
  */
 
 import type { CustomerQuoteResponse, PublicQuoteProofDto } from '../quotes/proofs';
+import { quoteLineSubtotal, type QuoteLineItem } from '../quotes/types';
 
 export type SalesOrderStatus = 'OPEN' | 'IN_PRODUCTION' | 'FULFILLED' | 'CLOSED' | 'CANCELLED';
 
@@ -24,8 +25,13 @@ export type BillingKind = 'DEPOSIT' | 'MILESTONE' | 'FINAL';
  * `MANUAL` waits for someone to say the milestone has been reached.
  * `ON_DELIVERY` is never raised as a stage: each dispatched delivery note is
  * invoiced for what it carried, until the order is billed in full.
+ * `ON_FINAL_DELIVERY` is the balance after a deposit: raised by itself when
+ * the delivery that completes the order is dispatched, or by hand before
+ * that. Only the final stage can wait for it.
  */
-export type BillingTrigger = 'ON_APPROVAL' | 'MANUAL' | 'ON_DELIVERY';
+export type BillingTrigger = 'ON_APPROVAL' | 'MANUAL' | 'ON_DELIVERY' | 'ON_FINAL_DELIVERY';
+
+export const BILLING_TRIGGERS = ['ON_APPROVAL', 'MANUAL', 'ON_DELIVERY', 'ON_FINAL_DELIVERY'] as const;
 
 export interface BillingStage {
   kind: BillingKind;
@@ -68,7 +74,25 @@ export const BILLING_PRESETS: { key: string; label: string; stages: BillingStage
       { kind: 'FINAL', label: 'Balance on completion', percent: 50, trigger: 'MANUAL' },
     ],
   },
+  {
+    key: 'deposit-50-delivery',
+    label: '50% deposit, balance on delivery',
+    stages: [
+      { kind: 'DEPOSIT', label: '50% deposit', percent: 50, trigger: 'ON_APPROVAL' },
+      { kind: 'FINAL', label: 'Balance on delivery', percent: 50, trigger: 'ON_FINAL_DELIVERY' },
+    ],
+  },
 ];
+
+export const BILLING_PRESET_KEYS = ['full', 'deposit-30', 'per-delivery', 'deposit-50', 'deposit-50-delivery'] as const;
+export type BillingPresetKey = (typeof BILLING_PRESET_KEYS)[number];
+
+/** A preset's stages, or null for 'full' and unknown keys: a quote with no schedule is billed in full. */
+export function billingPresetStages(key: string | null | undefined): BillingStage[] | null {
+  if (!key || key === 'full') return null;
+  const preset = BILLING_PRESETS.find((p) => p.key === key);
+  return preset ? preset.stages.map((s) => ({ ...s })) : null;
+}
 
 /**
  * Problems with a schedule, written for the person editing it. Empty means valid.
@@ -96,7 +120,15 @@ export function validateBillingSchedule(stages: BillingStage[]): string[] {
   // billing by percentage: a 30% deposit and then a delivery of the whole
   // order would bill 130%.
   if (stages.some((s) => s.trigger === 'ON_DELIVERY') && stages.length > 1) {
-    problems.push('Invoicing per delivery has to be the only stage.');
+    problems.push(
+      'Invoicing per delivery has to be the only stage. For a deposit with the balance on delivery, raise the final stage "on the last delivery".',
+    );
+  }
+  // The balance waits for the last delivery; nothing can come after it.
+  for (const [i, s] of stages.entries()) {
+    if (s.trigger === 'ON_FINAL_DELIVERY' && (i !== stages.length - 1 || s.kind !== 'FINAL')) {
+      problems.push(`Only the final stage can be raised on the last delivery ("${s.label}").`);
+    }
   }
 
   const finals = stages.filter((s) => s.kind === 'FINAL').length;
@@ -179,6 +211,55 @@ export function allocateStageAmounts(amounts: QuoteAmounts, stages: BillingStage
       totalAmount: share.total / 100,
     };
   });
+}
+
+/**
+ * A stage invoice's lines: the goods it is a share of, each at the quantity
+ * and unit price the customer ordered (so accounts can match it to the order
+ * and the delivery note), with this stage's share of the line's net as its
+ * amount.
+ *
+ * The shares are split in whole cents by largest remainder, so they add up to
+ * the stage's net exactly; the invoice's totals and tax stay the stage's own.
+ * Returns null when there are no priced goods to split over (the caller
+ * bills one line for the stage instead).
+ */
+export function stageGoodsItems(
+  goods: QuoteLineItem[],
+  stageNet: number,
+  stage: { sequence: number; label: string },
+): QuoteLineItem[] | null {
+  const priced = goods.filter((g) => (g.type ?? 'product') === 'product');
+  const basis = priced.map((g) => cents(quoteLineSubtotal(g)));
+  const totalBasis = basis.reduce((a, b) => a + b, 0);
+  if (!priced.length || totalBasis <= 0 || basis.some((b) => b < 0)) return null;
+
+  const net = cents(stageNet);
+  const exact = basis.map((b) => (net * b) / totalBasis);
+  const shares = exact.map(Math.floor);
+  let left = net - shares.reduce((a, b) => a + b, 0);
+  const order = exact
+    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (let k = 0; left > 0 && k < order.length; k++, left--) shares[order[k].i] += 1;
+
+  const pct = Math.round((net / totalBasis) * 10000) / 100;
+  return priced.map((g, i) => ({
+    id: `stage-${stage.sequence}-${g.id ?? i + 1}`,
+    type: 'product',
+    description: `${g.description || 'Item'} — ${stage.label} (${pct}%)`,
+    ...(g.descriptionAr ? { descriptionAr: g.descriptionAr } : {}),
+    ...(g.sku ? { sku: g.sku } : {}),
+    quantity: Number(g.quantity) || 0,
+    ...(g.uom ? { uom: g.uom } : {}),
+    unitPrice: Number(g.unitPrice) || 0,
+    discount: Number(g.discount) || 0,
+    taxRate: Number(g.taxRate) || 0,
+    taxCodeId: g.taxCodeId ?? null,
+    taxCode: g.taxCode ?? null,
+    taxReverseCharge: g.taxReverseCharge ?? false,
+    subtotal: shares[i] / 100,
+  }));
 }
 
 /* ------------------------------------------------------------------ *
@@ -264,6 +345,13 @@ export interface SalesOrderDto {
   paidAmount: number;
   /** Still owed on its live invoices after payments, credit notes and refunds. */
   outstandingAmount?: number;
+  /**
+   * Not invoiced yet: the total less live invoices. "Outstanding 0" only
+   * means every invoice raised so far is paid; this is what is still to bill.
+   */
+  unbilledAmount?: number;
+  /** Everything shipped (or the balance billed for what shipped), billed and paid: ready to close. */
+  canClose?: boolean;
   acceptedAt: string | null;
   acceptedByName: string | null;
   lines: SalesOrderLineDto[];

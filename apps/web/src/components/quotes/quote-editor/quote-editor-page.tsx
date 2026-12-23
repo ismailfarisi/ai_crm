@@ -26,6 +26,7 @@ import type {
   GuardrailViolation,
 } from '@saas/shared';
 import {
+  billingPresetStages,
   calculateQuoteTotals,
   quoteCorrections,
   DEFAULT_UNIT,
@@ -221,9 +222,13 @@ export function QuoteEditorPage({
   const { data: depositDefault } = useQuoteDepositDefault(!id && canCreate);
   const defaultDepositPercent = depositDefault?.defaultDepositPercent ?? 0;
   const [seededDeposit, setSeededDeposit] = useState(false);
-  if (!id && !initialQuote && !seededDeposit && defaultDepositPercent > 0) {
+  // Or with the billing schedule the organisation set for new quotes, which
+  // wins over the deposit percentage when it is not "in full".
+  const { policy: billingPolicy, isLoading: billingPolicyLoading } = useCostingPolicy();
+  const presetStages = billingPresetStages(billingPolicy?.defaultBillingPreset);
+  if (!id && !initialQuote && !seededDeposit && !billingPolicyLoading && (presetStages || defaultDepositPercent > 0)) {
     setSeededDeposit(true);
-    if (billingSchedule === null) setBillingSchedule(depositSchedule({ percent: defaultDepositPercent }));
+    if (billingSchedule === null) setBillingSchedule(presetStages ?? depositSchedule({ percent: defaultDepositPercent }));
   }
   const [customerDialog, setCustomerDialog] = useState<CustomerDialog>(null);
 

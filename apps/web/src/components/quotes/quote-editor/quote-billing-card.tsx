@@ -186,6 +186,8 @@ export function QuoteBillingCard({
                 >
                   <option value="ON_APPROVAL">When accepted</option>
                   <option value="MANUAL">When reached</option>
+                  {/* Only the balance can wait for the last delivery. */}
+                  {index === stages.length - 1 && <option value="ON_FINAL_DELIVERY">On the last delivery</option>}
                 </select>
                 <button
                   type="button"
@@ -212,7 +214,9 @@ export function QuoteBillingCard({
                     ? 'when accepted'
                     : stage.trigger === 'ON_DELIVERY'
                       ? 'invoiced as each delivery ships'
-                      : 'when reached'}
+                      : stage.trigger === 'ON_FINAL_DELIVERY'
+                        ? 'when the last delivery ships, for what was delivered'
+                        : 'when reached'}
                 </span>
               </span>
             )}

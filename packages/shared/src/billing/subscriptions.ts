@@ -111,6 +111,7 @@ export type NotificationType =
   | 'RECURRING_EXPENSE_FAILED'
   | 'CONVERSATION_HANDOVER'
   | 'JOB_OVER_BUDGET'
+  | 'BALANCE_READY'
   | 'AUTOMATION';
 
 export interface NotificationDto {

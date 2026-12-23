@@ -443,3 +443,156 @@ describe('OrdersService.cancel', () => {
     expect(saved).toHaveLength(0);
   });
 });
+
+/**
+ * "Outstanding 0" read as settled while half the order was still to bill
+ * (F7); and an order short-shipped and billed for what shipped had no way to
+ * close (F15).
+ */
+describe('OrdersService — unbilled amount and closing', () => {
+  const baseOrder = {
+    id: 'so-9',
+    tenantId,
+    orderNumber: 'SO-2026-0009',
+    quoteId: 'q-9',
+    quoteNumber: 'QT-2026-0009',
+    customerId: null,
+    customerName: 'Example Trading',
+    currency: 'AED',
+    subtotalAmount: 1000,
+    discountAmount: 0,
+    taxAmount: 50,
+    totalAmount: 1050,
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+  };
+  const stage = (over: Record<string, unknown>) => ({
+    salesOrderId: 'so-9',
+    kind: 'FINAL',
+    percent: 50,
+    totalAmount: 525,
+    invoicedAt: null,
+    ...over,
+  });
+  const invoice = (over: Record<string, unknown>) => ({
+    salesOrderId: 'so-9',
+    status: 'PAID',
+    amount: 525,
+    paidAmount: 525,
+    creditedAmount: 0,
+    refundedAmount: 0,
+    ...over,
+  });
+
+  function build(opts: {
+    status: string;
+    stages: any[];
+    invoices: any[];
+    dispatched?: number;
+    uninvoicedDeliveries?: number;
+    live?: number;
+  }) {
+    const order = { ...baseOrder, status: opts.status };
+    const query = jest.fn(async (sql: string) => [
+      {
+        n: String(
+          sql.includes('NOT EXISTS')
+            ? (opts.uninvoicedDeliveries ?? 0)
+            : (opts.dispatched ?? 0),
+        ),
+      },
+    ]);
+    const lockQb: any = {
+      setLock: () => lockQb,
+      where: () => lockQb,
+      andWhere: () => lockQb,
+      getOne: async () => ({ ...order }),
+    };
+    const updates: unknown[] = [];
+    const updateQb: any = {
+      update: () => updateQb,
+      set: (v: unknown) => (updates.push(v), updateQb),
+      where: () => updateQb,
+      andWhere: () => updateQb,
+      execute: async () => ({ affected: 1 }),
+    };
+    const manager = {
+      getRepository: () => ({
+        createQueryBuilder: () => lockQb,
+        find: async () => opts.stages,
+      }),
+      createQueryBuilder: () => updateQb,
+      query,
+    };
+    const service = new OrdersService(
+      { findOne: async () => order } as never,
+      { find: async () => [] } as never,
+      { find: async () => opts.stages } as never,
+      { find: async () => opts.invoices } as never,
+      { findOne: async () => null } as never,
+      {} as never,
+      { query, transaction: async (cb: any) => cb(manager) } as never,
+      {} as never,
+      { countLive: jest.fn(async () => opts.live ?? 0) } as never,
+    );
+    return { service, updates };
+  }
+
+  it('reports what is still to bill alongside what is owed', async () => {
+    const { service } = build({
+      status: 'IN_PRODUCTION',
+      stages: [
+        stage({ id: 's1', sequence: 1, kind: 'DEPOSIT', trigger: 'ON_APPROVAL', invoiceId: 'i1' }),
+        stage({ id: 's2', sequence: 2, trigger: 'MANUAL', invoiceId: null }),
+      ],
+      invoices: [invoice({ id: 'i1' })],
+    });
+    const dto = await service.get(tenantId, 'so-9');
+    expect(dto.outstandingAmount).toBe(0);
+    expect(dto.unbilledAmount).toBe(525);
+    expect(dto.canClose).toBe(false);
+  });
+
+  it('offers closing a short-shipped order once its balance is billed for what shipped and paid', async () => {
+    const opts = {
+      status: 'IN_PRODUCTION',
+      stages: [
+        stage({ id: 's1', sequence: 1, kind: 'DEPOSIT', trigger: 'ON_APPROVAL', invoiceId: 'i1' }),
+        stage({ id: 's2', sequence: 2, trigger: 'MANUAL', invoiceId: 'i2' }),
+      ],
+      invoices: [invoice({ id: 'i1' }), invoice({ id: 'i2', amount: 498.75, paidAmount: 498.75 })],
+      dispatched: 1,
+    };
+    const { service, updates } = build(opts);
+    const dto = await service.get(tenantId, 'so-9');
+    expect(dto.unbilledAmount).toBe(26.25);
+    expect(dto.canClose).toBe(true);
+
+    await service.setStatus(tenantId, 'so-9', 'CLOSED', actorId);
+    expect(updates).toContainEqual({ status: 'CLOSED' });
+  });
+
+  it('will not close an order that has shipped nothing, or still has jobs on the floor', async () => {
+    const stages = [stage({ id: 's1', sequence: 1, trigger: 'ON_APPROVAL', invoiceId: 'i1', percent: 100 })];
+    const invoices = [invoice({ id: 'i1', amount: 1050, paidAmount: 1050 })];
+    const none = build({ status: 'OPEN', stages, invoices, dispatched: 0 });
+    expect((await none.service.get(tenantId, 'so-9')).canClose).toBe(false);
+    await expect(
+      none.service.setStatus(tenantId, 'so-9', 'CLOSED', actorId),
+    ).rejects.toThrow(/Nothing has shipped/);
+
+    const busy = build({ status: 'IN_PRODUCTION', stages, invoices, dispatched: 1, live: 1 });
+    expect((await busy.service.get(tenantId, 'so-9')).canClose).toBe(false);
+    await expect(
+      busy.service.setStatus(tenantId, 'so-9', 'CLOSED', actorId),
+    ).rejects.toThrow(/still has work orders/);
+  });
+
+  it('closes a short-shipped per-delivery order once every delivery that went out is invoiced', async () => {
+    const stages = [stage({ id: 's1', sequence: 1, trigger: 'ON_DELIVERY', invoiceId: null, percent: 100 })];
+    const invoices = [invoice({ id: 'i1', amount: 1000, paidAmount: 1000 })];
+    const { service } = build({ status: 'IN_PRODUCTION', stages, invoices, dispatched: 2 });
+    expect((await service.get(tenantId, 'so-9')).canClose).toBe(true);
+    const unbilled = build({ status: 'IN_PRODUCTION', stages, invoices, dispatched: 2, uninvoicedDeliveries: 1 });
+    expect((await unbilled.service.get(tenantId, 'so-9')).canClose).toBe(false);
+  });
+});

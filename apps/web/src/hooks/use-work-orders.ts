@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { WorkOrderDto } from '@saas/shared';
 import { api, queryKeys, type WorkOrderListParams } from '@/lib/api/endpoints';
 import { ApiError } from '@/lib/api/client';
+import { describeCompletion } from '@/components/production/complete-actions';
 
 export function useWorkOrders(
   params: WorkOrderListParams,
@@ -75,7 +76,7 @@ export function usePlanWorkOrders() {
 
 type FloorAction =
   | { kind: 'release' }
-  | { kind: 'complete'; qtyCompleted: number | null }
+  | { kind: 'complete'; qtyCompleted: number | null; backflush?: boolean; acceptShortIssue?: boolean }
   | { kind: 'cancel'; reason: string | null }
   | { kind: 'start'; operationId: string }
   | { kind: 'stop'; operationId: string }
@@ -92,7 +93,12 @@ export function useWorkOrderAction(id: string) {
         case 'release':
           return { workOrder: await api.workOrders.release(id) };
         case 'complete':
-          return { workOrder: await api.workOrders.complete(id, action.qtyCompleted) };
+          return {
+            workOrder: await api.workOrders.complete(id, action.qtyCompleted, undefined, {
+              backflush: action.backflush,
+              acceptShortIssue: action.acceptShortIssue,
+            }),
+          };
         case 'cancel':
           return { workOrder: await api.workOrders.cancel(id, action.reason) };
         case 'start':
@@ -119,7 +125,10 @@ export function useWorkOrderAction(id: string) {
         logTime: 'Time logged',
         issue: action.kind === 'issue' && action.qty < 0 ? 'Returned to stock' : 'Issued to the job',
       };
-      if (done[action.kind]) toast.success(done[action.kind]);
+      if (done[action.kind]) {
+        const detail = action.kind === 'complete' ? describeCompletion(workOrder) : null;
+        toast.success(done[action.kind], detail ? { description: detail } : undefined);
+      }
     },
     onError: (error) => toast.error(describe(error, 'That did not go through')),
   });

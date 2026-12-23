@@ -46,7 +46,7 @@ type PendingStep =
 const qty = (n: number) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 });
 
 /** Shipped against ordered, per line, so "Mark fulfilled" is decided on what actually went out. */
-function ShippedSummary({ order }: { order: SalesOrderDto }) {
+function ShippedSummary({ order, closing = false }: { order: SalesOrderDto; closing?: boolean }) {
   const short = order.lines.filter((line) => line.qtyFulfilled < line.qtyOrdered);
   return (
     <div className="space-y-3">
@@ -58,7 +58,11 @@ function ShippedSummary({ order }: { order: SalesOrderDto }) {
       >
         {short.length === 0
           ? 'Every line has shipped in full.'
-          : `${short.length} of ${order.lines.length} ${order.lines.length === 1 ? 'line has' : 'lines have'} not shipped in full. Marking the order fulfilled says it is done anyway.`}
+          : `${short.length} of ${order.lines.length} ${order.lines.length === 1 ? 'line has' : 'lines have'} not shipped in full. ${
+              closing
+                ? 'Closing the order accepts the short delivery: the rest will not be shipped or invoiced.'
+                : 'Marking the order fulfilled says it is done anyway.'
+            }`}
       </p>
       <table className="w-full text-sm">
         <thead className="text-start text-xs text-ink-subtle">
@@ -134,7 +138,12 @@ export function OrderDetail({ id }: { id: string }) {
   const outstanding =
     order.outstandingAmount ?? Math.round((order.invoicedAmount - order.paidAmount) * 100) / 100;
   const inCurrency = (n: number) => formatMoney(Number(n) || 0, order.currency);
-  const steps = NEXT[order.status] ?? [];
+  // An order that shipped short is closed once its balance is billed for
+  // what went out and paid; the server says when (canClose).
+  const steps =
+    order.canClose && order.status !== 'FULFILLED'
+      ? [...(NEXT[order.status] ?? []), { to: 'CLOSED' as const, label: 'Close order', icon: Lock }]
+      : (NEXT[order.status] ?? []);
 
   const nextStep = orderNextStep(order, deliveries);
 
@@ -255,12 +264,16 @@ export function OrderDetail({ id }: { id: string }) {
         <JobCostCard className="mb-6" orderId={order.id} />
       )}
 
-      <dl className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <dl className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
           ['Order value', inCurrency(order.totalAmount)],
           ['Invoiced', inCurrency(order.invoicedAmount)],
           ['Paid', inCurrency(order.paidAmount)],
           ['Owed now', inCurrency(outstanding)],
+          // "Owed 0" only means the invoices raised so far are paid.
+          ...(order.unbilledAmount != null && order.status !== 'CANCELLED' && order.status !== 'CLOSED'
+            ? [['Not invoiced yet', inCurrency(order.unbilledAmount)]]
+            : []),
         ].map(([label, value]) => (
           <div key={label} className="rounded-xl border border-border bg-surface px-3 py-2">
             <dt className="text-xs text-ink-subtle">{label}</dt>
@@ -313,7 +326,9 @@ export function OrderDetail({ id }: { id: string }) {
                           ? stage.invoicedAt
                             ? 'Invoiced in full across its deliveries'
                             : 'Each dispatched delivery is invoiced for what it carried'
-                          : 'Invoice when this stage is reached'}
+                          : stage.trigger === 'ON_FINAL_DELIVERY'
+                            ? 'Invoiced when the last delivery is dispatched, for what was delivered'
+                            : 'Invoice when this stage is reached'}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -483,9 +498,9 @@ export function OrderDetail({ id }: { id: string }) {
               : (pending?.label ?? 'Confirm')
         }
       >
-        {pending?.kind === 'status' && pending.to === 'FULFILLED' && order.lines.length > 0 && (
-          <ShippedSummary order={order} />
-        )}
+        {pending?.kind === 'status' &&
+          (pending.to === 'FULFILLED' || (pending.to === 'CLOSED' && order.status !== 'FULFILLED')) &&
+          order.lines.length > 0 && <ShippedSummary order={order} closing={pending.to === 'CLOSED'} />}
       </ConfirmDialog>
 
       <Dialog

@@ -146,6 +146,19 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
     };
   }
 
+  // 5a. Shipped short, the balance billed for what went out and paid: the
+  // server says it can be closed, which accepts the short delivery.
+  if (!delivered && order.canClose && !draft) {
+    return {
+      ...base,
+      title: 'Close the order',
+      detail:
+        'Not everything shipped, but what did is invoiced and paid. Close the order to accept the short delivery, or deliver the rest.',
+      action: { kind: 'status', to: 'CLOSED', label: 'Close order' },
+      whoCan: 'Ask someone who can update sales orders to close it.',
+    };
+  }
+
   // 5. Deliver.
   if (!delivered) {
     if (draft) {
