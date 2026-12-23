@@ -86,7 +86,10 @@ export const contactQuerySchema = z.object({
   status: z.enum(CONTACT_STATUSES).optional(),
   source: z.enum(CONTACT_SOURCES).optional(),
   ownerId: z.uuid().optional(),
-  sortBy: z.enum(['createdAt', 'updatedAt', 'lastName', 'company', 'status']).default('createdAt'),
+  /** `fullName` sorts by first name then last name, the order the name is shown in. */
+  sortBy: z
+    .enum(['createdAt', 'updatedAt', 'fullName', 'lastName', 'company', 'status', 'source'])
+    .default('createdAt'),
   sortOrder: z.enum(['ASC', 'DESC']).default('DESC'),
 });
 

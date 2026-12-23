@@ -23,6 +23,20 @@ import type { AuthenticatedUser } from '@/common/types/authenticated-user';
 import { Contact } from './entities/contact.entity';
 import type { ContactQueryDto } from './dto/contact-query.dto';
 
+/**
+ * The columns a contact list may be sorted by, keyed by the API's `sortBy`.
+ * `fullName` is first name then last name, the order the name is shown in.
+ */
+export const CONTACT_SORT_COLUMNS: Record<ContactQueryDto['sortBy'], string[]> = {
+  createdAt: ['contact.createdAt'],
+  updatedAt: ['contact.updatedAt'],
+  fullName: ['contact.firstName', 'contact.lastName'],
+  lastName: ['contact.lastName'],
+  company: ['contact.company'],
+  status: ['contact.status'],
+  source: ['contact.source'],
+};
+
 @Injectable()
 export class ContactsService {
   constructor(
@@ -144,8 +158,12 @@ export class ContactsService {
       // else: scope already pins ownerId = actor, so the filter is redundant.
     }
 
+    // Mapped, never interpolated: the columns come from this list, not the
+    // query string. Blanks go last whichever way the list is sorted.
+    const [first, ...rest] = CONTACT_SORT_COLUMNS[query.sortBy];
+    qb.orderBy(first, query.sortOrder, 'NULLS LAST');
+    for (const column of rest) qb.addOrderBy(column, query.sortOrder, 'NULLS LAST');
     const [items, total] = await qb
-      .orderBy(`contact.${query.sortBy}`, query.sortOrder)
       .addOrderBy('contact.id', 'ASC') // stable paging when sort keys tie
       .skip((query.page - 1) * query.limit)
       .take(query.limit)

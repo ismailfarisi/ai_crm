@@ -690,3 +690,45 @@ describe('PayablesService.list search', () => {
     expect(take).toBe(50);
   });
 });
+
+/*
+ * Bills had one fixed order (bill date, newest first) and nothing to break
+ * ties, so bills sharing a date could repeat or vanish across pages, and the
+ * web list could only sort the 25 rows it had.
+ */
+describe('PayablesService.list sorting', () => {
+  async function orderFor(query: Record<string, unknown>) {
+    const findAndCount = jest.fn(async () => [[], 0]);
+    const service = new PayablesService(
+      { findAndCount } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    await service.list(tenantId, billQuerySchema.parse(query));
+    return (findAndCount.mock.calls[0] as any[])[0].order;
+  }
+
+  it('keeps newest bill date first by default, with the id breaking ties', async () => {
+    const order = await orderFor({});
+    expect(order).toEqual({ billDate: { direction: 'DESC', nulls: 'LAST' }, id: 'ASC' });
+    expect(Object.keys(order)).toEqual(['billDate', 'id']);
+  });
+
+  it('sorts by a column the list shows, blanks last', async () => {
+    expect(await orderFor({ sortBy: 'dueDate', sortOrder: 'ASC' })).toEqual({
+      dueDate: { direction: 'ASC', nulls: 'LAST' },
+      id: 'ASC',
+    });
+    expect(await orderFor({ sortBy: 'supplierName', sortOrder: 'DESC' })).toMatchObject({
+      supplierName: { direction: 'DESC' },
+    });
+  });
+
+  it('refuses a sort that is not on the list', () => {
+    expect(() => billQuerySchema.parse({ sortBy: 'notes' })).toThrow();
+    expect(() => billQuerySchema.parse({ sortOrder: 'sideways' })).toThrow();
+  });
+});

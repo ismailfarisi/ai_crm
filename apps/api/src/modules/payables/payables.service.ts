@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
   EntityManager,
+  FindOptionsOrder,
   FindOptionsWhere,
   ILike,
   In,
@@ -187,9 +188,15 @@ export class PayablesService {
           { ...base, supplierName: ILike(term) },
         ]
       : base;
+    // `sortBy` is one of the schema's column names, never free text. The id
+    // breaks ties so a page boundary can't split rows that share a date.
+    const order: FindOptionsOrder<SupplierBill> = {
+      [query.sortBy]: { direction: query.sortOrder, nulls: 'LAST' },
+      id: 'ASC',
+    };
     const [items, total] = await this.bills.findAndCount({
       where,
-      order: { billDate: 'DESC' },
+      order,
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
