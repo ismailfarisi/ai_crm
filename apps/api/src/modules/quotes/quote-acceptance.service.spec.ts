@@ -158,6 +158,35 @@ describe('QuoteAcceptanceService', () => {
     await expect(service.view(token)).resolves.toMatchObject({ customerResponse: null });
   });
 
+  it("shows the shop's playbook terms on a quote that has none of its own", async () => {
+    const { service, quotes } = makeService();
+    quotes.manager.getRepository = jest.fn((entity: { name: string }) => ({
+      findOne: jest.fn(async () =>
+        entity.name === 'CostingPolicy'
+          ? {
+              quotingPlaybook: {
+                replyTerms: {
+                  sampleLeadTime: '5 working days',
+                  productionLeadTime: '15 working days',
+                  payment: '50% advance, balance on delivery',
+                  validityDays: 15,
+                  taxNote: 'Prices exclude 5% VAT.',
+                  deliveryNote: '',
+                },
+              },
+            }
+          : null,
+      ),
+    }));
+    const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);
+
+    const view = await service.view(token);
+    expect(view.termsAndConditions).toContain(
+      'Payment: 50% advance, balance on delivery.',
+    );
+    expect(view.termsAndConditions).toContain('Prices exclude 5% VAT.');
+  });
+
   it('stores only a hash of the token', async () => {
     const { service, quote } = makeService();
     const { url } = await service.createLink(tenantId, 'q1');

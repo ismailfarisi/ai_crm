@@ -89,9 +89,10 @@ describe('PackingSlipPdfService', () => {
         number: 'DN-2026-0001',
         party: expect.objectContaining({
           name: 'Wayne Enterprises',
-          address: '100 Gotham Way',
         }),
         secondaryParty: expect.objectContaining({
+          label: 'Ship To',
+          address: '100 Gotham Way',
           carrier: 'Wayne Air',
           trackingReference: 'TRK-12345',
         }),
@@ -156,10 +157,59 @@ describe('PackingSlipPdfService', () => {
     });
     expect(doc.items[1].descriptionAr).toBeUndefined();
     expect(doc.items[0].code).toBeUndefined();
-    expect(doc.party).toMatchObject({
-      nameAr: 'حلويات النور',
+    expect(doc.party).toMatchObject({ nameAr: 'حلويات النور' });
+    expect(doc.secondaryParty).toMatchObject({
       address: 'Warehouse 4, Al Quoz',
     });
-    expect(doc.party.addressAr).toBeUndefined();
+  });
+
+  it('bills to the customer record and ships to the delivery address', async () => {
+    const customerRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 'cust-1',
+        companyName: 'Harbour Candles LLC',
+        addressLine1: 'Office 12, Trade Tower',
+        city: 'Dubai',
+        country: 'AE',
+        taxId: '100000000000003',
+      }),
+    };
+    orgRepo.findOne = jest.fn().mockResolvedValue({
+      id: tenantId,
+      name: 'Relay Logistics',
+      country: 'AE',
+    });
+    (orgRepo as any).manager = { getRepository: () => customerRepo };
+    const note = {
+      id: 'dn-3',
+      tenantId,
+      deliveryNoteNumber: 'DN-2026-0003',
+      customerName: 'Harbour Candles LLC',
+      shipTo: 'Warehouse 9, Jebel Ali',
+      status: 'DISPATCHED',
+    } as unknown as DeliveryNote;
+    const order = {
+      orderNumber: 'SO-3',
+      customerId: 'cust-1',
+      currency: 'AED',
+    } as SalesOrder;
+
+    await service.generate(note, [], order, 'Relay Logistics');
+
+    const doc = (pdfRenderer.render as jest.Mock).mock.calls[0][0];
+    expect(customerRepo.findOne).toHaveBeenCalledWith({
+      where: { id: 'cust-1', tenantId },
+    });
+    expect(doc.party).toMatchObject({
+      name: 'Harbour Candles LLC',
+      address: 'Office 12, Trade Tower\nDubai\nAE',
+      taxId: '100000000000003',
+    });
+    expect(doc.secondaryParty).toMatchObject({
+      label: 'Ship To',
+      address: 'Warehouse 9, Jebel Ali',
+    });
+    expect(doc.currency).toBe('AED');
+    expect(doc.organization.country).toBe('AE');
   });
 });

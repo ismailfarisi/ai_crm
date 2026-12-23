@@ -147,8 +147,11 @@ export const DEFAULT_DOCUMENT_TEMPLATE_CONFIG: DocumentTemplateConfig = {
   },
   footer: {
     bankDetails: {},
-    paymentTerms: 'Payment due within 30 days of issue date.',
-    notes: 'Thank you for your business.',
+    // Blank by default: a document with no terms or notes of its own must not
+    // print invented ones ("net 30" on a 50% advance quote, a thank-you line
+    // nobody wrote). A template sets its own.
+    paymentTerms: '',
+    notes: '',
     showSignatureBlock: false,
     signatureLabel: 'Authorized Signature',
     showPageNumbers: true,
@@ -189,6 +192,8 @@ export const universalDocumentDataSchema = z.object({
     phone: z.string().optional(),
     email: z.string().optional(),
     website: z.string().optional(),
+    /** Country code (e.g. "AE"): a UAE seller's tax numbers print as "TRN". */
+    country: z.string().optional(),
   }),
   party: z.object({
     name: z.string(),
@@ -255,6 +260,24 @@ export const universalDocumentDataSchema = z.object({
         days90Plus: z.number(),
       }),
     })
+    .optional(),
+  /**
+   * A statement of account's ledger, oldest first, after the opening balance.
+   * Positive debit raises what the customer owes, credit lowers it; balance is
+   * the running balance after the row.
+   */
+  statementLines: z
+    .array(
+      z.object({
+        date: z.union([z.string(), z.date()]),
+        document: z.string(),
+        documentAr: z.string().optional(),
+        reference: z.string().optional(),
+        debit: z.number().optional(),
+        credit: z.number().optional(),
+        balance: z.number(),
+      }),
+    )
     .optional(),
   notes: z.string().optional(),
   paymentTerms: z.string().optional(),

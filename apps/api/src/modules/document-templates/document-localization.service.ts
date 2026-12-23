@@ -108,7 +108,10 @@ export class DocumentLocalizationService {
 export function localizeDocument(
   docData: UniversalDocumentData,
   config: DocumentTemplateConfig | null | undefined,
-  organization: Pick<Organization, 'legalNameAr' | 'addressAr'> | null,
+  organization:
+    | (Pick<Organization, 'legalNameAr' | 'addressAr'> &
+        Partial<Pick<Organization, 'country'>>)
+    | null,
   customer: Pick<
     Customer,
     'companyNameAr' | 'addressAr' | 'documentLanguage'
@@ -126,6 +129,7 @@ export function localizeDocument(
       nameAr: docData.organization.nameAr ?? blank(organization?.legalNameAr),
       addressAr:
         docData.organization.addressAr ?? blank(organization?.addressAr),
+      country: docData.organization.country ?? blank(organization?.country),
     },
   };
   if (customer) {

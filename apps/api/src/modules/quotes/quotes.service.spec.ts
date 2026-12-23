@@ -1446,6 +1446,125 @@ describe('QuotesService', () => {
       expect(result.filename).toBe('QT-2026-0001.pdf');
     });
 
+    it("prints a catalog SKU but never a template's internal key, and the playbook terms when the quote has none", async () => {
+      const playbookTerms = {
+        sampleLeadTime: '5 working days',
+        productionLeadTime: '15 working days',
+        payment: '50% advance, balance on delivery',
+        validityDays: 15,
+        taxNote: '',
+        deliveryNote: '',
+      };
+      (quoteRepo.manager as any).getRepository = jest.fn(() => ({
+        findOne: jest.fn().mockResolvedValue({
+          quotingPlaybook: { replyTerms: playbookTerms },
+        }),
+      }));
+      quoteRepo.findOne = jest.fn().mockResolvedValue({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0003',
+        customerName: 'Harbour Candles LLC',
+        status: QuoteStatus.APPROVED,
+        items: [
+          {
+            description: 'Rigid gift box (200 × 150 × 80mm, matt)',
+            sku: 'rigid-box',
+            templateId: 'tmpl-1',
+            quantity: 1000,
+            unitPrice: 9.5,
+          },
+          {
+            description: 'Tissue paper, printed',
+            sku: 'TIS-PRT-50',
+            catalogItemId: 'cat-1',
+            quantity: 1000,
+            unitPrice: 0.4,
+          },
+        ],
+        subtotalAmount: 9900,
+        discountAmount: 0,
+        taxAmount: 0,
+        totalAmount: 9900,
+        currency: 'AED',
+        notes: null,
+        termsAndConditions: null,
+        createdAt: new Date('2026-01-01'),
+      });
+
+      await service.getPdf(tenantId, quoteId);
+
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.items.map((i: { code?: string }) => i.code)).toEqual([
+        undefined,
+        'TIS-PRT-50',
+      ]);
+      expect(doc.notes).toContain('Payment: 50% advance, balance on delivery.');
+      expect(doc.notes).toContain('Production: 15 working days.');
+    });
+
+    it("keeps the quote's own terms over the playbook's", async () => {
+      (quoteRepo.manager as any).getRepository = jest.fn(() => ({
+        findOne: jest.fn().mockResolvedValue({
+          quotingPlaybook: {
+            replyTerms: {
+              sampleLeadTime: 'x',
+              productionLeadTime: 'y',
+              payment: 'z',
+              validityDays: 1,
+              taxNote: '',
+              deliveryNote: '',
+            },
+          },
+        }),
+      }));
+      quoteRepo.findOne = jest.fn().mockResolvedValue({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0004',
+        customerName: 'Harbour Candles LLC',
+        status: QuoteStatus.DRAFT,
+        items: [],
+        subtotalAmount: 0,
+        discountAmount: 0,
+        taxAmount: 0,
+        totalAmount: 0,
+        currency: 'AED',
+        termsAndConditions: 'Full payment in advance.',
+        createdAt: new Date('2026-01-01'),
+      });
+
+      await service.getPdf(tenantId, quoteId);
+
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.notes).toBe('Full payment in advance.');
+    });
+
+    it('prints no terms when the shop never set playbook terms', async () => {
+      (quoteRepo.manager as any).getRepository = jest.fn(() => ({
+        findOne: jest.fn().mockResolvedValue({ quotingPlaybook: null }),
+      }));
+      quoteRepo.findOne = jest.fn().mockResolvedValue({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0005',
+        customerName: 'Harbour Candles LLC',
+        status: QuoteStatus.DRAFT,
+        items: [],
+        subtotalAmount: 0,
+        discountAmount: 0,
+        taxAmount: 0,
+        totalAmount: 0,
+        currency: 'AED',
+        createdAt: new Date('2026-01-01'),
+      });
+
+      await service.getPdf(tenantId, quoteId);
+
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.notes).toBeUndefined();
+    });
+
     it('prints the emirate once when it is also the city', async () => {
       orgRepo.findOne = jest.fn().mockResolvedValue({
         id: tenantId,

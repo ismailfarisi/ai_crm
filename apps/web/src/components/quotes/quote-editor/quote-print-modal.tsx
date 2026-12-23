@@ -7,6 +7,7 @@ import {
   type QuoteLineItem,
   type QuoteTotals,
   type UniversalDocumentData,
+  documentLineCode,
 } from '@saas/shared';
 import type { QuoteHeaderFormData } from './quote-header-form';
 import { api } from '@/lib/api/endpoints';
@@ -63,6 +64,7 @@ export function QuotePrintModal({
         email: orgProfile?.email || undefined,
         phone: orgProfile?.phone || undefined,
         taxId: orgProfile?.taxId || undefined,
+        country: orgProfile?.country || undefined,
         website: orgProfile?.website || undefined,
         logoUrl: orgProfile?.logoUrl || undefined,
       },
@@ -78,7 +80,7 @@ export function QuotePrintModal({
           const disc = Number(it.discount) || 0;
           return {
             // The line id is internal; the customer sees a code only when the line has a SKU.
-            code: it.sku || undefined,
+            code: documentLineCode(it),
             description: it.description,
             quantity: qty,
             unitPrice: price,

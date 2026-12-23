@@ -43,6 +43,7 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { Quote, QuoteStatus } from './entities/quote.entity';
 import { QuoteProofsService } from './quote-proofs.service';
 import { QuotesService } from './quotes.service';
+import { playbookTermsForQuote } from '../document-templates/customer-document';
 import { ShopEventsService } from '@/common/events';
 
 function acceptanceTimes() {
@@ -648,7 +649,10 @@ export class QuoteAcceptanceService {
       currency: quote.currency,
       validUntil: quote.validUntil ? quote.validUntil.toISOString() : null,
       paymentTerms: quote.paymentTerms,
-      termsAndConditions: quote.termsAndConditions,
+      // The quote's own terms, else the shop's playbook terms once set.
+      termsAndConditions:
+        quote.termsAndConditions?.trim() ||
+        (await playbookTermsForQuote(this.quotes.manager, quote.tenantId)),
       items: (quote.items ?? [])
         .filter((item) => (item.type ?? 'product') === 'product')
         .map((item) => ({

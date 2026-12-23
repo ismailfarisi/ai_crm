@@ -6,8 +6,10 @@ import {
   DEFAULT_DOCUMENT_TEMPLATE_CONFIG,
   DocumentTemplateConfig,
   UniversalDocumentData,
+  formatCustomerAddress,
   formatDisplayDate,
 } from '@saas/shared';
+import { Customer } from '../customers/entities/customer.entity';
 import type {
   DeliveryNote,
   DeliveryNoteLine,
@@ -63,6 +65,18 @@ export class PackingSlipPdfService {
           .filter(Boolean)
           .join(', ') || undefined;
 
+      // Bill To is the customer's billing address from their record; Ship To
+      // is the delivery address typed on this note.
+      const customer =
+        order?.customerId && this.organizationRepository?.manager
+          ? await this.organizationRepository.manager
+              .getRepository(Customer)
+              .findOne({
+                where: { id: order.customerId, tenantId: note.tenantId },
+              })
+              .catch(() => null)
+          : null;
+
       const descriptionsAr =
         (await this.documentLocalization?.orderLineDescriptionsAr(
           note.tenantId,
@@ -75,7 +89,9 @@ export class PackingSlipPdfService {
         number: note.deliveryNoteNumber,
         status: note.status,
         issuedAt: note.dispatchedAt || (note as any).createdAt || new Date(),
-        currency: 'USD',
+        // Nothing on a packing slip is priced; the order's currency only so
+        // no stray default ever shows.
+        currency: order?.currency || 'AED',
         organization: {
           name: org?.name || organizationName || 'Your Company',
           address,
@@ -83,10 +99,14 @@ export class PackingSlipPdfService {
           phone: org?.phone || undefined,
           email: org?.email || undefined,
           website: org?.website || undefined,
+          country: org?.country || undefined,
         },
         party: {
           name: note.customerName || 'Customer',
-          address: note.shipTo || undefined,
+          companyName: customer?.companyName || undefined,
+          address: customer ? formatCustomerAddress(customer) : undefined,
+          phone: customer?.phone || undefined,
+          taxId: customer?.taxId || undefined,
         },
         secondaryParty: {
           label: 'Ship To',
@@ -153,9 +173,6 @@ export class PackingSlipPdfService {
           docData,
           config,
         )) ?? docData;
-      // The ship-to is typed per delivery. The customer's Arabic address is
-      // their billing address and must not replace it.
-      localized.party = { ...localized.party, addressAr: undefined };
       return this.pdfRenderer.render(localized, config);
     }
 

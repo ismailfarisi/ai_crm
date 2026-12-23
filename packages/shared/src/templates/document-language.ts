@@ -105,6 +105,18 @@ export const DOCUMENT_LABELS = {
   payments: { en: 'Payments', ar: 'المدفوعات' },
   agingOver60: { en: 'Over 60 days', ar: 'أكثر من 60 يومًا' },
   periodLast30: { en: 'Period: last 30 days', ar: 'الفترة: آخر 30 يومًا' },
+  document: { en: 'Document', ar: 'المستند' },
+  reference: { en: 'Reference', ar: 'المرجع' },
+  debit: { en: 'Debit', ar: 'مدين' },
+  credit: { en: 'Credit', ar: 'دائن' },
+  balance: { en: 'Balance', ar: 'الرصيد' },
+  balanceBroughtForward: { en: 'Opening balance', ar: 'الرصيد الافتتاحي' },
+  receivedBy: { en: 'Received by (name)', ar: 'استلم بواسطة (الاسم)' },
+  signature: { en: 'Signature', ar: 'التوقيع' },
+  receivedInGoodOrder: {
+    en: 'Goods received in good order and condition.',
+    ar: 'تم استلام البضاعة بحالة جيدة.',
+  },
 } as const satisfies Record<string, { en: string; ar: string }>;
 
 export type DocumentLabelKey = keyof typeof DOCUMENT_LABELS;

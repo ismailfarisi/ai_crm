@@ -493,6 +493,41 @@ describe('InvoicesService', () => {
       );
     });
 
+    it("prints a catalog SKU as the item code but not a template's key", async () => {
+      invoiceRepo.findOne = jest.fn().mockResolvedValue({
+        ...baseInvoice(),
+        items: [
+          {
+            id: 'l1',
+            type: 'product',
+            description: 'Rigid gift box (200 × 150 × 80mm)',
+            sku: 'rigid-box',
+            templateId: 'tmpl-1',
+            quantity: 10,
+            unitPrice: 9,
+            subtotal: 90,
+          },
+          {
+            id: 'l2',
+            type: 'product',
+            description: 'Ribbon, satin 25mm',
+            sku: 'RIB-SAT-25',
+            quantity: 10,
+            unitPrice: 1,
+            subtotal: 10,
+          },
+        ],
+      });
+
+      await service.getPdf(tenantId, invoiceId);
+
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.items.map((i: { code?: string }) => i.code)).toEqual([
+        undefined,
+        'RIB-SAT-25',
+      ]);
+    });
+
     it('falls back to DEFAULT_DOCUMENT_TEMPLATE_CONFIG when no custom template is resolved', async () => {
       const invoice = baseInvoice();
       invoiceRepo.findOne = jest.fn().mockResolvedValue(invoice);
