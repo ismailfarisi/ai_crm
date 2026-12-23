@@ -472,3 +472,135 @@ describe('PurchasingService — sorting the columns the lists show', () => {
     ).toThrow();
   });
 });
+
+describe('PurchasingService — suggestFromQuote', () => {
+  it('says on the line when a supplier minimum raised the quantity', async () => {
+    const supplier = {
+      id: 'sup-foil',
+      tenantId,
+      companyName: 'Foil Works',
+      currency: 'AED',
+      leadTimeDays: 7,
+      deletedAt: null,
+    };
+    const service = new PurchasingService(
+      {
+        findOne: jest.fn(async () => supplier),
+        manager: {
+          getRepository: () => ({
+            findOne: jest.fn(async () => ({ baseCurrency: 'AED' })),
+          }),
+        },
+      } as any,
+      {
+        findOne: jest.fn(async ({ where }: any) =>
+          where.materialId === 'mat-foil'
+            ? { supplierId: 'sup-foil', unitCost: 0.5, minOrderQty: 1000 }
+            : { supplierId: 'sup-foil', unitCost: 2, minOrderQty: 10 },
+        ),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    const result = await service.suggestFromQuote(tenantId, [
+      { materialId: 'mat-foil', materialName: 'Gold foil', uom: 'M', purchaseUnits: 22 },
+      { materialId: 'mat-board', materialName: 'Board', uom: 'SHEET', purchaseUnits: 40 },
+    ] as any);
+
+    const [foil, board] = result.orders[0].lines;
+    expect(foil).toMatchObject({
+      qtyOrdered: 1000,
+      qtyNeeded: 22,
+      roundedUpToMoq: true,
+      surplusQty: 978,
+      lineTotal: 500,
+    });
+    expect(foil.note).toMatch(/Needed 22 m; raised to Foil Works's minimum order of 1,000 m \(978 m more than needed\)/);
+    expect(board).toMatchObject({ qtyOrdered: 40, qtyNeeded: 40, roundedUpToMoq: false, surplusQty: 0 });
+    expect(board.note).toBeUndefined();
+  });
+});
+
+describe('PurchasingService — list search is literal', () => {
+  function capturingRepo() {
+    const params: unknown[] = [];
+    const w: any = {
+      where: (_c: string, p?: Record<string, unknown>) => {
+        if (p) params.push(...Object.values(p));
+        return w;
+      },
+      orWhere: (_c: string, p?: Record<string, unknown>) => {
+        if (p) params.push(...Object.values(p));
+        return w;
+      },
+    };
+    const qb: any = new Proxy(
+      {},
+      {
+        get: (_t, prop: string) => {
+          if (prop === 'getManyAndCount') return async () => [[], 0];
+          if (prop === 'andWhere') {
+            return (cond: any, p?: Record<string, unknown>) => {
+              if (cond && typeof cond.whereFactory === 'function') {
+                cond.whereFactory(w);
+              } else if (p) params.push(...Object.values(p));
+              return qb;
+            };
+          }
+          return () => qb;
+        },
+      },
+    );
+    return { repo: { createQueryBuilder: () => qb }, params };
+  }
+
+  it('escapes % and _ in a supplier search', async () => {
+    const { repo, params } = capturingRepo();
+    const service = new PurchasingService(
+      repo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    await service.listSuppliers(tenantId, {
+      page: 1,
+      limit: 20,
+      search: '100%_co',
+      sortBy: 'companyName',
+      sortOrder: 'ASC',
+    } as any);
+    expect(params).toContain('%100\\%\\_co%');
+    expect(params).not.toContain('%100%_co%');
+  });
+
+  it('escapes % and _ in a purchase order search', async () => {
+    const { repo, params } = capturingRepo();
+    const service = new PurchasingService(
+      {} as any,
+      {} as any,
+      repo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    await service.listPurchaseOrders(tenantId, {
+      page: 1,
+      limit: 20,
+      search: 'PO_2026',
+      sortBy: 'createdAt',
+      sortOrder: 'DESC',
+    } as any);
+    expect(params).toContain('%PO\\_2026%');
+  });
+});

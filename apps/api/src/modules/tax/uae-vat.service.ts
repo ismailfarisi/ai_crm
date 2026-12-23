@@ -18,6 +18,7 @@ import { Branch } from '../organizations/entities/branch.entity';
 import { Organization } from '../organizations/entities/organization.entity';
 import { VatSettings } from './entities/vat-settings.entity';
 import {
+  retireUnusedSignupZeroCodes,
   seedUaeStarterCodes,
   uaeBaseCurrencyProblem,
 } from './uae-starter-codes';
@@ -119,7 +120,11 @@ export class UaeVatService {
     const row = existing
       ? Object.assign(existing, input)
       : this.settings.create({ tenantId, ...input });
-    return toVatSettingsDto(await this.settings.save(row));
+    const saved = toVatSettingsDto(await this.settings.save(row));
+    // Tenants that entered VAT mode before the sign-up ZERO codes were
+    // retired at seeding still list both; saving the settings tidies them.
+    await retireUnusedSignupZeroCodes(this.settings.manager, tenantId);
+    return saved;
   }
 
   async seedStarterCodes(

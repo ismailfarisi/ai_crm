@@ -33,6 +33,12 @@ export interface ReorderSuggestionDto {
   item: StockItemDto;
   shortfall: number;
   suggestedQty: number;
+  /** What the reorder level asked for, before the supplier's minimum order. */
+  qtyNeeded?: number;
+  /** True when `suggestedQty` was raised to the preferred supplier's minimum. */
+  roundedUpToMoq?: boolean;
+  surplusQty?: number;
+  note?: string;
 }
 
 export interface GoodsReceiptDto {

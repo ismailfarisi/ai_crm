@@ -3,8 +3,21 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { PERMISSIONS, billQuerySchema } from '@saas/shared';
+import {
+  PERMISSIONS,
+  UAE_STARTER_CODES,
+  UAE_STARTER_RULES,
+  billQuerySchema,
+  buildVat201,
+  treatmentIsReverseCharge,
+} from '@saas/shared';
 import { PayablesService } from './payables.service';
+import { TaxService } from '../tax/tax.service';
+import { carryLandedCost } from '../inventory/landed-cost';
+
+jest.mock('../inventory/landed-cost', () => ({
+  carryLandedCost: jest.fn(),
+}));
 
 const tenantId = '11111111-1111-1111-1111-111111111111';
 const APPROVER = [PERMISSIONS.BILL_APPROVE];
@@ -23,6 +36,8 @@ interface Seed {
   savedSchedules?: any[];
   fxRate?: number;
   taxCode?: any;
+  /** A real TaxService in place of the stub, for the defaulting tests. */
+  tax?: any;
 }
 
 function draftBill(overrides: any = {}) {
@@ -187,19 +202,21 @@ function makeService(seed: Seed = {}) {
     repo('BillPayment') as any,
     ledger as any,
     { manager, transaction: jest.fn(async (cb: any) => cb(manager)) } as any,
-    {
-      findCode: jest.fn(async (_t: string, id: string) =>
-        seed.taxCode?.id === id ? seed.taxCode : { id },
-      ),
-      purchaseCodeForSupplier: jest.fn(async () => null),
-    } as any,
+    seed.tax ??
+      ({
+        findCode: jest.fn(async (_t: string, id: string) =>
+          seed.taxCode?.id === id ? seed.taxCode : { id },
+        ),
+        purchaseCodeForSupplier: jest.fn(async () => null),
+        purchaseCodeForBill: jest.fn(async () => null),
+      } as any),
     {
       notifyHolders: jest.fn(async () => 0),
       resolve: jest.fn(async () => undefined),
     } as any,
   );
 
-  return { service, bill, saved, ledger };
+  return { service, bill, saved, ledger, manager };
 }
 
 describe('PayablesService.approve', () => {
@@ -730,5 +747,444 @@ describe('PayablesService.list sorting', () => {
   it('refuses a sort that is not on the list', () => {
     expect(() => billQuerySchema.parse({ sortBy: 'notes' })).toThrow();
     expect(() => billQuerySchema.parse({ sortOrder: 'sideways' })).toThrow();
+  });
+});
+
+/*
+ * A UAE VAT-registered business buying from a supplier in China. Goods it
+ * ordered are imports (VAT201 Box 6); a service with no order is a reverse
+ * charge (Box 3). The purchase rules alone see only the supplier's country.
+ */
+describe('default tax code on a foreign supplier bill (UAE)', () => {
+  const codes = UAE_STARTER_CODES.map((c) => ({
+    id: `${c.kind.toLowerCase()}-${c.code.toLowerCase()}`,
+    tenantId,
+    ...c,
+    isReverseCharge: treatmentIsReverseCharge(c.treatment),
+    isActive: true,
+    ledgerAccountId: null,
+  }));
+  const rules = UAE_STARTER_RULES.map((r, i) => ({
+    id: `rule-${i}`,
+    tenantId,
+    kind: r.kind,
+    country: r.country,
+    requiresTaxId: false,
+    taxCodeId: `${r.kind.toLowerCase()}-${r.code.toLowerCase()}`,
+    priority: 0,
+  }));
+  const filtered = (rows: any[]) => ({
+    find: jest.fn(async ({ where }: any = {}) =>
+      rows.filter((row) =>
+        Object.entries(where ?? {}).every(([k, v]) => row[k] === v),
+      ),
+    ),
+    findOne: jest.fn(
+      async ({ where }: any) =>
+        rows.find((row) =>
+          Object.entries(where ?? {}).every(([k, v]) => row[k] === v),
+        ) ?? null,
+    ),
+  });
+  const uaeTax = () =>
+    new TaxService(
+      filtered(codes) as any,
+      filtered(rules) as any,
+      filtered([]) as any,
+      filtered([
+        {
+          id: 'sup-1',
+          tenantId,
+          companyName: 'Shenzhen Foil Co',
+          country: 'CN',
+          taxId: null,
+          vatStatus: 'OUTSIDE_UAE',
+        },
+      ]) as any,
+      filtered([]) as any,
+      filtered([]) as any,
+      filtered([]) as any,
+      filtered([]) as any,
+      filtered([
+        { id: tenantId, country: 'AE', taxId: '100123456700003', baseCurrency: 'AED' },
+      ]) as any,
+      filtered([]) as any,
+    );
+
+  const bill = (over: any) => ({
+    supplierId: 'sup-1',
+    purchaseOrderId: null,
+    supplierInvoiceNumber: 'CN-1',
+    billDate: new Date('2026-09-01T00:00:00Z'),
+    dueDate: null,
+    taxAmount: 0,
+    taxCodeId: null,
+    notes: null,
+    salesOrderId: null,
+    ...over,
+  });
+
+  it('defaults a bill for ordered materials to IM, import of goods', async () => {
+    const { service } = makeService({
+      tax: uaeTax(),
+      orderLine: {
+        id: 'pol-1',
+        tenantId,
+        purchaseOrderId: 'po-1',
+        materialId: 'mat-foil',
+        description: 'Gold foil',
+        unitCost: 0.5,
+        qtyReceived: 1000,
+        qtyOrdered: 1000,
+      },
+    });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        purchaseOrderId: 'po-1',
+        lines: [
+          {
+            purchaseOrderLineId: 'pol-1',
+            description: 'Gold foil',
+            qty: 1000,
+            unitCost: 0.5,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    expect(created.taxCodeId).toBe('purchase-im');
+  });
+
+  it('keeps reverse charge for a service with no order', async () => {
+    const { service } = makeService({ tax: uaeTax() });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        supplierInvoiceNumber: 'CN-2',
+        lines: [
+          {
+            purchaseOrderLineId: null,
+            description: 'Artwork design service',
+            qty: 1,
+            unitCost: 400,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    expect(created.taxCodeId).toBe('purchase-rc');
+  });
+
+  it('never overrides a code chosen on the bill', async () => {
+    const { service } = makeService({
+      tax: uaeTax(),
+      orderLine: {
+        id: 'pol-1',
+        tenantId,
+        purchaseOrderId: 'po-1',
+        materialId: 'mat-foil',
+        description: 'Gold foil',
+        unitCost: 0.5,
+        qtyReceived: 1000,
+        qtyOrdered: 1000,
+      },
+    });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        supplierInvoiceNumber: 'CN-3',
+        purchaseOrderId: 'po-1',
+        taxCodeId: 'purchase-rc',
+        lines: [
+          {
+            purchaseOrderLineId: 'pol-1',
+            description: 'Gold foil',
+            qty: 1000,
+            unitCost: 0.5,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    expect(created.taxCodeId).toBe('purchase-rc');
+  });
+
+  it('keeps reverse charge for a forwarder abroad whose duty and freight go into an order’s stock', async () => {
+    const landedPo = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+    const { service, manager } = makeService({ tax: uaeTax() });
+    const original = manager.getRepository.getMockImplementation();
+    manager.getRepository.mockImplementation((entity: any) => {
+      const repo = original(entity);
+      if ((entity?.name ?? entity) === 'PurchaseOrder') {
+        repo.find = jest.fn(async () => [
+          { id: landedPo, poNumber: 'PO-7', status: 'RECEIVED' },
+        ]);
+      }
+      return repo;
+    });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        supplierInvoiceNumber: 'CN-4',
+        landedCostPurchaseOrderId: landedPo,
+        lines: [
+          {
+            purchaseOrderLineId: null,
+            description: 'Sea freight and clearing',
+            qty: 1,
+            unitCost: 300,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    // A service, not the goods: Box 3, never Box 6.
+    expect(created.taxCodeId).toBe('purchase-rc');
+    expect(created.lines[0].landedCostPurchaseOrderId).toBe(landedPo);
+  });
+
+  it('self-assesses an IM bill on approval, and the VAT201 puts it in Box 6 with the input in Box 10', async () => {
+    const im = codes.find((c) => c.id === 'purchase-im');
+    const { service, bill: draft, saved } = makeService({
+      taxCode: im,
+      bill: draftBill({
+        currency: 'AED',
+        purchaseOrderId: 'po-1',
+        taxCodeId: 'purchase-im',
+        subtotalAmount: 500,
+        totalAmount: 500,
+        lines: [
+          {
+            purchaseOrderLineId: 'pol-1',
+            description: 'Board',
+            qty: 500,
+            unitCost: 0.42,
+            orderUnitCost: 0.42,
+          },
+        ],
+      }),
+    });
+    draft.subtotalAmount = 210;
+    draft.totalAmount = 210;
+    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+    expect(draft.reverseChargeTax).toBe(10.5);
+    const names = saved.journal[0].lines.map((l: any) => l.accountName);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'Input tax (reverse charge)',
+        'Output tax (reverse charge)',
+      ]),
+    );
+
+    const vat = buildVat201({
+      from: '2026-07-01',
+      to: '2026-09-30',
+      emirate: 'DXB',
+      sales: [],
+      purchases: [
+        {
+          treatment: 'IMPORT_GOODS',
+          rate: 5,
+          net: 210,
+          tax: 0,
+          selfAssessed: draft.reverseChargeTax,
+        },
+      ],
+    });
+    const row = (box: string) => vat.rows.find((r: any) => r.box === box);
+    expect(row('6')).toMatchObject({ amount: 210, vat: 10.5 });
+    expect(row('3')).toMatchObject({ amount: 0, vat: 0 });
+    expect(row('10')).toMatchObject({ amount: 210, vat: 10.5 });
+  });
+});
+
+/*
+ * Duty, freight and clearing on imported goods: a forwarder's bill that names
+ * the order whose goods it cleared.
+ */
+describe('landed cost on a bill', () => {
+  const landedPo = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+  const withOrders = (manager: any, orders: any[]) => {
+    const original = manager.getRepository.getMockImplementation();
+    manager.getRepository.mockImplementation((entity: any) => {
+      const repo = original(entity);
+      if ((entity?.name ?? entity) === 'PurchaseOrder') {
+        repo.find = jest.fn(async () => orders);
+      }
+      return repo;
+    });
+  };
+  const charge = (description: string, unitCost: number, over: any = {}) => ({
+    purchaseOrderLineId: null,
+    description,
+    qty: 1,
+    unitCost,
+    category: 'Other',
+    servicePeriodStart: null,
+    servicePeriodEnd: null,
+    ...over,
+  });
+  const forwarderBill = (over: any = {}) => ({
+    supplierId: 'sup-1',
+    purchaseOrderId: null,
+    supplierInvoiceNumber: 'FWD-1',
+    billDate: new Date('2026-09-10T00:00:00Z'),
+    dueDate: null,
+    taxAmount: 0,
+    taxCodeId: null,
+    notes: null,
+    salesOrderId: null,
+    ...over,
+  });
+
+  beforeEach(() => (carryLandedCost as jest.Mock).mockReset());
+
+  it('applies the bill-level order to every unordered line that names none', async () => {
+    const { service, manager } = makeService();
+    withOrders(manager, [{ id: landedPo, poNumber: 'PO-7', status: 'RECEIVED' }]);
+    const created = await service.create(
+      tenantId,
+      'u',
+      forwarderBill({
+        landedCostPurchaseOrderId: landedPo,
+        lines: [charge('Customs duty', 120), charge('Sea freight', 300)],
+      }) as any,
+    );
+    expect(created.lines.map((l: any) => l.landedCostPurchaseOrderId)).toEqual([
+      landedPo,
+      landedPo,
+    ]);
+  });
+
+  it('refuses an order that has not been approved', async () => {
+    const { service, manager } = makeService();
+    withOrders(manager, [{ id: landedPo, poNumber: 'PO-7', status: 'DRAFT' }]);
+    await expect(
+      service.create(
+        tenantId,
+        'u',
+        forwarderBill({
+          lines: [charge('Customs duty', 120, { landedCostPurchaseOrderId: landedPo })],
+        }) as any,
+      ),
+    ).rejects.toThrow(/PO-7 is draft/);
+  });
+
+  it('refuses an order that is not this tenant’s', async () => {
+    const { service, manager } = makeService();
+    withOrders(manager, []);
+    await expect(
+      service.create(
+        tenantId,
+        'u',
+        forwarderBill({
+          lines: [charge('Customs duty', 120, { landedCostPurchaseOrderId: landedPo })],
+        }) as any,
+      ),
+    ).rejects.toThrow(/not found/);
+  });
+
+  it('posts the landed cost to inventory, carries it into stock, and expenses the part already used', async () => {
+    (carryLandedCost as jest.Mock).mockResolvedValue({
+      poNumber: 'PO-7',
+      toStock: 168,
+      toCostOfSales: 252,
+    });
+    const { service, saved } = makeService({
+      bill: draftBill({
+        currency: 'GBP',
+        subtotalAmount: 470,
+        totalAmount: 470,
+        lines: [
+          { ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 },
+          { ...charge('Sea freight', 300), landedCostPurchaseOrderId: landedPo, lineTotal: 300 },
+          { ...charge('Documentation fee', 50), lineTotal: 50 },
+        ],
+      }),
+    });
+
+    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+
+    const [billEntry, landedEntry] = saved.journal;
+    const lines = billEntry.lines.map((l: any) => `${l.role}:${l.accountName}:${l.debit}/${l.credit}`);
+    expect(lines).toEqual([
+      'INVENTORY:Landed cost:420/0',
+      'OTHER_EXPENSE:Other:50/0',
+      'ACCOUNTS_PAYABLE:Accounts payable:0/470',
+    ].map((l) => (l.startsWith('OTHER_EXPENSE') ? expect.stringMatching(/:Other:50\/0$/) : l)));
+
+    expect(carryLandedCost).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        tenantId,
+        purchaseOrderId: landedPo,
+        amountBase: 420,
+        billId: 'bill-1',
+      }),
+    );
+
+    expect(landedEntry.referenceType).toBe('STOCK');
+    expect(landedEntry.entryNumber).toBe('JE-LC-BILL-2026-0001');
+    expect(
+      landedEntry.lines.map((l: any) => `${l.role}:${l.debit}/${l.credit}`),
+    ).toEqual(['COGS:252/0', 'INVENTORY:0/252']);
+
+    // The inventory account ends up up by exactly what the stock rose by.
+    const inventory = saved.journal
+      .flatMap((e: any) => e.lines)
+      .filter((l: any) => l.role === 'INVENTORY')
+      .reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+    expect(inventory).toBe(168);
+    for (const entry of saved.journal) {
+      const d = entry.lines.reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+      expect(Math.round(d * 100)).toBe(0);
+    }
+  });
+
+  it('posts no second entry when the shelf carries all of it', async () => {
+    (carryLandedCost as jest.Mock).mockResolvedValue({
+      poNumber: 'PO-7',
+      toStock: 120,
+      toCostOfSales: 0,
+    });
+    const { service, saved } = makeService({
+      bill: draftBill({
+        subtotalAmount: 120,
+        totalAmount: 120,
+        lines: [{ ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 }],
+      }),
+    });
+    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+    expect(saved.journal).toHaveLength(1);
+  });
+
+  it('approves nothing when the order has no stock to carry it', async () => {
+    (carryLandedCost as jest.Mock).mockRejectedValue(
+      new BadRequestException('PO-7 has no materials received yet'),
+    );
+    const { service, bill } = makeService({
+      bill: draftBill({
+        subtotalAmount: 120,
+        totalAmount: 120,
+        lines: [{ ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 }],
+      }),
+    });
+    await expect(
+      service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL }),
+    ).rejects.toThrow(/no materials received/);
+    expect(bill.status).toBe('DRAFT');
   });
 });

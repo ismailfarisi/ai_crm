@@ -14,6 +14,8 @@ export interface ExtraLineDraft {
   spread: boolean;
   start: string;
   end: string;
+  /** Duty, freight or clearing for the order's goods: carried into their stock cost. */
+  landed: boolean;
 }
 
 export const emptyExtraLine = (): ExtraLineDraft => ({
@@ -24,9 +26,11 @@ export const emptyExtraLine = (): ExtraLineDraft => ({
   spread: false,
   start: '',
   end: '',
+  landed: false,
 });
 
-const isBlank = (d: ExtraLineDraft) => !d.description.trim() && !d.unitCost.trim() && !d.category.trim() && !d.spread;
+const isBlank = (d: ExtraLineDraft) =>
+  !d.description.trim() && !d.unitCost.trim() && !d.category.trim() && !d.spread && !d.landed;
 
 export type ExtraLineResult =
   | { status: 'blank' }
@@ -38,7 +42,7 @@ export type ExtraLineResult =
  * with, so "both dates or neither" and "end not before start" read the same
  * on screen as they do on save. A draft nobody touched is ignored.
  */
-export function buildExtraLine(d: ExtraLineDraft): ExtraLineResult {
+export function buildExtraLine(d: ExtraLineDraft, landedOrderId?: string | null): ExtraLineResult {
   if (isBlank(d)) return { status: 'blank' };
   const parsed = billLineSchema.safeParse({
     purchaseOrderLineId: null,
@@ -48,6 +52,7 @@ export function buildExtraLine(d: ExtraLineDraft): ExtraLineResult {
     category: d.category,
     servicePeriodStart: d.spread ? d.start || null : null,
     servicePeriodEnd: d.spread ? d.end || null : null,
+    landedCostPurchaseOrderId: d.landed && landedOrderId ? landedOrderId : null,
   });
   if (!parsed.success) return { status: 'invalid', message: parsed.error.issues[0]?.message ?? 'Check this line' };
   return { status: 'ok', line: parsed.data };
@@ -58,10 +63,12 @@ const inputClass = 'rounded border border-line bg-surface px-2 py-1 text-ink';
 interface ExtraLinesEditorProps {
   lines: ExtraLineDraft[];
   onChange: (lines: ExtraLineDraft[]) => void;
+  /** The order this bill is for: a charge can be added to the cost of its goods. */
+  landedOrder?: { id: string; poNumber: string } | null;
 }
 
 /** Charges on a bill that did not come from the purchase order: freight, a service, a prepaid year. */
-export function ExtraLinesEditor({ lines, onChange }: ExtraLinesEditorProps) {
+export function ExtraLinesEditor({ lines, onChange, landedOrder }: ExtraLinesEditorProps) {
   const patch = (i: number, p: Partial<ExtraLineDraft>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
 
   return (
@@ -78,7 +85,7 @@ export function ExtraLinesEditor({ lines, onChange }: ExtraLinesEditorProps) {
         ))}
       </datalist>
       {lines.map((d, i) => {
-        const result = buildExtraLine(d);
+        const result = buildExtraLine(d, landedOrder?.id);
         return (
           <div key={i} className="space-y-2 rounded border border-line p-3">
             <div className="grid gap-2 sm:grid-cols-[2fr_1fr_5rem_7rem]">
@@ -140,6 +147,20 @@ export function ExtraLinesEditor({ lines, onChange }: ExtraLinesEditorProps) {
                     onChange={(e) => patch(i, { end: e.target.value })}
                   />
                 </>
+              )}
+              {landedOrder && (
+                <label
+                  className="flex items-center gap-2 text-ink-muted"
+                  title="Duty, freight or clearing: raises the stock cost of the goods received on this order instead of an expense"
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`Charge ${i + 1} adds to the cost of the goods on ${landedOrder.poNumber}`}
+                    checked={d.landed}
+                    onChange={(e) => patch(i, { landed: e.target.checked })}
+                  />
+                  Add to the cost of the goods on {landedOrder.poNumber}
+                </label>
               )}
               <Button variant="ghost" size="sm" onClick={() => onChange(lines.filter((_, j) => j !== i))}>
                 Remove

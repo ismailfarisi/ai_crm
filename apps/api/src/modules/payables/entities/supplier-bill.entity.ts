@@ -186,6 +186,7 @@ export class SupplierBill extends SoftDeletableEntity {
 @Entity('supplier_bill_lines')
 @Index('idx_supplier_bill_lines_bill', ['billId'])
 @Index('idx_supplier_bill_lines_po_line', ['purchaseOrderLineId'])
+@Index('idx_supplier_bill_lines_landed_po', ['landedCostPurchaseOrderId'])
 export class SupplierBillLine extends BaseEntity {
   @Column({ name: 'tenant_id', type: 'uuid' })
   tenantId: string;
@@ -244,6 +245,18 @@ export class SupplierBillLine extends BaseEntity {
   /** Which account an unordered line posts to. */
   @Column({ type: 'varchar', length: 100, nullable: true })
   category: string | null;
+
+  /**
+   * Set on a duty, freight or clearing line for goods received against this
+   * purchase order: approval carries it into that order's stock (landed
+   * cost) instead of an expense account. Never set on an order line.
+   */
+  @Column({
+    name: 'landed_cost_purchase_order_id',
+    type: 'uuid',
+    nullable: true,
+  })
+  landedCostPurchaseOrderId: string | null;
 
   @Column({ name: 'service_period_start', type: 'date', nullable: true })
   servicePeriodStart: string | null;

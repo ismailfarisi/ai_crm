@@ -186,10 +186,11 @@ describe('UaeVatService.seedStarterCodes', () => {
     await expect(service.seedStarterCodes(tenantId)).resolves.toBeUndefined();
 
     const calls = query.mock.calls as unknown as Array<[string, unknown[]]>;
-    expect(calls).toHaveLength(6);
-    expect(calls[3]).toEqual(calls[0]);
-    expect(calls[4]).toEqual(calls[1]);
-    expect(calls[5]).toEqual(calls[2]);
+    expect(calls).toHaveLength(8);
+    expect(calls[4]).toEqual(calls[0]);
+    expect(calls[5]).toEqual(calls[1]);
+    expect(calls[6]).toEqual(calls[2]);
+    expect(calls[7]).toEqual(calls[3]);
 
     const [codesSql, codesParams] = calls[0];
     expect(codesSql).toContain('INSERT INTO "tax_codes"');
@@ -247,13 +248,47 @@ describe('UaeVatService.seedStarterCodes', () => {
     expect(treatSql).toContain(`"code" = 'ZERO' AND "rate" = 0`);
     expect(treatSql).toContain('"treatment" IS NULL');
     expect(treatParams).toEqual([tenantId]);
+
+    // Then the signup ZERO codes leave the pickers, beside an active ZR of
+    // the same kind, and only where nothing uses them.
+    const [retireSql, retireParams] = calls[3];
+    expect(retireSql).toContain(`UPDATE "tax_codes" z SET "is_active" = false`);
+    expect(retireSql).toContain(`z."code" = 'ZERO' AND z."rate" = 0`);
+    expect(retireSql).toContain(`zr."code" = 'ZR' AND zr."is_active" = true`);
+    for (const table of [
+      'tax_rules',
+      'catalog_items',
+      'recurring_expenses',
+      'expense_claims',
+      'supplier_bills',
+      'credit_notes',
+      'quotes',
+      'invoices',
+    ]) {
+      expect(retireSql).toContain(`NOT EXISTS (SELECT 1 FROM "${table}"`);
+    }
+    expect(retireParams).toEqual([tenantId]);
+  });
+
+  it('retires unused signup ZERO codes when the VAT settings are saved', async () => {
+    const { service, query } = makeService({});
+    await service.saveSettings(tenantId, {
+      periodFrequency: 'QUARTERLY',
+      firstPeriodStart: '2026-01-01',
+      registrationDate: '2025-12-15',
+      vatStartDate: '2026-01-01',
+    } as any);
+    const calls = query.mock.calls as unknown as Array<[string, unknown[]]>;
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toContain(`SET "is_active" = false`);
+    expect(calls[0][1]).toEqual([tenantId]);
   });
 
   it('uses the manager it is given', async () => {
     const { service, query } = makeService({});
     const other = { query: jest.fn(async () => []) };
     await service.seedStarterCodes(tenantId, other as any);
-    expect(other.query).toHaveBeenCalledTimes(3);
+    expect(other.query).toHaveBeenCalledTimes(4);
     expect(query).not.toHaveBeenCalled();
   });
 });

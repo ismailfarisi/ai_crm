@@ -75,4 +75,45 @@ export async function seedUaeStarterCodes(
        AND "is_reverse_charge" = false AND "treatment" IS NULL`,
     [tenantId],
   );
+
+  await retireUnusedSignupZeroCodes(manager, tenantId);
+}
+
+/**
+ * Takes the sign-up `ZERO` codes out of the pickers once the UAE `ZR` codes
+ * stand beside them, so nobody has to choose between "No tax (0%)" and "Zero
+ * rated" — two names for the same treatment.
+ *
+ * Only a `ZERO` code nothing refers to is touched: no rule picks it, no
+ * catalog item, recurring expense, claim, bill, credit note, quote or invoice
+ * carries it. One that is in use stays active, because deactivating it would
+ * change what those records pick next. Deactivated, not deleted: the tax
+ * settings screen can turn it back on. Idempotent.
+ */
+export async function retireUnusedSignupZeroCodes(
+  manager: EntityManager,
+  tenantId: string,
+): Promise<void> {
+  await manager.query(
+    `UPDATE "tax_codes" z SET "is_active" = false
+     WHERE z."tenant_id" = $1 AND z."code" = 'ZERO' AND z."rate" = 0
+       AND z."is_reverse_charge" = false AND z."is_active" = true
+       AND EXISTS (SELECT 1 FROM "tax_codes" zr
+                   WHERE zr."tenant_id" = z."tenant_id" AND zr."kind" = z."kind"
+                     AND zr."code" = 'ZR' AND zr."is_active" = true)
+       AND NOT EXISTS (SELECT 1 FROM "tax_rules" r WHERE r."tax_code_id" = z."id")
+       AND NOT EXISTS (SELECT 1 FROM "catalog_items" c WHERE c."tax_code_id" = z."id")
+       AND NOT EXISTS (SELECT 1 FROM "recurring_expenses" re WHERE re."taxCodeId" = z."id")
+       AND NOT EXISTS (SELECT 1 FROM "expense_claims" ec WHERE ec."taxCodeId" = z."id")
+       AND NOT EXISTS (SELECT 1 FROM "supplier_bills" b WHERE b."tax_code_id" = z."id")
+       AND NOT EXISTS (SELECT 1 FROM "credit_notes" cn WHERE cn."tax_code_id" = z."id")
+       AND NOT EXISTS (SELECT 1 FROM "quotes" q
+                       WHERE q."tenant_id" = z."tenant_id"
+                         AND q."items"::text LIKE '%' || z."id"::text || '%')
+       AND NOT EXISTS (SELECT 1 FROM "invoices" i
+                       WHERE i."tenant_id" = z."tenant_id"
+                         AND (i."items"::text LIKE '%' || z."id"::text || '%'
+                              OR COALESCE(i."tax_breakdown"::text, '') LIKE '%' || z."id"::text || '%'))`,
+    [tenantId],
+  );
 }

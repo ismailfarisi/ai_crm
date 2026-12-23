@@ -181,6 +181,11 @@ export function StockView() {
                 <span className="text-ink">{s.item.materialName}</span> — short by{' '}
                 <span className="tabular-nums">{s.shortfall}</span>, suggest ordering{' '}
                 <span className="tabular-nums">{s.suggestedQty}</span>
+                {s.roundedUpToMoq && s.note ? (
+                  <span className="block text-xs text-warning" data-testid="reorder-moq-note">
+                    {s.note}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

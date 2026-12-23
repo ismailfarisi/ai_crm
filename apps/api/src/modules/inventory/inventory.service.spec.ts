@@ -1138,3 +1138,51 @@ describe('InventoryService.moveForWorkOrder', () => {
     expect(stock[0].qtyOnHand).toBe(100);
   });
 });
+
+describe('InventoryService.reorderSuggestions', () => {
+  const view = (over: any) => ({
+    id: 'stock-1',
+    materialId: 'mat-foil',
+    materialName: 'Gold foil',
+    materialSku: null,
+    uom: 'M',
+    locationId,
+    locationName: 'Main store',
+    qtyOnHand: 3,
+    qtyReserved: 0,
+    qtyOnOrder: 0,
+    avgUnitCost: 0.5,
+    reorderPoint: 25,
+    reorderQty: null,
+    ...over,
+  });
+
+  it('raises a suggestion to the preferred supplier minimum and says so', async () => {
+    const { service, manager } = makeService();
+    jest
+      .spyOn(service, 'listStockView')
+      .mockResolvedValue([
+        view({}),
+        view({ id: 'stock-2', materialId: 'mat-board', uom: 'SHEET', reorderQty: 500 }),
+      ] as any);
+    manager.getRepository({ name: 'SupplierMaterial' }).find = jest.fn(async () => [
+      { tenantId, supplierId: 'sup-foil', materialId: 'mat-foil', isPreferred: true, minOrderQty: 1000 },
+      { tenantId, supplierId: 'sup-foil', materialId: 'mat-board', isPreferred: true, minOrderQty: 100 },
+    ]);
+    manager.getRepository({ name: 'Supplier' }).find = jest.fn(async () => [
+      { id: 'sup-foil', tenantId, companyName: 'Foil Works' },
+    ]);
+
+    const [foil, board] = await service.reorderSuggestions(tenantId);
+    expect(foil).toMatchObject({
+      shortfall: 22,
+      qtyNeeded: 22,
+      suggestedQty: 1000,
+      roundedUpToMoq: true,
+      surplusQty: 978,
+    });
+    expect(foil.note).toContain("Foil Works's minimum order of 1,000 m");
+    expect(board).toMatchObject({ suggestedQty: 500, roundedUpToMoq: false });
+    expect(board.note).toBeUndefined();
+  });
+});

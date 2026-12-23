@@ -20,7 +20,7 @@ import {
   type ContactDto,
   type ContactStatsDto,
   type CreateContactInput,
-  type PaginatedResult,
+  type ContactListDto,
   type UpdateContactInput,
 } from '@saas/shared';
 import { CurrentUser, RequirePermissions } from '@/common/decorators';
@@ -44,7 +44,7 @@ export class ContactsController {
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query(zodQuery(contactQuerySchema)) query: ContactQueryDto,
-  ): Promise<PaginatedResult<ContactDto>> {
+  ): Promise<ContactListDto> {
     return this.contacts.list(user, query);
   }
 

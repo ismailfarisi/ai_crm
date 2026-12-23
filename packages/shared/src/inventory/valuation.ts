@@ -13,7 +13,9 @@ export type StockMovementType =
   | 'ISSUE'
   | 'ADJUSTMENT'
   | 'RETURN'
-  | 'TRANSFER';
+  | 'TRANSFER'
+  /** No quantity moves; the average rises by `unitCost` (a landed cost). */
+  | 'REVALUATION';
 
 export const STOCK_MOVEMENT_TYPES: StockMovementType[] = [
   'RECEIPT',
@@ -21,6 +23,7 @@ export const STOCK_MOVEMENT_TYPES: StockMovementType[] = [
   'ADJUSTMENT',
   'RETURN',
   'TRANSFER',
+  'REVALUATION',
 ];
 
 /** What a movement was caused by, so a quantity can always be explained. */
@@ -29,6 +32,7 @@ export type StockReferenceType =
   | 'PURCHASE_ORDER'
   | 'WORK_ORDER'
   | 'DELIVERY_NOTE'
+  | 'SUPPLIER_BILL'
   | 'MANUAL';
 
 /**
@@ -186,6 +190,10 @@ export function replayMovements(
   let position: StockPosition = { qtyOnHand: 0, avgUnitCost: 0 };
 
   for (const movement of movements) {
+    if (movement.type === 'REVALUATION') {
+      position = revalue(position, movement.unitCost);
+      continue;
+    }
     if (movement.qtyDelta > 0) {
       const next = applyReceipt(position, movement.qtyDelta, movement.unitCost);
       position = { qtyOnHand: next.qtyOnHand, avgUnitCost: next.avgUnitCost };
@@ -196,4 +204,77 @@ export function replayMovements(
   }
 
   return position;
+}
+
+/* ------------------------------------------------------------------ *
+ * Landed cost
+ * ------------------------------------------------------------------ */
+
+/**
+ * Raises the average of the stock on hand by `unitIncrease` per unit: duty,
+ * freight or clearing that arrived on a later bill. No quantity moves. With
+ * nothing on hand there is nothing to carry it, so the position is unchanged.
+ */
+export function revalue(position: StockPosition, unitIncrease: number): StockPosition {
+  if (!(position.qtyOnHand > 0)) return { ...position };
+  return {
+    qtyOnHand: position.qtyOnHand,
+    avgUnitCost: roundCost(position.avgUnitCost + unitIncrease),
+  };
+}
+
+/**
+ * Splits an amount across lines in proportion to their weights (received
+ * value), to the cent, the last line taking the rounding so the parts add up
+ * exactly. Lines with no weight get nothing; all-zero weights split nothing.
+ */
+export function allocateByWeight<T extends { weight: number }>(
+  amount: number,
+  lines: T[],
+): (T & { share: number })[] {
+  const cents = Math.round(amount * 100);
+  const total = lines.reduce((s, l) => s + Math.max(0, l.weight), 0);
+  if (!(total > 0)) return lines.map((l) => ({ ...l, share: 0 }));
+  let given = 0;
+  const weighted = lines.map((l, i) => ({ l, i })).filter(({ l }) => l.weight > 0);
+  const last = weighted[weighted.length - 1]?.i;
+  return lines.map((l, i) => {
+    if (!(l.weight > 0)) return { ...l, share: 0 };
+    const part = i === last ? cents - given : Math.round((cents * l.weight) / total);
+    given += part;
+    return { ...l, share: part / 100 };
+  });
+}
+
+/**
+ * How much of a landed cost the stock still on hand can carry.
+ *
+ * `share` is what one purchase's goods at one location attract; `receivedQty`
+ * is how many of them came in there. Stock is a moving average, so which
+ * units left cannot be told apart: the part of the delivery still on the
+ * shelf is taken as `min(on hand, received)`. That part raises the average of
+ * everything on hand (the per-unit increase is rounded to the 4dp an average
+ * is held at); the rest went out already, to jobs and deliveries, and is a
+ * cost of what was sold.
+ *
+ * `toStock` is exactly what the stock valuation rises by (qty on hand × the
+ * per-unit increase, to the cent), so the inventory account and the shelf
+ * move together; `toCostOfSales` is the remainder, so the two always add up to
+ * `share`.
+ */
+export function splitLandedCost(
+  position: StockPosition,
+  receivedQty: number,
+  share: number,
+): { unitIncrease: number; toStock: number; toCostOfSales: number } {
+  const onHand = Math.max(0, position.qtyOnHand);
+  const carried = Math.min(onHand, Math.max(0, receivedQty));
+  const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  if (!(carried > 0) || !(receivedQty > 0) || !(share > 0)) {
+    return { unitIncrease: 0, toStock: 0, toCostOfSales: money(share) };
+  }
+  const onShelf = money((share * carried) / receivedQty);
+  const unitIncrease = roundCost(onShelf / onHand);
+  const toStock = money(onHand * unitIncrease);
+  return { unitIncrease, toStock, toCostOfSales: money(share - toStock) };
 }
