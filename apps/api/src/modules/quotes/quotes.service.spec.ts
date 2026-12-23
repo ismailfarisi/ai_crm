@@ -1508,6 +1508,47 @@ describe('QuotesService', () => {
           expect(res.status).toBe(QuoteStatus.APPROVED);
         });
 
+        // With the policy not enforced the same problem is a warning: it is
+        // reported, and anyone with quote:approve may still approve.
+        it('reports a warning but does not block when the policy is not enforced', async () => {
+          (costingService.recostLines as jest.Mock).mockImplementation(
+            async (_t: string, items: QuoteLineItem[]) => ({
+              items,
+              totals: calculateQuoteTotals(items),
+              violations: [
+                {
+                  code: 'MARGIN_BELOW_FLOOR',
+                  message: 'Margin is 4.0%, below the 20.0% floor',
+                  actual: 0.04,
+                  limit: 0.2,
+                  blocking: false,
+                },
+              ],
+              staleLineIds: [],
+              movedLineIds: [],
+              templatePrices: {},
+            }),
+          );
+          (rbacService.resolveAccess as jest.Mock).mockResolvedValue({
+            permissions: [PERMISSIONS.QUOTE_APPROVE],
+          });
+
+          const preview = await service.evaluateQuote(tenantId, quoteId);
+          expect(preview.violations).toEqual([
+            expect.objectContaining({ code: 'MARGIN_BELOW_FLOOR', blocking: false }),
+          ]);
+
+          const res = await service.sendSignal(
+            tenantId,
+            quoteId,
+            'APPROVE',
+            undefined,
+            actorId,
+            { automated: true },
+          );
+          expect(res.status).toBe(QuoteStatus.APPROVED);
+        });
+
         it('automated approval refuses a below-floor quote even when the actor may approve below margin', async () => {
           await expect(
             service.sendSignal(
