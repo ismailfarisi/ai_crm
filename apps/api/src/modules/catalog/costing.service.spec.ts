@@ -304,7 +304,7 @@ describe('CostingService', () => {
             discount: 0,
           },
         ],
-      } as ResolveLinesPayload);
+      });
 
     it('converts the price and the cost, so the margin stays true', async () => {
       withRate(3.6725);

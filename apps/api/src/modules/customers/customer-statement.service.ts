@@ -503,12 +503,7 @@ export class CustomerStatementService {
     from: Date | string,
     to: Date | string,
   ): Promise<{ buffer: Buffer; filename: string }> {
-    const statements = await this.statementsFor(
-      tenantId,
-      customerId,
-      from,
-      to,
-    );
+    const statements = await this.statementsFor(tenantId, customerId, from, to);
     const docData = statements[0];
 
     const template = await this.templatesService?.resolveForDocumentType(

@@ -1604,7 +1604,7 @@ export class DocumentPdfRendererService {
           ) {
             renderTotalLine(
               `${L('credited')}${colon}`,
-              ltr(`-${money(docData.totals.credited!, docData.currency)}`),
+              ltr(`-${money(docData.totals.credited, docData.currency)}`),
             );
           }
           if (

@@ -628,16 +628,27 @@ describe('CustomerStatementService', () => {
     const to = new Date('2026-09-30');
 
     beforeEach(async () => {
-      mockInvoiceRepo.find = jest
-        .fn()
-        .mockResolvedValue([
-          invoice('inv-aed', 'AED', 1000),
-          invoice('inv-usd', 'USD', 200),
-          { ...invoice('inv-old', 'EUR', 50), issuedAt: new Date('2025-01-10') },
-        ]);
+      mockInvoiceRepo.find = jest.fn().mockResolvedValue([
+        invoice('inv-aed', 'AED', 1000),
+        invoice('inv-usd', 'USD', 200),
+        {
+          ...invoice('inv-old', 'EUR', 50),
+          issuedAt: new Date('2025-01-10'),
+        },
+      ]);
       mockPaymentRepo.find = jest.fn().mockResolvedValue([
-        { id: 'p1', invoiceId: 'inv-aed', amount: 400, paidAt: new Date('2026-09-15') },
-        { id: 'p2', invoiceId: 'inv-old', amount: 50, paidAt: new Date('2025-02-01') },
+        {
+          id: 'p1',
+          invoiceId: 'inv-aed',
+          amount: 400,
+          paidAt: new Date('2026-09-15'),
+        },
+        {
+          id: 'p2',
+          invoiceId: 'inv-old',
+          amount: 50,
+          paidAt: new Date('2025-02-01'),
+        },
       ]);
       const page = await PDFDocument.create();
       page.addPage();
@@ -646,8 +657,20 @@ describe('CustomerStatementService', () => {
     });
 
     it('keeps each currency to its own lines, balance and ageing', async () => {
-      const aed = await service.generateStatementData('org-1', 'cust-1', from, to, 'AED');
-      const usd = await service.generateStatementData('org-1', 'cust-1', from, to, 'USD');
+      const aed = await service.generateStatementData(
+        'org-1',
+        'cust-1',
+        from,
+        to,
+        'AED',
+      );
+      const usd = await service.generateStatementData(
+        'org-1',
+        'cust-1',
+        from,
+        to,
+        'USD',
+      );
       expect(aed.currency).toBe('AED');
       expect(aed.statementSummary?.closingBalance).toBe(600);
       expect(aed.statementSummary?.aging.days30).toBe(600);
@@ -665,7 +688,12 @@ describe('CustomerStatementService', () => {
     });
 
     it('puts one statement per currency in the PDF, leaving out settled old ones', async () => {
-      const { buffer } = await service.getStatementPdf('org-1', 'cust-1', from, to);
+      const { buffer } = await service.getStatementPdf(
+        'org-1',
+        'cust-1',
+        from,
+        to,
+      );
       const printed = (mockRenderer.render as jest.Mock).mock.calls.map(
         ([data]) => data.currency,
       );

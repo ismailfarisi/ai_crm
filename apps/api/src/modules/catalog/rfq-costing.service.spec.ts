@@ -143,7 +143,8 @@ describe('RfqCostingService', () => {
     expect(result.status).toBe('priced');
     expect(result.currency).toBe('AED');
     // A starter installed twice is found under its numbered key.
-    expect(costing.resolveLines).toHaveBeenCalledWith('t1', { currency: 'AED',
+    expect(costing.resolveLines).toHaveBeenCalledWith('t1', {
+      currency: 'AED',
       lines: [
         expect.objectContaining({
           kind: 'TEMPLATE',
