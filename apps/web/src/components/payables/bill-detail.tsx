@@ -204,6 +204,9 @@ export function BillDetail({ id }: { id: string }) {
                       )}
                     </p>
                   )}
+                  {line.landedCostPurchaseOrderId && (
+                    <p className="text-xs text-ink-subtle">Landed cost: added to the cost of an order&rsquo;s goods</p>
+                  )}
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums text-ink-muted">{line.qty}</td>
                 <td className="px-4 py-2 text-right tabular-nums text-ink">{line.unitCost.toFixed(4)}</td>

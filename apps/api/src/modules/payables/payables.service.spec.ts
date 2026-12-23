@@ -13,6 +13,11 @@ import {
 } from '@saas/shared';
 import { PayablesService } from './payables.service';
 import { TaxService } from '../tax/tax.service';
+import { carryLandedCost } from '../inventory/landed-cost';
+
+jest.mock('../inventory/landed-cost', () => ({
+  carryLandedCost: jest.fn(),
+}));
 
 const tenantId = '11111111-1111-1111-1111-111111111111';
 const APPROVER = [PERMISSIONS.BILL_APPROVE];
@@ -211,7 +216,7 @@ function makeService(seed: Seed = {}) {
     } as any,
   );
 
-  return { service, bill, saved, ledger };
+  return { service, bill, saved, ledger, manager };
 }
 
 describe('PayablesService.approve', () => {
@@ -914,6 +919,43 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
     expect(created.taxCodeId).toBe('purchase-rc');
   });
 
+  it('keeps reverse charge for a forwarder abroad whose duty and freight go into an order’s stock', async () => {
+    const landedPo = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+    const { service, manager } = makeService({ tax: uaeTax() });
+    const original = manager.getRepository.getMockImplementation();
+    manager.getRepository.mockImplementation((entity: any) => {
+      const repo = original(entity);
+      if ((entity?.name ?? entity) === 'PurchaseOrder') {
+        repo.find = jest.fn(async () => [
+          { id: landedPo, poNumber: 'PO-7', status: 'RECEIVED' },
+        ]);
+      }
+      return repo;
+    });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        supplierInvoiceNumber: 'CN-4',
+        landedCostPurchaseOrderId: landedPo,
+        lines: [
+          {
+            purchaseOrderLineId: null,
+            description: 'Sea freight and clearing',
+            qty: 1,
+            unitCost: 300,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    // A service, not the goods: Box 3, never Box 6.
+    expect(created.taxCodeId).toBe('purchase-rc');
+    expect(created.lines[0].landedCostPurchaseOrderId).toBe(landedPo);
+  });
+
   it('self-assesses an IM bill on approval, and the VAT201 puts it in Box 6 with the input in Box 10', async () => {
     const im = codes.find((c) => c.id === 'purchase-im');
     const { service, bill: draft, saved } = makeService({
@@ -966,5 +1008,183 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
     expect(row('6')).toMatchObject({ amount: 210, vat: 10.5 });
     expect(row('3')).toMatchObject({ amount: 0, vat: 0 });
     expect(row('10')).toMatchObject({ amount: 210, vat: 10.5 });
+  });
+});
+
+/*
+ * Duty, freight and clearing on imported goods: a forwarder's bill that names
+ * the order whose goods it cleared.
+ */
+describe('landed cost on a bill', () => {
+  const landedPo = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+  const withOrders = (manager: any, orders: any[]) => {
+    const original = manager.getRepository.getMockImplementation();
+    manager.getRepository.mockImplementation((entity: any) => {
+      const repo = original(entity);
+      if ((entity?.name ?? entity) === 'PurchaseOrder') {
+        repo.find = jest.fn(async () => orders);
+      }
+      return repo;
+    });
+  };
+  const charge = (description: string, unitCost: number, over: any = {}) => ({
+    purchaseOrderLineId: null,
+    description,
+    qty: 1,
+    unitCost,
+    category: 'Other',
+    servicePeriodStart: null,
+    servicePeriodEnd: null,
+    ...over,
+  });
+  const forwarderBill = (over: any = {}) => ({
+    supplierId: 'sup-1',
+    purchaseOrderId: null,
+    supplierInvoiceNumber: 'FWD-1',
+    billDate: new Date('2026-09-10T00:00:00Z'),
+    dueDate: null,
+    taxAmount: 0,
+    taxCodeId: null,
+    notes: null,
+    salesOrderId: null,
+    ...over,
+  });
+
+  beforeEach(() => (carryLandedCost as jest.Mock).mockReset());
+
+  it('applies the bill-level order to every unordered line that names none', async () => {
+    const { service, manager } = makeService();
+    withOrders(manager, [{ id: landedPo, poNumber: 'PO-7', status: 'RECEIVED' }]);
+    const created = await service.create(
+      tenantId,
+      'u',
+      forwarderBill({
+        landedCostPurchaseOrderId: landedPo,
+        lines: [charge('Customs duty', 120), charge('Sea freight', 300)],
+      }) as any,
+    );
+    expect(created.lines.map((l: any) => l.landedCostPurchaseOrderId)).toEqual([
+      landedPo,
+      landedPo,
+    ]);
+  });
+
+  it('refuses an order that has not been approved', async () => {
+    const { service, manager } = makeService();
+    withOrders(manager, [{ id: landedPo, poNumber: 'PO-7', status: 'DRAFT' }]);
+    await expect(
+      service.create(
+        tenantId,
+        'u',
+        forwarderBill({
+          lines: [charge('Customs duty', 120, { landedCostPurchaseOrderId: landedPo })],
+        }) as any,
+      ),
+    ).rejects.toThrow(/PO-7 is draft/);
+  });
+
+  it('refuses an order that is not this tenant’s', async () => {
+    const { service, manager } = makeService();
+    withOrders(manager, []);
+    await expect(
+      service.create(
+        tenantId,
+        'u',
+        forwarderBill({
+          lines: [charge('Customs duty', 120, { landedCostPurchaseOrderId: landedPo })],
+        }) as any,
+      ),
+    ).rejects.toThrow(/not found/);
+  });
+
+  it('posts the landed cost to inventory, carries it into stock, and expenses the part already used', async () => {
+    (carryLandedCost as jest.Mock).mockResolvedValue({
+      poNumber: 'PO-7',
+      toStock: 168,
+      toCostOfSales: 252,
+    });
+    const { service, saved } = makeService({
+      bill: draftBill({
+        currency: 'GBP',
+        subtotalAmount: 470,
+        totalAmount: 470,
+        lines: [
+          { ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 },
+          { ...charge('Sea freight', 300), landedCostPurchaseOrderId: landedPo, lineTotal: 300 },
+          { ...charge('Documentation fee', 50), lineTotal: 50 },
+        ],
+      }),
+    });
+
+    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+
+    const [billEntry, landedEntry] = saved.journal;
+    const lines = billEntry.lines.map((l: any) => `${l.role}:${l.accountName}:${l.debit}/${l.credit}`);
+    expect(lines).toEqual([
+      'INVENTORY:Landed cost:420/0',
+      'OTHER_EXPENSE:Other:50/0',
+      'ACCOUNTS_PAYABLE:Accounts payable:0/470',
+    ].map((l) => (l.startsWith('OTHER_EXPENSE') ? expect.stringMatching(/:Other:50\/0$/) : l)));
+
+    expect(carryLandedCost).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        tenantId,
+        purchaseOrderId: landedPo,
+        amountBase: 420,
+        billId: 'bill-1',
+      }),
+    );
+
+    expect(landedEntry.referenceType).toBe('STOCK');
+    expect(landedEntry.entryNumber).toBe('JE-LC-BILL-2026-0001');
+    expect(
+      landedEntry.lines.map((l: any) => `${l.role}:${l.debit}/${l.credit}`),
+    ).toEqual(['COGS:252/0', 'INVENTORY:0/252']);
+
+    // The inventory account ends up up by exactly what the stock rose by.
+    const inventory = saved.journal
+      .flatMap((e: any) => e.lines)
+      .filter((l: any) => l.role === 'INVENTORY')
+      .reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+    expect(inventory).toBe(168);
+    for (const entry of saved.journal) {
+      const d = entry.lines.reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+      expect(Math.round(d * 100)).toBe(0);
+    }
+  });
+
+  it('posts no second entry when the shelf carries all of it', async () => {
+    (carryLandedCost as jest.Mock).mockResolvedValue({
+      poNumber: 'PO-7',
+      toStock: 120,
+      toCostOfSales: 0,
+    });
+    const { service, saved } = makeService({
+      bill: draftBill({
+        subtotalAmount: 120,
+        totalAmount: 120,
+        lines: [{ ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 }],
+      }),
+    });
+    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+    expect(saved.journal).toHaveLength(1);
+  });
+
+  it('approves nothing when the order has no stock to carry it', async () => {
+    (carryLandedCost as jest.Mock).mockRejectedValue(
+      new BadRequestException('PO-7 has no materials received yet'),
+    );
+    const { service, bill } = makeService({
+      bill: draftBill({
+        subtotalAmount: 120,
+        totalAmount: 120,
+        lines: [{ ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 }],
+      }),
+    });
+    await expect(
+      service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL }),
+    ).rejects.toThrow(/no materials received/);
+    expect(bill.status).toBe('DRAFT');
   });
 });

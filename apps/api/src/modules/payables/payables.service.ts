@@ -21,6 +21,7 @@ import {
 import {
   AGING_BUCKETS,
   agingBucket,
+  allocateByWeight,
   billBalanceAsOf,
   billPostingLines,
   reverseChargeTax,
@@ -64,6 +65,7 @@ import { PurchaseOrder } from '../purchasing/entities/purchase-order.entity';
 import { PurchaseOrderLine } from '../purchasing/entities/purchase-order-line.entity';
 import { PurchasePolicyEntity } from '../purchasing/entities/purchase-policy.entity';
 import { Supplier } from '../purchasing/entities/supplier.entity';
+import { carryLandedCost } from '../inventory/landed-cost';
 import { PrepaidSchedule } from './entities/prepaid-schedule.entity';
 import {
   BillPayment,
@@ -455,14 +457,26 @@ export class PayablesService {
         );
       }
 
+      // A customs or forwarder bill may name the order once for all its
+      // charges; a line's own choice wins, and an order line is never one.
+      const lines = input.lines.map((line) => ({
+        ...line,
+        landedCostPurchaseOrderId: line.purchaseOrderLineId
+          ? null
+          : (line.landedCostPurchaseOrderId ??
+            input.landedCostPurchaseOrderId ??
+            null),
+      }));
+      await this.assertLandedCostOrders(manager, tenantId, lines);
+
       const matched = await this.match(
         manager,
         tenantId,
         { id: '', purchaseOrderId: input.purchaseOrderId },
-        input.lines,
+        lines,
       );
 
-      const linkedIds = input.lines
+      const linkedIds = lines
         .map((l) => l.purchaseOrderLineId)
         .filter((v): v is string => Boolean(v));
       const orderLines = linkedIds.length
@@ -472,7 +486,7 @@ export class PayablesService {
         : [];
       const orderCost = new Map(orderLines.map((l) => [l.id, l.unitCost]));
 
-      const totals = billTotals(input.lines, input.taxAmount);
+      const totals = billTotals(lines, input.taxAmount);
       // Reported as whatever the purchase rules say for this supplier's
       // country, unless the person entering the bill chose a code. Goods
       // from abroad default to an import rather than a reverse charge.
@@ -527,7 +541,7 @@ export class PayablesService {
           paidAmount: 0,
           notes: input.notes,
           createdById: actorId,
-          lines: input.lines.map((line) =>
+          lines: lines.map((line) =>
             manager.getRepository(SupplierBillLine).create({
               tenantId,
               purchaseOrderLineId: line.purchaseOrderLineId,
@@ -539,6 +553,7 @@ export class PayablesService {
                 : null,
               lineTotal: money(line.qty * line.unitCost),
               category: line.purchaseOrderLineId ? null : line.category,
+              landedCostPurchaseOrderId: line.landedCostPurchaseOrderId,
               servicePeriodStart: line.purchaseOrderLineId
                 ? null
                 : line.servicePeriodStart,
@@ -569,6 +584,138 @@ export class PayablesService {
       }
       return created;
     });
+  }
+
+  /**
+   * Spreads an approved bill's landed-cost lines over the stock of the orders
+   * they name, and posts the part that belongs to goods already used.
+   *
+   * The bill's own entry debited inventory with the whole landed cost, in
+   * base currency at the bill's rate. That base amount is split between the
+   * orders by their lines' amounts; each order's share revalues the stock it
+   * brought in (`carryLandedCost`), and whatever the shelf could not carry is
+   * moved from inventory to cost of sales in one entry, so the inventory
+   * account rises by exactly what the stock valuation rose by.
+   */
+  private async carryLandedCosts(
+    manager: EntityManager,
+    tenantId: string,
+    bill: SupplierBill,
+    actorId: string,
+    posted: {
+      postingLines: ReturnType<typeof billPostingLines>;
+      lines: { debit: number }[];
+    },
+  ): Promise<void> {
+    const landed = (bill.lines ?? []).filter(
+      (l) => !l.purchaseOrderLineId && l.landedCostPurchaseOrderId,
+    );
+    if (!landed.length) return;
+    const index = posted.postingLines.findIndex(
+      (l) => l.role === LEDGER_ROLES.INVENTORY && l.debit > 0,
+    );
+    const baseTotal = index >= 0 ? Number(posted.lines[index]?.debit ?? 0) : 0;
+    if (!(baseTotal > 0)) return;
+
+    const byOrder = new Map<string, number>();
+    for (const line of landed) {
+      const id = line.landedCostPurchaseOrderId!;
+      byOrder.set(id, money((byOrder.get(id) ?? 0) + Number(line.lineTotal)));
+    }
+    const shares = allocateByWeight(
+      baseTotal,
+      [...byOrder].map(([purchaseOrderId, weight]) => ({
+        purchaseOrderId,
+        weight,
+      })),
+    );
+
+    let toCostOfSales = 0;
+    const orders: string[] = [];
+    for (const { purchaseOrderId, share } of shares) {
+      if (!(share > 0)) continue;
+      const result = await carryLandedCost(manager, {
+        tenantId,
+        purchaseOrderId,
+        amountBase: share,
+        billId: bill.id,
+        billNumber: bill.billNumber,
+        actorId,
+      });
+      orders.push(result.poNumber);
+      toCostOfSales = money(toCostOfSales + result.toCostOfSales);
+    }
+    if (toCostOfSales === 0) return;
+
+    const label = `Landed cost from ${bill.billNumber} on ${orders.join(', ')}, for stock already used`;
+    const amount = Math.abs(toCostOfSales);
+    const cogs = {
+      role: LEDGER_ROLES.COGS,
+      accountName: 'Landed cost on stock already used',
+      debit: toCostOfSales > 0 ? amount : 0,
+      credit: toCostOfSales > 0 ? 0 : amount,
+      description: label,
+    };
+    const inventory = {
+      role: LEDGER_ROLES.INVENTORY,
+      accountName: 'Landed cost',
+      debit: toCostOfSales > 0 ? 0 : amount,
+      credit: toCostOfSales > 0 ? amount : 0,
+      description: label,
+    };
+    const entryLines = await this.ledger.resolveLines(
+      tenantId,
+      [cogs, inventory],
+      manager,
+    );
+    await manager.getRepository(JournalEntry).save(
+      manager.getRepository(JournalEntry).create({
+        tenantId,
+        entryNumber: `JE-LC-${bill.billNumber}`,
+        referenceType: 'STOCK',
+        referenceId: bill.id,
+        entryDate: bill.billDate,
+        totalAmount: amount,
+        lines: entryLines,
+      }),
+    );
+  }
+
+  /**
+   * Every order a line names as its landed cost must be this tenant's, live,
+   * and past approval: duty on goods nobody has agreed to buy has nowhere to
+   * go. Whether goods have arrived to carry it is checked at approval, when
+   * the cost is spread.
+   */
+  private async assertLandedCostOrders(
+    manager: EntityManager,
+    tenantId: string,
+    lines: { landedCostPurchaseOrderId?: string | null }[],
+  ): Promise<void> {
+    const ids = [
+      ...new Set(
+        lines
+          .map((l) => l.landedCostPurchaseOrderId)
+          .filter((v): v is string => Boolean(v)),
+      ),
+    ];
+    if (!ids.length) return;
+    const orders = await manager.getRepository(PurchaseOrder).find({
+      where: { id: In(ids), tenantId, deletedAt: IsNull() },
+    });
+    for (const id of ids) {
+      const order = orders.find((o) => o.id === id);
+      if (!order) {
+        throw new NotFoundException(
+          'The purchase order named for a landed cost was not found',
+        );
+      }
+      if (['DRAFT', 'AWAITING_APPROVAL', 'CANCELLED'].includes(order.status)) {
+        throw new BadRequestException(
+          `${order.poNumber} is ${order.status.toLowerCase().replace(/_/g, ' ')}: a landed cost can only go on an order whose goods are coming or have arrived.`,
+        );
+      }
+    }
   }
 
   /**
@@ -710,6 +857,8 @@ export class PayablesService {
           category: l.category,
           servicePeriodStart: l.servicePeriodStart,
           servicePeriodEnd: l.servicePeriodEnd,
+          landedCost:
+            !l.purchaseOrderLineId && Boolean(l.landedCostPurchaseOrderId),
         })),
         bill.taxAmount,
         { billNumber: bill.billNumber, supplierName: bill.supplierName },
@@ -773,6 +922,14 @@ export class PayablesService {
           lines,
         }),
       );
+
+      // Duty, freight or clearing for goods already received went to
+      // inventory; spread it over those goods now, in this transaction, and
+      // expense the part that belongs to stock already used.
+      await this.carryLandedCosts(manager, tenantId, bill, actor.userId, {
+        postingLines,
+        lines,
+      });
 
       // A line covering more than a month went to prepaid expenses; record how
       // it is released. Same transaction as the posting, so a schedule exists

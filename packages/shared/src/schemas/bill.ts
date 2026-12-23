@@ -19,6 +19,12 @@ export const billLineSchema = z
     unitCost: z.coerce.number().min(0, 'Unit cost cannot be negative'),
     /** Which account an unordered line posts to; ignored on order lines. */
     category: optionalText(100),
+    /**
+     * Duty, freight or clearing on goods received against this purchase order
+     * (any supplier's): carried into that order's stock on approval instead of
+     * an expense account.
+     */
+    landedCostPurchaseOrderId: z.string().uuid().nullish(),
     servicePeriodStart: isoDay.nullish().transform((v) => v ?? null),
     servicePeriodEnd: isoDay.nullish().transform((v) => v ?? null),
   })
@@ -32,6 +38,14 @@ export const billLineSchema = z
   })
   .refine((l) => !(l.purchaseOrderLineId && l.servicePeriodStart), {
     message: 'Order lines cannot be spread',
+    path: ['servicePeriodStart'],
+  })
+  .refine((l) => !(l.purchaseOrderLineId && l.landedCostPurchaseOrderId), {
+    message: 'A line billing ordered goods cannot also be a landed cost',
+    path: ['landedCostPurchaseOrderId'],
+  })
+  .refine((l) => !(l.landedCostPurchaseOrderId && l.servicePeriodStart), {
+    message: 'A landed cost goes into stock, so it cannot be spread over a period',
     path: ['servicePeriodStart'],
   });
 
@@ -49,6 +63,12 @@ export const createBillSchema = z.object({
   notes: optionalText(2000),
   /** The customer order this bill is for. A bill against a purchase order takes the order's job instead. */
   salesOrderId: z.string().uuid().nullish().transform((v) => v ?? null),
+  /**
+   * Shorthand for a customs or forwarder bill: every line that is not an
+   * order line and names no landed-cost order of its own is a landed cost
+   * for this purchase order.
+   */
+  landedCostPurchaseOrderId: z.string().uuid().nullish(),
   lines: z.array(billLineSchema).min(1, 'A bill needs at least one line'),
 });
 

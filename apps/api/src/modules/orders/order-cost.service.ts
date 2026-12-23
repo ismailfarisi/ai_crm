@@ -67,7 +67,8 @@ const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
  *   billed at the received value. Ordered and not yet received is shown as
  *   "on order", not as cost.
  * - A bill with no purchase order, or a bill's extra lines that match no order
- *   line, count at their net amount, plus VAT only when it is blocked.
+ *   line, count at their net amount, plus VAT only when it is blocked. A
+ *   landed-cost line is not one of them: it raised the stock's average.
  * - An expense claim counts at its amount less the VAT claimed back.
  */
 @Injectable()
@@ -349,8 +350,13 @@ export class OrderCostService {
     // Bill lines that match no order line: a bill with no PO, or freight added to one.
     const blocked = await this.blockedTaxCodes(manager, tenantId, bills);
     for (const bill of bills) {
+      // A landed cost (duty, freight) went into the stock's average, and
+      // counts when that stock is issued to the job, like the stock itself.
       const extra = billLines.filter(
-        (l) => l.billId === bill.id && !l.purchaseOrderLineId,
+        (l) =>
+          l.billId === bill.id &&
+          !l.purchaseOrderLineId &&
+          !l.landedCostPurchaseOrderId,
       );
       if (!extra.length) continue;
       const rate = Number(bill.fxRate || 1);

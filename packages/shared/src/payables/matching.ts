@@ -156,6 +156,12 @@ export interface BillLineForPosting {
   /** When both are set and span more than one calendar month, the line is booked to prepaid and released monthly. */
   servicePeriodStart?: string | null;
   servicePeriodEnd?: string | null;
+  /**
+   * Duty, freight or clearing on goods already received against another
+   * purchase order. Debits inventory ("Landed cost"); approval then spreads it
+   * over that order's stock and expenses the part already used.
+   */
+  landedCost?: boolean;
 }
 
 export function isSpread(line: { servicePeriodStart?: string | null; servicePeriodEnd?: string | null }): boolean {
@@ -217,6 +223,10 @@ export function billPostingLines(
       const cleared = money(line.qty * line.orderUnitCost);
       grni = money(grni + cleared);
       variance = money(variance + (billed - cleared));
+    } else if (line.landedCost) {
+      const role = LEDGER_ROLES.INVENTORY;
+      if (!expenseName.has(role)) expenseName.set(role, 'Landed cost');
+      expenseByRole.set(role, money((expenseByRole.get(role) ?? 0) + billed));
     } else {
       const role = isSpread(line) ? LEDGER_ROLES.PREPAID_EXPENSES : expenseCategoryRole(line.category);
       if (!expenseName.has(role)) {
@@ -257,10 +267,13 @@ export function billPostingLines(
   }
   if (tax !== 0 && vat.blocked) {
     // Never prepaid: nothing would ever release it to expense.
-    let costRole: LedgerRole = grni !== 0 ? LEDGER_ROLES.COGS : LEDGER_ROLES.OPERATING_EXPENSE;
+    // Nor inventory: the stock is revalued by exactly the landed cost, and a
+    // debit beside it would leave the account and the shelf apart.
+    let costRole: LedgerRole =
+      grni !== 0 || expenseByRole.has(LEDGER_ROLES.INVENTORY) ? LEDGER_ROLES.COGS : LEDGER_ROLES.OPERATING_EXPENSE;
     let largest = 0;
     for (const [role, amount] of expenseByRole) {
-      if (role !== LEDGER_ROLES.PREPAID_EXPENSES && amount > largest) {
+      if (role !== LEDGER_ROLES.PREPAID_EXPENSES && role !== LEDGER_ROLES.INVENTORY && amount > largest) {
         largest = amount;
         costRole = role;
       }
@@ -362,6 +375,8 @@ export function canTransitionBill(from: BillStatus, to: BillStatus): boolean {
 export interface SupplierBillLineDto {
   id: string;
   purchaseOrderLineId: string | null;
+  /** Set on a duty, freight or clearing line carried into another order's stock. */
+  landedCostPurchaseOrderId?: string | null;
   description: string;
   qty: number;
   unitCost: number;

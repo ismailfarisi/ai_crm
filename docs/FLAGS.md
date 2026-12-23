@@ -450,6 +450,39 @@ two places, and a movement worth less than half a fil posts nothing. So 1200
 Inventory can differ from quantity x average cost by under half a fil per
 movement, and only on materials whose unit cost has more than two places.
 
+### Duty, freight and clearing are carried into stock — resolved (2026-12-23), with limits
+
+A bill line that is not an order line can name the purchase order it is a
+landed cost for (`landedCostPurchaseOrderId` on the line, or once on the bill
+for every unordered line; the web bill form has a tick box per charge for the
+bill's own order). Any supplier's bill can name any of the tenant's orders
+that is past approval. Customs duty is a cost of the goods, not VAT: the
+line's amount never touches tax payable, and blocked VAT beside it goes to
+cost of sales, not inventory.
+
+On approval the line debits 1200 Inventory ("Landed cost") instead of an
+expense account. In the same transaction the base amount is spread over the
+order's received material lines by received value (`receivedValueBase`), then
+over the locations they were received at by quantity. At each material and
+location the part of the delivery still on hand, taken as `min(on hand,
+received)`, raises the moving average of everything on hand by a
+`REVALUATION` stock movement (no quantity, referencing the bill). The rest
+belongs to goods already issued or delivered and moves from 1200 Inventory to
+5000 Cost of goods sold in one `STOCK` entry, `JE-LC-<bill number>`. 1200 rises
+by exactly what the stock valuation rose by, and both entries balance.
+Approval is refused if the order has no materials received yet.
+
+Limits:
+
+- A moving average cannot tell which units left, so "still on hand" is an
+  estimate. On-hand stock from other deliveries shares the increase.
+- The share for goods already used goes to cost of goods sold, not back to
+  the work orders that consumed them: job actual cost does not include it.
+- An approved bill cannot be cancelled, so there is no reversal of a
+  revaluation yet: a wrong landed cost stays in the average until the stock
+  is used.
+- Lines of an order with no material (free text) take no share.
+
 ### Journals cannot move a foreign-currency bank account — open
 
 A journal states base-currency amounts; a USD account's balance is in dollars,
@@ -674,7 +707,8 @@ supplier's price), not the customs value (CIF plus duty) the FTA assesses import
 VAT on, and import VAT paid to customs through a clearing agent has no proper
 place: enter the agent's bill as a service (`RC` or `SR`), not `IM`, or its
 duty and fees land in box 6. Customs duty itself is a cost of the goods, not
-VAT: see landed costs under Inventory.
+VAT: see "Duty, freight and clearing are carried into stock" under Keeping the
+books.
 
 ### Blocked input VAT is a cost — resolved (2026-10-26)
 
