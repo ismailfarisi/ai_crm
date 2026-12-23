@@ -2,6 +2,7 @@ export * from './expression';
 export * from './nesting';
 export * from './types';
 export * from './engine';
+export * from './describe';
 export * from './dto';
 export * from './review';
 export * from './overhead';

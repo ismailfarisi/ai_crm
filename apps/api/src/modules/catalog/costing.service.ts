@@ -19,6 +19,7 @@ import {
   type QuickCostPreviewDto,
   type QuickCostPreviewPayload,
   costTemplate,
+  describeTemplateLine,
   CostingError,
   DEFAULT_COSTING_POLICY,
   estimateWorkingDays,
@@ -820,25 +821,7 @@ export class CostingService {
 
   /** "Rigid gift box — base and lid (200 × 150 × 80mm, matt)". */
   private describe(entity: ProductTemplate, breakdown: CostBreakdown): string {
-    const p = breakdown.parameters;
-    const dimensions =
-      typeof p.length_mm === 'number' &&
-      typeof p.width_mm === 'number' &&
-      typeof p.height_mm === 'number'
-        ? `${p.length_mm} × ${p.width_mm} × ${p.height_mm}mm`
-        : null;
-
-    const extras = Object.entries(p)
-      .filter(
-        ([key, value]) =>
-          !key.endsWith('_mm') && value !== false && value !== 'none',
-      )
-      .map(([key, value]) =>
-        value === true ? key.replace(/_/g, ' ') : String(value),
-      );
-
-    const detail = [dimensions, ...extras].filter(Boolean).join(', ');
-    return detail ? `${entity.name} (${detail})` : entity.name;
+    return describeTemplateLine(entity, breakdown.parameters);
   }
 
   private toSpec(entity: ProductTemplate): TemplateSpec {
