@@ -16,9 +16,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * from codes a tenant deactivated itself, and an inactive duplicate is
  * harmless.
  */
-export class RetireDuplicateZeroTaxCodes1792630000000
-  implements MigrationInterface
-{
+export class RetireDuplicateZeroTaxCodes1792630000000 implements MigrationInterface {
   name = 'RetireDuplicateZeroTaxCodes1792630000000';
 
   async up(db: QueryRunner): Promise<void> {

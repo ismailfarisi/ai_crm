@@ -508,8 +508,18 @@ describe('PurchasingService — suggestFromQuote', () => {
     );
 
     const result = await service.suggestFromQuote(tenantId, [
-      { materialId: 'mat-foil', materialName: 'Gold foil', uom: 'M', purchaseUnits: 22 },
-      { materialId: 'mat-board', materialName: 'Board', uom: 'SHEET', purchaseUnits: 40 },
+      {
+        materialId: 'mat-foil',
+        materialName: 'Gold foil',
+        uom: 'M',
+        purchaseUnits: 22,
+      },
+      {
+        materialId: 'mat-board',
+        materialName: 'Board',
+        uom: 'SHEET',
+        purchaseUnits: 40,
+      },
     ] as any);
 
     const [foil, board] = result.orders[0].lines;
@@ -520,8 +530,15 @@ describe('PurchasingService — suggestFromQuote', () => {
       surplusQty: 978,
       lineTotal: 500,
     });
-    expect(foil.note).toMatch(/Needed 22 m; raised to Foil Works's minimum order of 1,000 m \(978 m more than needed\)/);
-    expect(board).toMatchObject({ qtyOrdered: 40, qtyNeeded: 40, roundedUpToMoq: false, surplusQty: 0 });
+    expect(foil.note).toMatch(
+      /Needed 22 m; raised to Foil Works's minimum order of 1,000 m \(978 m more than needed\)/,
+    );
+    expect(board).toMatchObject({
+      qtyOrdered: 40,
+      qtyNeeded: 40,
+      roundedUpToMoq: false,
+      surplusQty: 0,
+    });
     expect(board.note).toBeUndefined();
   });
 });

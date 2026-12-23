@@ -143,7 +143,9 @@ export class ContactsService {
 
     // Counted over every contact the filters match, not this page: a board
     // column that said "3 contacts" while holding 40 would be wrong.
-    const counted = await (await this.filtered(actor, query))
+    const counted = await (
+      await this.filtered(actor, query)
+    )
       .select('contact.status', 'status')
       .addSelect('COUNT(*)', 'count')
       .groupBy('contact.status')

@@ -80,7 +80,8 @@ const noAgent = {
   handoverReason: null,
   handoverSummary: null,
 };
-const handover = () => mockActivities.handOverToHumanActivity.mock.calls[0]?.[0];
+const handover = () =>
+  mockActivities.handOverToHumanActivity.mock.calls[0]?.[0];
 
 /** Runs the conversation workflow with these customer messages already delivered. */
 async function converse(bodies: string[]) {
@@ -94,7 +95,9 @@ describe('channel AI workflows: handover', () => {
   beforeEach(() => {
     Object.values(mockActivities).forEach((fn) => fn.mockReset());
     mockHandlers.clear();
-    mockActivities.handOverToHumanActivity.mockResolvedValue({ handedOver: true });
+    mockActivities.handOverToHumanActivity.mockResolvedValue({
+      handedOver: true,
+    });
     mockActivities.runCustomerAgentTurnActivity.mockResolvedValue(noAgent);
   });
 
@@ -151,14 +154,18 @@ describe('channel AI workflows: handover', () => {
     });
 
     it('hands over when the AI itself fails', async () => {
-      mockActivities.classifyMessageActivity.mockRejectedValue(new Error('provider down'));
+      mockActivities.classifyMessageActivity.mockRejectedValue(
+        new Error('provider down'),
+      );
       const result = await channelAiWorkflow(oneShot);
       expect(result.status).toBe('FAILED');
       expect(handover()).toMatchObject({ reason: 'ERROR' });
     });
 
     it('hands over when the AI cannot read the message (not set up, down, out of budget)', async () => {
-      mockActivities.classifyMessageActivity.mockResolvedValue({ skipped: true });
+      mockActivities.classifyMessageActivity.mockResolvedValue({
+        skipped: true,
+      });
       const result = await channelAiWorkflow(oneShot);
       expect(result.status).toBe('SKIPPED');
       expect(mockActivities.persistClassificationActivity).toHaveBeenCalledWith(
@@ -174,7 +181,9 @@ describe('channel AI workflows: handover', () => {
       mockActivities.classifyMessageActivity.mockResolvedValue(
         classified({ intent: 'HUMAN_REQUEST' }),
       );
-      mockActivities.handOverToHumanActivity.mockRejectedValue(new Error('db down'));
+      mockActivities.handOverToHumanActivity.mockRejectedValue(
+        new Error('db down'),
+      );
       await expect(channelAiWorkflow(oneShot)).resolves.toMatchObject({
         status: 'COMPLETED',
       });
@@ -196,16 +205,24 @@ describe('channel AI workflows: handover', () => {
 
     it('hands a complaint over once, telling the customer only when nothing was sent', async () => {
       mockActivities.classifyMessageActivity.mockResolvedValue(
-        classified({ intent: 'COMPLAINT', clarifyingQuestion: 'What went wrong?' }),
+        classified({
+          intent: 'COMPLAINT',
+          clarifyingQuestion: 'What went wrong?',
+        }),
       );
       mockActivities.dispatchAgentActivity.mockResolvedValue({
         autoAcked: false,
         reason: 'NO_AGENT',
       });
       await converse(['the boxes arrived crushed']);
-      expect(mockActivities.sendClarifyingQuestionActivity).not.toHaveBeenCalled();
+      expect(
+        mockActivities.sendClarifyingQuestionActivity,
+      ).not.toHaveBeenCalled();
       expect(mockActivities.handOverToHumanActivity).toHaveBeenCalledTimes(1);
-      expect(handover()).toMatchObject({ reason: 'COMPLAINT', notifyCustomer: true });
+      expect(handover()).toMatchObject({
+        reason: 'COMPLAINT',
+        notifyCustomer: true,
+      });
     });
 
     it('hands over, telling the customer, after running out of clarifying turns', async () => {
@@ -217,7 +234,9 @@ describe('channel AI workflows: handover', () => {
         reason: 'LOW_CONFIDENCE',
       });
       await converse(['hi', 'hmm']);
-      expect(mockActivities.sendClarifyingQuestionActivity).toHaveBeenCalledTimes(2);
+      expect(
+        mockActivities.sendClarifyingQuestionActivity,
+      ).toHaveBeenCalledTimes(2);
       expect(handover()).toMatchObject({
         reason: 'UNRESOLVED',
         summary: 'Asks about opening hours',
@@ -242,7 +261,12 @@ describe('channel AI workflows: handover', () => {
   });
 
   describe('agents', () => {
-    const replied = { ...noAgent, outcome: 'REPLIED', agentName: 'Sales', reply: 'What size?' };
+    const replied = {
+      ...noAgent,
+      outcome: 'REPLIED',
+      agentName: 'Sales',
+      reply: 'What size?',
+    };
 
     it('lets an agent answer, and skips classification and the rules', async () => {
       mockActivities.runCustomerAgentTurnActivity.mockResolvedValue(replied);
@@ -255,15 +279,22 @@ describe('channel AI workflows: handover', () => {
       expect(mockActivities.classifyMessageActivity).not.toHaveBeenCalled();
       expect(mockActivities.dispatchAgentActivity).not.toHaveBeenCalled();
       expect(mockActivities.persistClassificationActivity).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'COMPLETED', summary: 'Answered by Sales' }),
+        expect.objectContaining({
+          status: 'COMPLETED',
+          summary: 'Answered by Sales',
+        }),
       );
       expect(result).toMatchObject({ status: 'COMPLETED', autoAcked: true });
     });
 
     it('carries on as before when no agent takes the message, or the agents fail', async () => {
-      mockActivities.classifyMessageActivity.mockResolvedValue({ skipped: true });
+      mockActivities.classifyMessageActivity.mockResolvedValue({
+        skipped: true,
+      });
       await channelAiWorkflow(oneShot);
-      mockActivities.runCustomerAgentTurnActivity.mockRejectedValue(new Error('provider down'));
+      mockActivities.runCustomerAgentTurnActivity.mockRejectedValue(
+        new Error('provider down'),
+      );
       await channelAiWorkflow(oneShot);
 
       expect(mockActivities.classifyMessageActivity).toHaveBeenCalledTimes(2);
@@ -296,18 +327,25 @@ describe('channel AI workflows: handover', () => {
 
       expect(mockActivities.sendAgentReplyActivity).toHaveBeenCalledTimes(1);
       expect(
-        mockActivities.persistClassificationActivity.mock.calls.map(([p]) => p.messageId),
+        mockActivities.persistClassificationActivity.mock.calls.map(
+          ([p]) => p.messageId,
+        ),
       ).toEqual(['m-1', 'm-2', 'm-3']);
       expect(mockActivities.handOverToHumanActivity).not.toHaveBeenCalled();
     });
 
     it('gives the conversation to a person when the reply cannot be delivered', async () => {
       mockActivities.runCustomerAgentTurnActivity.mockResolvedValue(replied);
-      mockActivities.sendAgentReplyActivity.mockRejectedValue(new Error('channel down'));
+      mockActivities.sendAgentReplyActivity.mockRejectedValue(
+        new Error('channel down'),
+      );
 
       await channelAiWorkflow(oneShot);
 
-      expect(handover()).toMatchObject({ reason: 'ERROR', notifyCustomer: false });
+      expect(handover()).toMatchObject({
+        reason: 'ERROR',
+        notifyCustomer: false,
+      });
     });
   });
 
@@ -338,15 +376,20 @@ describe('channel AI workflows: handover', () => {
       const next = await channelConversationWorkflow(ended.next);
       expect(next).toMatchObject({ status: 'COMPLETED', autoAcked: true });
       expect(mockActivities.dispatchAgentActivity).toHaveBeenLastCalledWith(
-        expect.objectContaining({ messageId: 'm-2', messageBody: 'and 200 more' }),
+        expect.objectContaining({
+          messageId: 'm-2',
+          messageBody: 'and 200 more',
+        }),
       );
-      expect(mockActivities.persistDispatchResultActivity).toHaveBeenLastCalledWith(
-        expect.objectContaining({ messageId: 'm-2' }),
-      );
+      expect(
+        mockActivities.persistDispatchResultActivity,
+      ).toHaveBeenLastCalledWith(expect.objectContaining({ messageId: 'm-2' }));
     });
 
     it('hands a chat to a person and tells the customer when the AI is unavailable', async () => {
-      mockActivities.classifyMessageActivity.mockResolvedValue({ skipped: true });
+      mockActivities.classifyMessageActivity.mockResolvedValue({
+        skipped: true,
+      });
 
       const result = await converse(['500 boxes, price please?']);
 
@@ -360,14 +403,18 @@ describe('channel AI workflows: handover', () => {
     });
 
     it('leaves later messages to the person when the AI was unavailable', async () => {
-      mockActivities.classifyMessageActivity.mockImplementationOnce(async () => {
-        deliver('m-2', 'hello?');
-        return { skipped: true };
-      });
+      mockActivities.classifyMessageActivity.mockImplementationOnce(
+        async () => {
+          deliver('m-2', 'hello?');
+          return { skipped: true };
+        },
+      );
 
       await converse(['price please?']);
 
-      expect(mockActivities.persistClassificationActivity).toHaveBeenLastCalledWith({
+      expect(
+        mockActivities.persistClassificationActivity,
+      ).toHaveBeenLastCalledWith({
         organizationId: 'org-1',
         messageId: 'm-2',
         status: 'SKIPPED',
@@ -376,15 +423,19 @@ describe('channel AI workflows: handover', () => {
     });
 
     it('leaves a late message to the person a conversation was handed to, never pending', async () => {
-      mockActivities.classifyMessageActivity.mockImplementationOnce(async () => {
-        deliver('m-2', 'hello?');
-        return classified({ intent: 'HUMAN_REQUEST' });
-      });
+      mockActivities.classifyMessageActivity.mockImplementationOnce(
+        async () => {
+          deliver('m-2', 'hello?');
+          return classified({ intent: 'HUMAN_REQUEST' });
+        },
+      );
 
       const result = await converse(['can I talk to someone?']);
 
       expect(result).toMatchObject({ status: 'COMPLETED' });
-      expect(mockActivities.persistClassificationActivity).toHaveBeenLastCalledWith({
+      expect(
+        mockActivities.persistClassificationActivity,
+      ).toHaveBeenLastCalledWith({
         organizationId: 'org-1',
         messageId: 'm-2',
         status: 'SKIPPED',

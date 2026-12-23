@@ -633,7 +633,7 @@ describe('Channel Drivers', () => {
         });
       });
 
-      it("names the sender from their WhatsApp profile, not their number", async () => {
+      it('names the sender from their WhatsApp profile, not their number', async () => {
         const payload = {
           entry: [
             {
@@ -641,7 +641,10 @@ describe('Channel Drivers', () => {
                 {
                   value: {
                     contacts: [
-                      { wa_id: '15551234567', profile: { name: 'Lina Haddad' } },
+                      {
+                        wa_id: '15551234567',
+                        profile: { name: 'Lina Haddad' },
+                      },
                     ],
                     messages: [
                       {

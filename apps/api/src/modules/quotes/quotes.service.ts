@@ -566,7 +566,9 @@ export class QuotesService {
     return {
       customerName: customer?.companyName || customer?.contactName || null,
       customerEmail: customer?.email || null,
-      paymentTerms: customer ? paymentTermsFromDays(customer.paymentTermsDays) : null,
+      paymentTerms: customer
+        ? paymentTermsFromDays(customer.paymentTermsDays)
+        : null,
       currency: currency.trim().toUpperCase(),
     };
   }

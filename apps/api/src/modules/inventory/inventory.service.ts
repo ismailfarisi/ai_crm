@@ -259,7 +259,9 @@ export class InventoryService {
         .filter((p) => wanted.has(p.materialId))
         .map((p) => [p.materialId, p]),
     );
-    const supplierIds = [...new Set([...priceFor.values()].map((p) => p.supplierId))];
+    const supplierIds = [
+      ...new Set([...priceFor.values()].map((p) => p.supplierId)),
+    ];
     const suppliers = supplierIds.length
       ? await this.dataSource.manager
           .getRepository(Supplier)

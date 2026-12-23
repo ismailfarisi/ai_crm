@@ -143,7 +143,11 @@ function makeWorld() {
       },
       catalog: {
         workCenters: {
-          press: { machineCostPerHour: 40, laborCostPerHour: 20, scrapPct: 0.1 },
+          press: {
+            machineCostPerHour: 40,
+            laborCostPerHour: 20,
+            scrapPct: 0.1,
+          },
           wrap: { machineCostPerHour: 0, laborCostPerHour: 18 },
         },
       },
@@ -407,7 +411,9 @@ describe('ProductionService.createFromSalesOrder', () => {
     const w = makeWorld();
     await planned(w);
     // The press has a 10% time allowance; the bench has none set.
-    expect(w.tables.WorkOrderOperation.map((o) => o.plannedScrapPct)).toEqual([0.1, 0]);
+    expect(w.tables.WorkOrderOperation.map((o) => o.plannedScrapPct)).toEqual([
+      0.1, 0,
+    ]);
     // 60 sheets at 5% and 40 at 10%: 100 planned over 93.51 needed.
     expect(w.tables.WorkOrderMaterial[0].plannedWastePct).toBe(0.0694);
   });
@@ -785,7 +791,13 @@ describe('ProductionService.complete', () => {
     const op = w.tables.WorkOrderOperation[0];
     await w.service.startOperation(tenantId, wo.id, op.id, 'u1');
     await expect(
-      w.service.complete(tenantId, wo.id, 'u1', { qtyCompleted: null, acceptShortIssue: true }, true),
+      w.service.complete(
+        tenantId,
+        wo.id,
+        'u1',
+        { qtyCompleted: null, acceptShortIssue: true },
+        true,
+      ),
     ).rejects.toThrow(/still running/);
   });
 
@@ -839,7 +851,13 @@ describe('ProductionService.complete', () => {
       true,
     );
     await expect(
-      w.service.complete(tenantId, wo.id, 'u1', { qtyCompleted: null, acceptShortIssue: true }, true),
+      w.service.complete(
+        tenantId,
+        wo.id,
+        'u1',
+        { qtyCompleted: null, acceptShortIssue: true },
+        true,
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -875,7 +893,13 @@ describe('ProductionService.complete', () => {
         { workOrderMaterialId: mat.id, qty: 50 },
         true,
       );
-      await w.service.complete(tenantId, wo.id, 'u2', { qtyCompleted: 50 }, true);
+      await w.service.complete(
+        tenantId,
+        wo.id,
+        'u2',
+        { qtyCompleted: 50 },
+        true,
+      );
       expect(wo.status).toBe('COMPLETE');
       expect(wo.shortIssue ?? null).toBeNull();
     });
@@ -947,7 +971,9 @@ describe('ProductionService.complete', () => {
           { qtyCompleted: null, backflush: true },
           true,
         ),
-      ).rejects.toThrow(/Not enough stock.*Greyboard \(100 sheet needed: Only 40 on hand\)/);
+      ).rejects.toThrow(
+        /Not enough stock.*Greyboard \(100 sheet needed: Only 40 on hand\)/,
+      );
       expect(wo.status).toBe('RELEASED');
     });
 
@@ -965,7 +991,11 @@ describe('ProductionService.complete', () => {
       expect(wo.shortIssue).toMatchObject({
         acceptedById: 'u2',
         materials: [
-          expect.objectContaining({ materialName: 'Greyboard', issued: 0, required: 100 }),
+          expect.objectContaining({
+            materialName: 'Greyboard',
+            issued: 0,
+            required: 100,
+          }),
         ],
       });
       expect(dto.shortIssue).toEqual(wo.shortIssue);
@@ -1379,7 +1409,13 @@ describe('ProductionService: work orders of a cancelled sales order', () => {
   it('refuses when a job is already complete', async () => {
     const w = makeWorld();
     const wo = await released(w);
-    await w.service.complete(tenantId, wo.id, 'u1', { qtyCompleted: null, acceptShortIssue: true }, true);
+    await w.service.complete(
+      tenantId,
+      wo.id,
+      'u1',
+      { qtyCompleted: null, acceptShortIssue: true },
+      true,
+    );
 
     await expect(
       w.service.cancelForSalesOrder(w.manager, tenantId, order(w), null),
@@ -1415,7 +1451,13 @@ describe('ProductionService: work orders of a cancelled sales order', () => {
       w.service.logTime(tenantId, wo.id, op.id, 'u1', 10),
     ).rejects.toThrow(/has been cancelled/);
     await expect(
-      w.service.complete(tenantId, wo.id, 'u1', { qtyCompleted: null, acceptShortIssue: true }, true),
+      w.service.complete(
+        tenantId,
+        wo.id,
+        'u1',
+        { qtyCompleted: null, acceptShortIssue: true },
+        true,
+      ),
     ).rejects.toThrow(/has been cancelled/);
 
     await w.service.stopOperation(tenantId, wo.id, op.id, false, 'u1');

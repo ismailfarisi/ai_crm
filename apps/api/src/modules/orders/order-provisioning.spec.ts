@@ -228,7 +228,12 @@ describe('provisionOrderForQuote', () => {
   it('makes any part billed on acceptance due on issue, but keeps the terms for an order billed in full (F7)', async () => {
     const w = makeWorld({
       billingSchedule: [
-        { kind: 'MILESTONE', label: 'Tooling', percent: 20, trigger: 'ON_APPROVAL' },
+        {
+          kind: 'MILESTONE',
+          label: 'Tooling',
+          percent: 20,
+          trigger: 'ON_APPROVAL',
+        },
         { kind: 'FINAL', label: 'Balance', percent: 80, trigger: 'MANUAL' },
       ],
     });
@@ -341,7 +346,13 @@ describe('provisionOrderForQuote', () => {
       deposit.amount,
     ]).toEqual([4000, 1000, 200, 4200]);
     expect(deposit.items[0]).toEqual(
-      expect.objectContaining({ quantity: 10, unitPrice: 1000, discount: 20, subtotal: 4000, taxRate: 5 }),
+      expect.objectContaining({
+        quantity: 10,
+        unitPrice: 1000,
+        discount: 20,
+        subtotal: 4000,
+        taxRate: 5,
+      }),
     );
     expectInvoiceAgrees(w, deposit);
 
@@ -409,7 +420,11 @@ describe('provisionOrderForQuote', () => {
 
     expect(invoice.subtotalAmount).toBe(4000);
     expect(invoice.items[0]).toEqual(
-      expect.objectContaining({ quantity: 10, unitPrice: 1000, subtotal: 4000 }),
+      expect.objectContaining({
+        quantity: 10,
+        unitPrice: 1000,
+        subtotal: 4000,
+      }),
     );
     expect(balance.subtotalAmount).toBe(4000);
     expectInvoiceAgrees(w, invoice);
@@ -635,9 +650,11 @@ describe('raiseStageInvoice', () => {
       );
 
       // 25 boxes at 1.00 + 20% never went out: 30.00 less than 840.
-      expect([invoice.subtotalAmount, invoice.taxAmount, invoice.amount]).toEqual([
-        675, 135, 810,
-      ]);
+      expect([
+        invoice.subtotalAmount,
+        invoice.taxAmount,
+        invoice.amount,
+      ]).toEqual([675, 135, 810]);
       expect(invoice.items).toEqual([
         expect.objectContaining({ quantity: 975, unitPrice: 1, subtotal: 675 }),
       ]);
@@ -673,8 +690,18 @@ describe('raiseStageInvoice', () => {
     it('bills a balance raised on the last delivery like any other stage when raised by hand', async () => {
       const w = makeWorld({
         billingSchedule: [
-          { kind: 'DEPOSIT', label: '50% deposit', percent: 50, trigger: 'ON_APPROVAL' },
-          { kind: 'FINAL', label: 'Balance on delivery', percent: 50, trigger: 'ON_FINAL_DELIVERY' },
+          {
+            kind: 'DEPOSIT',
+            label: '50% deposit',
+            percent: 50,
+            trigger: 'ON_APPROVAL',
+          },
+          {
+            kind: 'FINAL',
+            label: 'Balance on delivery',
+            percent: 50,
+            trigger: 'ON_FINAL_DELIVERY',
+          },
         ],
       });
       await provisionOrderForQuote(w.dataSource, w.ledger, tenantId, 'q1');

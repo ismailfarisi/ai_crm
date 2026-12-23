@@ -118,7 +118,9 @@ export class ProductionService {
    * ------------------------------------------------------------------ */
 
   async floorSummary(tenantId: string) {
-    const [result] = await this.workOrders.query<Array<{count: number; overdue: number; dueToday: number}>>(
+    const [result] = await this.workOrders.query<
+      Array<{ count: number; overdue: number; dueToday: number }>
+    >(
       `SELECT count(*)::int AS count,
         count(*) FILTER (WHERE due_date < $2)::int AS overdue,
         count(*) FILTER (WHERE due_date >= $2 AND due_date < $2::timestamptz + interval '24 hours')::int AS "dueToday"
@@ -405,7 +407,13 @@ export class ProductionService {
     const wo = await repo.save(
       repo.create({
         tenantId: p.tenantId,
-        woNumber: await formatTenantSequenceNumber(manager, p.tenantId, 'work_order_number', 'WO', number),
+        woNumber: await formatTenantSequenceNumber(
+          manager,
+          p.tenantId,
+          'work_order_number',
+          'WO',
+          number,
+        ),
         status: 'PLANNED',
         salesOrderId: p.order.id,
         salesOrderLineId: p.line.id,
@@ -722,13 +730,22 @@ export class ProductionService {
         for (const row of shortfall) {
           const mat = mats.find((m) => m.id === row.id)!;
           try {
-            await this.moveMaterial(manager, tenantId, wo, mat, row.short, actorId);
+            await this.moveMaterial(
+              manager,
+              tenantId,
+              wo,
+              mat,
+              row.short,
+              actorId,
+            );
             backflushed.push(row);
           } catch (err) {
             // The stock check throws before anything is written, so the
             // others can still be tried and every shortage named at once.
             if (!(err instanceof BadRequestException)) throw err;
-            outOfStock.push(`${row.materialName} (${row.short} ${row.uom.toLowerCase()} needed: ${err.message})`);
+            outOfStock.push(
+              `${row.materialName} (${row.short} ${row.uom.toLowerCase()} needed: ${err.message})`,
+            );
           }
         }
         if (outOfStock.length) {
@@ -790,13 +807,13 @@ export class ProductionService {
         completedById: actorId,
       };
       if (shortIssue) {
-        patch.shortIssue = shortIssue as QueryDeepPartialEntity<WorkOrderShortIssue>;
+        patch.shortIssue = shortIssue;
       }
       if (input.columnId) {
         patch.parameters = {
           ...(wo.parameters || {}),
           columnId: input.columnId,
-        } as QueryDeepPartialEntity<WorkOrder['parameters']>;
+        };
       }
       await manager
         .getRepository(WorkOrder)
@@ -911,7 +928,9 @@ export class ProductionService {
       throw new BadRequestException(
         `${order.orderNumber} cannot be cancelled: ${complete
           .map((wo) => wo.woNumber)
-          .join(', ')} ${complete.length === 1 ? 'is' : 'are'} already complete.`,
+          .join(
+            ', ',
+          )} ${complete.length === 1 ? 'is' : 'are'} already complete.`,
       );
     }
     const mats = live.length
@@ -988,16 +1007,14 @@ export class ProductionService {
         { workOrderId: wo.id, status: 'RUNNING' },
         { status: 'PAUSED', runningSince: null },
       );
-    await manager
-      .getRepository(WorkOrder)
-      .update(
-        { id: wo.id, tenantId },
-        {
-          status: 'CANCELLED',
-          cancelledAt: new Date(),
-          cancelReason: reason,
-        },
-      );
+    await manager.getRepository(WorkOrder).update(
+      { id: wo.id, tenantId },
+      {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancelReason: reason,
+      },
+    );
     await this.shopEvents?.emit('work_order.cancelled', tenantId, wo.id, {
       manager,
     });
@@ -1153,7 +1170,15 @@ export class ProductionService {
       if (!mat)
         throw new NotFoundException('That material is not on this work order');
 
-      await this.moveMaterial(manager, tenantId, wo, mat, input.qty, actorId, input.locationId);
+      await this.moveMaterial(
+        manager,
+        tenantId,
+        wo,
+        mat,
+        input.qty,
+        actorId,
+        input.locationId,
+      );
       if (input.qty > 0) await this.markInProgress(manager, wo);
     });
     return this.get(tenantId, id, canSeeCost);

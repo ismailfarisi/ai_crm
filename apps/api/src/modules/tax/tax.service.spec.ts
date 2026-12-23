@@ -706,31 +706,81 @@ describe('TaxService: voided invoices in the tax report and the VAT201', () => {
 });
 
 describe('TaxService.purchaseCodeForBill', () => {
-  const rc = { id: 'rc', code: 'RC', kind: 'PURCHASE', treatment: 'REVERSE_CHARGE', isReverseCharge: true, rate: 5, isActive: true };
-  const im = { id: 'im', code: 'IM', kind: 'PURCHASE', treatment: 'IMPORT_GOODS', isReverseCharge: true, rate: 5, isActive: true };
+  const rc = {
+    id: 'rc',
+    code: 'RC',
+    kind: 'PURCHASE',
+    treatment: 'REVERSE_CHARGE',
+    isReverseCharge: true,
+    rate: 5,
+    isActive: true,
+  };
+  const im = {
+    id: 'im',
+    code: 'IM',
+    kind: 'PURCHASE',
+    treatment: 'IMPORT_GOODS',
+    isReverseCharge: true,
+    rate: 5,
+    isActive: true,
+  };
   const service = (rows: any[], ruleCode: any) => {
     const svc = new TaxService(
-      { find: jest.fn(async ({ where }: any) => rows.filter((r) => Object.entries(where).every(([k, v]) => k === 'tenantId' || r[k] === v))) } as any,
-      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+      {
+        find: jest.fn(async ({ where }: any) =>
+          rows.filter((r) =>
+            Object.entries(where).every(
+              ([k, v]) => k === 'tenantId' || r[k] === v,
+            ),
+          ),
+        ),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
     );
     jest.spyOn(svc, 'purchaseCodeForSupplier').mockResolvedValue(ruleCode);
     return svc;
   };
 
   it('turns a reverse-charge default into the import code for goods', async () => {
-    await expect(service([rc, im], rc).purchaseCodeForBill(tenantId, 's', { goods: true })).resolves.toBe(im);
+    await expect(
+      service([rc, im], rc).purchaseCodeForBill(tenantId, 's', { goods: true }),
+    ).resolves.toBe(im);
   });
 
   it('keeps reverse charge for services, and when the tenant has no active import code', async () => {
-    await expect(service([rc, im], rc).purchaseCodeForBill(tenantId, 's', { goods: false })).resolves.toBe(rc);
     await expect(
-      service([rc, { ...im, isActive: false }], rc).purchaseCodeForBill(tenantId, 's', { goods: true }),
+      service([rc, im], rc).purchaseCodeForBill(tenantId, 's', {
+        goods: false,
+      }),
+    ).resolves.toBe(rc);
+    await expect(
+      service([rc, { ...im, isActive: false }], rc).purchaseCodeForBill(
+        tenantId,
+        's',
+        { goods: true },
+      ),
     ).resolves.toBe(rc);
   });
 
   it('leaves a code without a UAE treatment alone (EU reverse charge)', async () => {
-    const eu = { id: 'eu', code: 'RC', treatment: null, isReverseCharge: true, rate: 0 };
-    await expect(service([im], eu).purchaseCodeForBill(tenantId, 's', { goods: true })).resolves.toBe(eu);
+    const eu = {
+      id: 'eu',
+      code: 'RC',
+      treatment: null,
+      isReverseCharge: true,
+      rate: 0,
+    };
+    await expect(
+      service([im], eu).purchaseCodeForBill(tenantId, 's', { goods: true }),
+    ).resolves.toBe(eu);
   });
 });
 
@@ -745,8 +795,24 @@ describe('TaxService.vat201: imported goods and imported services', () => {
     new Date('2026-09-30T23:59:59Z'),
   ] as const;
   const codes = [
-    { id: 'im', tenantId, kind: 'PURCHASE', code: 'IM', rate: 5, isReverseCharge: true, treatment: 'IMPORT_GOODS' },
-    { id: 'rc', tenantId, kind: 'PURCHASE', code: 'RC', rate: 5, isReverseCharge: true, treatment: 'REVERSE_CHARGE' },
+    {
+      id: 'im',
+      tenantId,
+      kind: 'PURCHASE',
+      code: 'IM',
+      rate: 5,
+      isReverseCharge: true,
+      treatment: 'IMPORT_GOODS',
+    },
+    {
+      id: 'rc',
+      tenantId,
+      kind: 'PURCHASE',
+      code: 'RC',
+      rate: 5,
+      isReverseCharge: true,
+      treatment: 'REVERSE_CHARGE',
+    },
   ];
   const rows = (list: unknown[]) => ({
     find: jest.fn(async () => list),
@@ -777,13 +843,29 @@ describe('TaxService.vat201: imported goods and imported services', () => {
       } as any,
       rows([]) as any,
     );
-  const box = (v: { rows: Array<{ box: string; amount: number; vat: number }> }, n: string) =>
-    v.rows.find((r) => r.box === n)!;
+  const box = (
+    v: { rows: Array<{ box: string; amount: number; vat: number }> },
+    n: string,
+  ) => v.rows.find((r) => r.box === n)!;
 
   // CNY 2,000 of foil at 0.51: AED 1,020, self-assessed 5% = AED 51.
-  const goods = { id: 'b1', taxCodeId: 'im', subtotalAmount: 2000, taxAmount: 0, reverseChargeTax: 100, fxRate: 0.51 };
+  const goods = {
+    id: 'b1',
+    taxCodeId: 'im',
+    subtotalAmount: 2000,
+    taxAmount: 0,
+    reverseChargeTax: 100,
+    fxRate: 0.51,
+  };
   // USD 400 of design work at 3.6725: AED 1,469, self-assessed AED 73.45.
-  const service201 = { id: 'b2', taxCodeId: 'rc', subtotalAmount: 400, taxAmount: 0, reverseChargeTax: 20, fxRate: 3.6725 };
+  const service201 = {
+    id: 'b2',
+    taxCodeId: 'rc',
+    subtotalAmount: 400,
+    taxAmount: 0,
+    reverseChargeTax: 20,
+    fxRate: 3.6725,
+  };
 
   it('puts the goods in Box 6 in AED and the service in Box 3, both recovered in Box 10', async () => {
     const v = await service([goods, service201]).vat201(tenantId, ...quarter);

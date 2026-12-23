@@ -27,7 +27,12 @@ function setup(over: { foilOnHand?: number; noStock?: boolean } = {}) {
         receivedValueBase: 600, // 500 m at 1.20
       },
       // A free-text line carries no stock and takes no share.
-      { id: 'pol-fee', materialId: null, qtyReceived: 1, receivedValueBase: 50 },
+      {
+        id: 'pol-fee',
+        materialId: null,
+        qtyReceived: 1,
+        receivedValueBase: 50,
+      },
     ],
   };
   const receipts = [
@@ -37,8 +42,16 @@ function setup(over: { foilOnHand?: number; noStock?: boolean } = {}) {
       purchaseOrderId: 'po-1',
       locationId: 'loc-main',
       lines: [
-        { purchaseOrderLineId: 'pol-foil', qtyReceived: 1000, stockMovementId: 'm1' },
-        { purchaseOrderLineId: 'pol-ribbon', qtyReceived: 500, stockMovementId: 'm2' },
+        {
+          purchaseOrderLineId: 'pol-foil',
+          qtyReceived: 1000,
+          stockMovementId: 'm1',
+        },
+        {
+          purchaseOrderLineId: 'pol-ribbon',
+          qtyReceived: 500,
+          stockMovementId: 'm2',
+        },
       ],
     },
   ];
@@ -69,7 +82,9 @@ function setup(over: { foilOnHand?: number; noStock?: boolean } = {}) {
         case 'PurchaseOrder':
           return {
             findOne: async ({ where }: any) =>
-              where.id === order.id && where.tenantId === tenantId ? order : null,
+              where.id === order.id && where.tenantId === tenantId
+                ? order
+                : null,
           };
         case 'GoodsReceipt':
           return { find: async () => receipts };
@@ -123,7 +138,10 @@ describe('carryLandedCost', () => {
   it('spreads duty by received value and revalues what is still on the shelf', async () => {
     const { manager, stock, movements } = setup();
     // 240 of duty and freight: 180 for the foil (1,800 of 2,400), 60 for the ribbon.
-    const result = await carryLandedCost(manager, { ...params, amountBase: 240 });
+    const result = await carryLandedCost(manager, {
+      ...params,
+      amountBase: 240,
+    });
 
     // Foil: 400 of 1,000 left, so 72 stays in stock (0.18 a metre) and 108
     // belongs to foil already used. Ribbon: all on hand, 60 over 500 m.
@@ -146,7 +164,9 @@ describe('carryLandedCost', () => {
       referenceType: 'SUPPLIER_BILL',
       referenceId: 'bill-9',
     });
-    expect(movements[0].note).toBe('Landed cost from BILL-2026-0009 on PO-2026-0007');
+    expect(movements[0].note).toBe(
+      'Landed cost from BILL-2026-0009 on PO-2026-0007',
+    );
   });
 
   it('locks stock in material order', async () => {
@@ -157,7 +177,10 @@ describe('carryLandedCost', () => {
 
   it('expenses it all when the goods have all been used', async () => {
     const { manager, stock, movements } = setup({ foilOnHand: 0 });
-    const result = await carryLandedCost(manager, { ...params, amountBase: 180 * (2400 / 1800) });
+    const result = await carryLandedCost(manager, {
+      ...params,
+      amountBase: 180 * (2400 / 1800),
+    });
     expect(stock[0].avgUnitCost).toBe(1.8);
     expect(movements.map((m) => m.materialId)).toEqual(['mat-ribbon']);
     expect(result.toStock + result.toCostOfSales).toBe(240);
@@ -166,16 +189,21 @@ describe('carryLandedCost', () => {
 
   it('expenses it when there is no stock row to carry it', async () => {
     const { manager, movements } = setup({ noStock: true });
-    const result = await carryLandedCost(manager, { ...params, amountBase: 100 });
+    const result = await carryLandedCost(manager, {
+      ...params,
+      amountBase: 100,
+    });
     expect(result).toMatchObject({ toStock: 0, toCostOfSales: 100 });
     expect(movements).toHaveLength(0);
   });
 
   it('refuses an order with nothing received', async () => {
     const { manager } = setup();
-    const order = await manager.getRepository({ name: 'PurchaseOrder' }).findOne({
-      where: { id: 'po-1', tenantId },
-    });
+    const order = await manager
+      .getRepository({ name: 'PurchaseOrder' })
+      .findOne({
+        where: { id: 'po-1', tenantId },
+      });
     order.lines.forEach((l: any) => {
       l.qtyReceived = 0;
       l.receivedValueBase = 0;

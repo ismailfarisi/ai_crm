@@ -694,12 +694,24 @@ describe('PurchaseOrderLifecycleService', () => {
 
     it('refuses to submit, approve or send a USD order with no USD rate', async () => {
       for (const [status, act] of [
-        ['DRAFT', (svc: PurchaseOrderLifecycleService) =>
-          svc.submit(tenantId, 'po-1', { userId: raiser, permissions: ALL })],
-        ['AWAITING_APPROVAL', (svc: PurchaseOrderLifecycleService) =>
-          svc.approve(tenantId, 'po-1', { userId: approver, permissions: ALL })],
-        ['APPROVED', (svc: PurchaseOrderLifecycleService) =>
-          svc.markSent(tenantId, 'po-1')],
+        [
+          'DRAFT',
+          (svc: PurchaseOrderLifecycleService) =>
+            svc.submit(tenantId, 'po-1', { userId: raiser, permissions: ALL }),
+        ],
+        [
+          'AWAITING_APPROVAL',
+          (svc: PurchaseOrderLifecycleService) =>
+            svc.approve(tenantId, 'po-1', {
+              userId: approver,
+              permissions: ALL,
+            }),
+        ],
+        [
+          'APPROVED',
+          (svc: PurchaseOrderLifecycleService) =>
+            svc.markSent(tenantId, 'po-1'),
+        ],
       ] as const) {
         const { service, order, inventory } = makeService({
           order: { status, currency: 'USD' },

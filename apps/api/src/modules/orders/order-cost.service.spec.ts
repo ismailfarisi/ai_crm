@@ -21,8 +21,22 @@ describe('OrderCostService bought-in cost', () => {
     fxRate: 1,
   };
   const lines = [
-    { billId: 'bill-1', purchaseOrderLineId: null, landedCostPurchaseOrderId: null, description: 'Delivery to site', qty: 1, lineTotal: 200 },
-    { billId: 'bill-1', purchaseOrderLineId: null, landedCostPurchaseOrderId: 'po-9', description: 'Customs duty', qty: 1, lineTotal: 120 },
+    {
+      billId: 'bill-1',
+      purchaseOrderLineId: null,
+      landedCostPurchaseOrderId: null,
+      description: 'Delivery to site',
+      qty: 1,
+      lineTotal: 200,
+    },
+    {
+      billId: 'bill-1',
+      purchaseOrderLineId: null,
+      landedCostPurchaseOrderId: 'po-9',
+      description: 'Customs duty',
+      qty: 1,
+      lineTotal: 120,
+    },
   ];
   const manager: any = {
     getRepository: (entity: any) => ({
@@ -40,11 +54,20 @@ describe('OrderCostService bought-in cost', () => {
   };
 
   it('counts the delivery charge but not the duty that went into stock', async () => {
-    const service = new OrderCostService({} as any, {} as any, {} as any, {} as any);
+    const service = new OrderCostService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
     const result = await (service as any).boughtIn(manager, tenantId, 'so-1');
     expect(result.counted).toBe(200);
     expect(result.sources).toEqual([
-      expect.objectContaining({ kind: 'SUPPLIER_BILL', description: 'Delivery to site', counted: 200 }),
+      expect.objectContaining({
+        kind: 'SUPPLIER_BILL',
+        description: 'Delivery to site',
+        counted: 200,
+      }),
     ]);
   });
 });

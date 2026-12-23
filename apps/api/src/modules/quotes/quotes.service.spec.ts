@@ -93,7 +93,7 @@ describe('QuotesService', () => {
         }),
         where: jest.fn(() => qb),
         andWhere: jest.fn(() => qb),
-        getOne: jest.fn(() => quoteRepo.findOne!({} as any)),
+        getOne: jest.fn(() => quoteRepo.findOne!({})),
       };
       return qb;
     }) as any;
@@ -221,7 +221,7 @@ describe('QuotesService', () => {
       orgRepo as unknown as Repository<Organization>,
       documentTemplatesService as unknown as DocumentTemplatesService,
       pdfRenderer as unknown as DocumentPdfRendererService,
-      eventBus as any,
+      eventBus,
     );
   });
 
@@ -371,9 +371,15 @@ describe('QuotesService', () => {
         id: tenantId,
         baseCurrency: 'SAR',
       });
-      await service.createQuote(tenantId, { title: 'No customer', items: sampleItems });
+      await service.createQuote(tenantId, {
+        title: 'No customer',
+        items: sampleItems,
+      });
       expect(quoteRepo.create).toHaveBeenLastCalledWith(
-        expect.objectContaining({ currency: 'SAR', customerName: 'General Customer' }),
+        expect.objectContaining({
+          currency: 'SAR',
+          customerName: 'General Customer',
+        }),
       );
     });
 
@@ -561,7 +567,7 @@ describe('QuotesService', () => {
           orgRepo as unknown as Repository<Organization>,
           documentTemplatesService as unknown as DocumentTemplatesService,
           pdfRenderer as unknown as DocumentPdfRendererService,
-          eventBus as any,
+          eventBus,
           undefined,
           undefined,
           { draftFromText } as any,
@@ -734,7 +740,10 @@ describe('QuotesService', () => {
         costingService.getPolicy.mockResolvedValue({
           defaultBillingPreset: 'deposit-50-delivery',
         });
-        await service.createQuote(tenantId, { title: 'Chat quote', items: sampleItems });
+        await service.createQuote(tenantId, {
+          title: 'Chat quote',
+          items: sampleItems,
+        });
         const saved = quoteRepo.create.mock.calls.at(-1)[0];
         expect(
           saved.billingSchedule.map((s: any) => [s.kind, s.percent, s.trigger]),
@@ -753,11 +762,20 @@ describe('QuotesService', () => {
           items: sampleItems,
           billingSchedule: null,
         });
-        expect(quoteRepo.create.mock.calls.at(-1)[0].billingSchedule).toBeNull();
+        expect(
+          quoteRepo.create.mock.calls.at(-1)[0].billingSchedule,
+        ).toBeNull();
 
-        costingService.getPolicy.mockResolvedValue({ defaultBillingPreset: 'full' });
-        await service.createQuote(tenantId, { title: 'API quote', items: sampleItems });
-        expect(quoteRepo.create.mock.calls.at(-1)[0].billingSchedule).toBeNull();
+        costingService.getPolicy.mockResolvedValue({
+          defaultBillingPreset: 'full',
+        });
+        await service.createQuote(tenantId, {
+          title: 'API quote',
+          items: sampleItems,
+        });
+        expect(
+          quoteRepo.create.mock.calls.at(-1)[0].billingSchedule,
+        ).toBeNull();
       });
     });
   });
@@ -1030,7 +1048,7 @@ describe('QuotesService', () => {
         });
 
         await expect(
-          service.updateQuote(tenantId, quoteId, { status } as any),
+          service.updateQuote(tenantId, quoteId, { status }),
         ).rejects.toBeInstanceOf(BadRequestException);
         expect(quoteRepo.save).not.toHaveBeenCalled();
       },
@@ -1047,7 +1065,7 @@ describe('QuotesService', () => {
       await expect(
         service.updateQuote(tenantId, quoteId, {
           status: QuoteStatus.DRAFT,
-        } as any),
+        }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
@@ -1096,7 +1114,7 @@ describe('QuotesService', () => {
       const saved = await service.updateQuote(
         tenantId,
         quoteId,
-        { items: [line(6)], status: QuoteStatus.APPROVED } as any,
+        { items: [line(6)], status: QuoteStatus.APPROVED },
         'manager-1',
       );
 
@@ -1489,9 +1507,7 @@ describe('QuotesService', () => {
             },
           ],
         ])('waits when the quote is %s', async (_label, overrides) => {
-          quoteRepo.findOne = jest
-            .fn()
-            .mockResolvedValue(pending(overrides as Partial<Quote>));
+          quoteRepo.findOne = jest.fn().mockResolvedValue(pending(overrides));
 
           await expect(
             service.provisionAcceptedQuote(tenantId, quoteId),
@@ -1570,7 +1586,10 @@ describe('QuotesService', () => {
 
           const preview = await service.evaluateQuote(tenantId, quoteId);
           expect(preview.violations).toEqual([
-            expect.objectContaining({ code: 'MARGIN_BELOW_FLOOR', blocking: false }),
+            expect.objectContaining({
+              code: 'MARGIN_BELOW_FLOOR',
+              blocking: false,
+            }),
           ]);
 
           const res = await service.sendSignal(
@@ -1875,7 +1894,7 @@ describe('QuotesService', () => {
         totalAmount: 0,
         currency: 'AED',
         createdAt: new Date('2026-01-01'),
-      } as unknown as Quote);
+      });
 
       await service.getPdf(tenantId, quoteId);
 

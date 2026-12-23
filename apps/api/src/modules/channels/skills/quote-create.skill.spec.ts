@@ -210,7 +210,11 @@ describe('QuoteCreateSkill', () => {
 
     it('links the one customer the name matches', async () => {
       lookup.matchByName.mockResolvedValue([
-        { id: 'cust-1', companyName: 'Example Gifts LLC', email: 'buyer@example.test' },
+        {
+          id: 'cust-1',
+          companyName: 'Example Gifts LLC',
+          email: 'buyer@example.test',
+        },
       ]);
       const res = await linked().resolve(slots, ctx);
       expect(res).toMatchObject({
@@ -221,7 +225,10 @@ describe('QuoteCreateSkill', () => {
           customerEmail: 'buyer@example.test',
         },
       });
-      expect(quotesService.newQuoteDefaults).toHaveBeenCalledWith('org-uuid-1', 'cust-1');
+      expect(quotesService.newQuoteDefaults).toHaveBeenCalledWith(
+        'org-uuid-1',
+        'cust-1',
+      );
 
       quotesService.createQuote = jest.fn().mockResolvedValue({
         id: 'q1',
@@ -233,7 +240,10 @@ describe('QuoteCreateSkill', () => {
       if (res.kind === 'resolved') await linked().execute(res.value, ctx);
       expect(quotesService.createQuote).toHaveBeenCalledWith(
         'org-uuid-1',
-        expect.objectContaining({ customerId: 'cust-1', customerEmail: 'buyer@example.test' }),
+        expect.objectContaining({
+          customerId: 'cust-1',
+          customerEmail: 'buyer@example.test',
+        }),
       );
     });
 
@@ -263,7 +273,9 @@ describe('QuoteCreateSkill', () => {
       lookup.matchByName.mockResolvedValue([
         { id: 'cust-1', companyName: 'Example Gifts LLC', email: null },
       ]);
-      lookup.ownedToolingIds.mockResolvedValue(['11111111-1111-4111-8111-111111111111']);
+      lookup.ownedToolingIds.mockResolvedValue([
+        '11111111-1111-4111-8111-111111111111',
+      ]);
       const rfq = {
         context: jest.fn().mockResolvedValue({
           playbook: DEFAULT_QUOTING_PLAYBOOK,
@@ -319,7 +331,9 @@ describe('QuoteCreateSkill', () => {
       expect(res).toMatchObject({
         kind: 'resolved',
         value: {
-          lines: [{ toolingAlreadyOwned: ['11111111-1111-4111-8111-111111111111'] }],
+          lines: [
+            { toolingAlreadyOwned: ['11111111-1111-4111-8111-111111111111'] },
+          ],
         },
       });
     });

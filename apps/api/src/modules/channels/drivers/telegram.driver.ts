@@ -249,13 +249,14 @@ export function telegramSenderName(from: any): string {
 }
 
 /** First and last name as the user set them, when they set a first name. */
-export function telegramNameParts(
-  from: any,
-): { senderNameParts?: { firstName: string; lastName?: string } } {
+export function telegramNameParts(from: unknown): {
+  senderNameParts?: { firstName: string; lastName?: string };
+} {
   const part = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  const firstName = part(from?.first_name);
+  const who = (from ?? {}) as { first_name?: unknown; last_name?: unknown };
+  const firstName = part(who.first_name);
   if (!firstName) return {};
-  const lastName = part(from?.last_name);
+  const lastName = part(who.last_name);
   return {
     senderNameParts: { firstName, ...(lastName ? { lastName } : {}) },
   };

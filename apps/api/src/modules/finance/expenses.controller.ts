@@ -168,7 +168,9 @@ export class ExpensesController {
       claim.employeeId !== user.id &&
       !user.permissions.includes(PERMISSIONS.EXPENSE_APPROVE)
     ) {
-      throw new ForbiddenException('You can only edit your own expense claims.');
+      throw new ForbiddenException(
+        'You can only edit your own expense claims.',
+      );
     }
     await this.receipts.assertReceiptUrl(
       user.organizationId,

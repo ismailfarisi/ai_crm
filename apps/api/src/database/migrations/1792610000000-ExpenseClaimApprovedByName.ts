@@ -9,9 +9,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * signed-in approver's user id, so the name shown beside it is kept here.
  * Claims approved before this have no name (null).
  */
-export class ExpenseClaimApprovedByName1792610000000
-  implements MigrationInterface
-{
+export class ExpenseClaimApprovedByName1792610000000 implements MigrationInterface {
   name = 'ExpenseClaimApprovedByName1792610000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

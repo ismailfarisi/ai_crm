@@ -416,7 +416,10 @@ describe('ChannelCommandService', () => {
         aiError: new AiNotConfiguredException('nope'),
       });
 
-      const proposed = await send(service, 'reject QT-2026-0004: price too low');
+      const proposed = await send(
+        service,
+        'reject QT-2026-0004: price too low',
+      );
       expect(proposed.reply?.body).toContain('Reject quote QT-2026-0004');
       expect(proposed.reply?.body).toContain('price too low');
       expect(quotesService.sendSignal).not.toHaveBeenCalled();
@@ -473,7 +476,9 @@ describe('ChannelCommandService', () => {
     });
 
     it('turns on chat approval alerts and says so', async () => {
-      const prefs = { turnOnChatForNewLink: jest.fn().mockResolvedValue('ENABLED') };
+      const prefs = {
+        turnOnChatForNewLink: jest.fn().mockResolvedValue('ENABLED'),
+      };
       const { service } = makeService({
         linkCodes: [code()],
         moduleRef: { get: jest.fn().mockReturnValue(prefs) },
@@ -953,8 +958,14 @@ describe('ChannelCommandService', () => {
 
 describe('parsePlainQuoteCommand', () => {
   it.each([
-    ['approve QT-2026-0005', { action: 'APPROVE', quoteNumber: 'QT-2026-0005' }],
-    ['Approve quote QT-2026-0005.', { action: 'APPROVE', quoteNumber: 'QT-2026-0005' }],
+    [
+      'approve QT-2026-0005',
+      { action: 'APPROVE', quoteNumber: 'QT-2026-0005' },
+    ],
+    [
+      'Approve quote QT-2026-0005.',
+      { action: 'APPROVE', quoteNumber: 'QT-2026-0005' },
+    ],
     ['reject Q/26/17', { action: 'REJECT', quoteNumber: 'Q/26/17' }],
     [
       'reject QT-2026-0005: too thin',

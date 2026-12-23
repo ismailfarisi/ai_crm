@@ -531,11 +531,32 @@ describe('spread lines', () => {
     const saved: any[] = [];
     const { service } = makeService({
       savedSchedules: saved,
-      bill: draftBill({ lines: [{ id: 'l1', description: 'Lease', qty: 1, unitCost: 120000, lineTotal: 120000, category: 'Rent & premises', servicePeriodStart: '2026-01-01', servicePeriodEnd: '2026-12-31', purchaseOrderLineId: null, orderUnitCost: null }] }),
+      bill: draftBill({
+        lines: [
+          {
+            id: 'l1',
+            description: 'Lease',
+            qty: 1,
+            unitCost: 120000,
+            lineTotal: 120000,
+            category: 'Rent & premises',
+            servicePeriodStart: '2026-01-01',
+            servicePeriodEnd: '2026-12-31',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+        ],
+      }),
     });
     await service.approve(tenantId, 'bill-1', approver);
     expect(saved).toEqual([
-      expect.objectContaining({ billLineId: 'l1', expenseRole: 'RENT', totalBase: 120000, firstMonth: '2026-01-01', months: 12 }),
+      expect.objectContaining({
+        billLineId: 'l1',
+        expenseRole: 'RENT',
+        totalBase: 120000,
+        firstMonth: '2026-01-01',
+        months: 12,
+      }),
     ]);
   });
 
@@ -544,7 +565,23 @@ describe('spread lines', () => {
     const { service } = makeService({
       savedSchedules: saved,
       fxRate: 3.6725,
-      bill: draftBill({ currency: 'USD', lines: [{ id: 'l1', description: 'Policy', qty: 1, unitCost: 1000, lineTotal: 1000, category: 'Insurance', servicePeriodStart: '2026-01-01', servicePeriodEnd: '2026-06-30', purchaseOrderLineId: null, orderUnitCost: null }] }),
+      bill: draftBill({
+        currency: 'USD',
+        lines: [
+          {
+            id: 'l1',
+            description: 'Policy',
+            qty: 1,
+            unitCost: 1000,
+            lineTotal: 1000,
+            category: 'Insurance',
+            servicePeriodStart: '2026-01-01',
+            servicePeriodEnd: '2026-06-30',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+        ],
+      }),
     });
     await service.approve(tenantId, 'bill-1', approver);
     expect(saved[0].totalBase).toBe(3672.5);
@@ -554,7 +591,22 @@ describe('spread lines', () => {
     const saved: any[] = [];
     const { service } = makeService({
       savedSchedules: saved,
-      bill: draftBill({ lines: [{ id: 'l1', description: 'Rent Mar', qty: 1, unitCost: 10000, lineTotal: 10000, category: 'Rent & premises', servicePeriodStart: '2026-03-01', servicePeriodEnd: '2026-03-31', purchaseOrderLineId: null, orderUnitCost: null }] }),
+      bill: draftBill({
+        lines: [
+          {
+            id: 'l1',
+            description: 'Rent Mar',
+            qty: 1,
+            unitCost: 10000,
+            lineTotal: 10000,
+            category: 'Rent & premises',
+            servicePeriodStart: '2026-03-01',
+            servicePeriodEnd: '2026-03-31',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+        ],
+      }),
     });
     await service.approve(tenantId, 'bill-1', approver);
     expect(saved).toHaveLength(0);
@@ -567,13 +619,37 @@ describe('spread lines', () => {
       bill: draftBill({
         lines: [
           // An ordinary expense whose category happens to read "Prepaid expenses", posted first.
-          { id: 'l0', description: 'Odd label', qty: 1, unitCost: 500, lineTotal: 500, category: 'Prepaid expenses', servicePeriodStart: null, servicePeriodEnd: null, purchaseOrderLineId: null, orderUnitCost: null },
-          { id: 'l1', description: 'Lease', qty: 1, unitCost: 1200, lineTotal: 1200, category: 'Rent & premises', servicePeriodStart: '2026-01-01', servicePeriodEnd: '2026-12-31', purchaseOrderLineId: null, orderUnitCost: null },
+          {
+            id: 'l0',
+            description: 'Odd label',
+            qty: 1,
+            unitCost: 500,
+            lineTotal: 500,
+            category: 'Prepaid expenses',
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+          {
+            id: 'l1',
+            description: 'Lease',
+            qty: 1,
+            unitCost: 1200,
+            lineTotal: 1200,
+            category: 'Rent & premises',
+            servicePeriodStart: '2026-01-01',
+            servicePeriodEnd: '2026-12-31',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
         ],
       }),
     });
     await service.approve(tenantId, 'bill-1', approver);
-    expect(saved).toEqual([expect.objectContaining({ billLineId: 'l1', totalBase: 1200 })]);
+    expect(saved).toEqual([
+      expect.objectContaining({ billLineId: 'l1', totalBase: 1200 }),
+    ]);
   });
 
   it('keeps schedule totals equal to the combined prepaid debit', async () => {
@@ -583,11 +659,38 @@ describe('spread lines', () => {
       fxRate: 3.6725,
       bill: draftBill({
         currency: 'USD',
-        lines: [{ id: 'l1', description: 'A', qty: 1, unitCost: 0.13, lineTotal: 0.13, category: 'Insurance', servicePeriodStart: '2026-01-01', servicePeriodEnd: '2026-06-30', purchaseOrderLineId: null, orderUnitCost: null }, { id: 'l2', description: 'B', qty: 1, unitCost: 0.13, lineTotal: 0.13, category: 'Insurance', servicePeriodStart: '2026-01-01', servicePeriodEnd: '2026-06-30', purchaseOrderLineId: null, orderUnitCost: null }],
+        lines: [
+          {
+            id: 'l1',
+            description: 'A',
+            qty: 1,
+            unitCost: 0.13,
+            lineTotal: 0.13,
+            category: 'Insurance',
+            servicePeriodStart: '2026-01-01',
+            servicePeriodEnd: '2026-06-30',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+          {
+            id: 'l2',
+            description: 'B',
+            qty: 1,
+            unitCost: 0.13,
+            lineTotal: 0.13,
+            category: 'Insurance',
+            servicePeriodStart: '2026-01-01',
+            servicePeriodEnd: '2026-06-30',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+        ],
       }),
     });
     await service.approve(tenantId, 'bill-1', approver);
-    const debit = out.journal[0].lines.find((l: any) => l.accountName === 'Prepaid expenses').debit;
+    const debit = out.journal[0].lines.find(
+      (l: any) => l.accountName === 'Prepaid expenses',
+    ).debit;
     const sum = saved.reduce((t, r) => t + r.totalBase, 0);
     expect(saved).toHaveLength(2);
     expect(Math.round(sum * 100)).toBe(Math.round(debit * 100));
@@ -689,9 +792,15 @@ describe('PayablesService.list search', () => {
       expect(branch).toMatchObject({ tenantId, status: 'APPROVED' });
     }
     const searched = where.map((b: any) =>
-      Object.keys(b).find((k) => !['tenantId', 'deletedAt', 'status'].includes(k)),
+      Object.keys(b).find(
+        (k) => !['tenantId', 'deletedAt', 'status'].includes(k),
+      ),
     );
-    expect(searched).toEqual(['billNumber', 'supplierInvoiceNumber', 'supplierName']);
+    expect(searched).toEqual([
+      'billNumber',
+      'supplierInvoiceNumber',
+      'supplierName',
+    ]);
     expect(where[2].supplierName.value).toBe('%paper%');
   });
 
@@ -730,7 +839,10 @@ describe('PayablesService.list sorting', () => {
 
   it('keeps newest bill date first by default, with the id breaking ties', async () => {
     const order = await orderFor({});
-    expect(order).toEqual({ billDate: { direction: 'DESC', nulls: 'LAST' }, id: 'ASC' });
+    expect(order).toEqual({
+      billDate: { direction: 'DESC', nulls: 'LAST' },
+      id: 'ASC',
+    });
     expect(Object.keys(order)).toEqual(['billDate', 'id']);
   });
 
@@ -739,7 +851,9 @@ describe('PayablesService.list sorting', () => {
       dueDate: { direction: 'ASC', nulls: 'LAST' },
       id: 'ASC',
     });
-    expect(await orderFor({ sortBy: 'supplierName', sortOrder: 'DESC' })).toMatchObject({
+    expect(
+      await orderFor({ sortBy: 'supplierName', sortOrder: 'DESC' }),
+    ).toMatchObject({
       supplierName: { direction: 'DESC' },
     });
   });
@@ -806,7 +920,12 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
       filtered([]) as any,
       filtered([]) as any,
       filtered([
-        { id: tenantId, country: 'AE', taxId: '100123456700003', baseCurrency: 'AED' },
+        {
+          id: tenantId,
+          country: 'AE',
+          taxId: '100123456700003',
+          baseCurrency: 'AED',
+        },
       ]) as any,
       filtered([]) as any,
     );
@@ -854,7 +973,7 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
             servicePeriodEnd: null,
           },
         ],
-      }) as any,
+      }),
     );
     expect(created.taxCodeId).toBe('purchase-im');
   });
@@ -877,7 +996,7 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
             servicePeriodEnd: null,
           },
         ],
-      }) as any,
+      }),
     );
     expect(created.taxCodeId).toBe('purchase-rc');
   });
@@ -914,7 +1033,7 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
             servicePeriodEnd: null,
           },
         ],
-      }) as any,
+      }),
     );
     expect(created.taxCodeId).toBe('purchase-rc');
   });
@@ -949,7 +1068,7 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
             servicePeriodEnd: null,
           },
         ],
-      }) as any,
+      }),
     );
     // A service, not the goods: Box 3, never Box 6.
     expect(created.taxCodeId).toBe('purchase-rc');
@@ -958,7 +1077,11 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
 
   it('self-assesses an IM bill on approval, and the VAT201 puts it in Box 6 with the input in Box 10', async () => {
     const im = codes.find((c) => c.id === 'purchase-im');
-    const { service, bill: draft, saved } = makeService({
+    const {
+      service,
+      bill: draft,
+      saved,
+    } = makeService({
       taxCode: im,
       bill: draftBill({
         currency: 'AED',
@@ -979,7 +1102,10 @@ describe('default tax code on a foreign supplier bill (UAE)', () => {
     });
     draft.subtotalAmount = 210;
     draft.totalAmount = 210;
-    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+    await service.approve(tenantId, 'bill-1', {
+      userId: 'u',
+      permissions: ALL,
+    });
     expect(draft.reverseChargeTax).toBe(10.5);
     const names = saved.journal[0].lines.map((l: any) => l.accountName);
     expect(names).toEqual(
@@ -1054,14 +1180,16 @@ describe('landed cost on a bill', () => {
 
   it('applies the bill-level order to every unordered line that names none', async () => {
     const { service, manager } = makeService();
-    withOrders(manager, [{ id: landedPo, poNumber: 'PO-7', status: 'RECEIVED' }]);
+    withOrders(manager, [
+      { id: landedPo, poNumber: 'PO-7', status: 'RECEIVED' },
+    ]);
     const created = await service.create(
       tenantId,
       'u',
       forwarderBill({
         landedCostPurchaseOrderId: landedPo,
         lines: [charge('Customs duty', 120), charge('Sea freight', 300)],
-      }) as any,
+      }),
     );
     expect(created.lines.map((l: any) => l.landedCostPurchaseOrderId)).toEqual([
       landedPo,
@@ -1077,8 +1205,12 @@ describe('landed cost on a bill', () => {
         tenantId,
         'u',
         forwarderBill({
-          lines: [charge('Customs duty', 120, { landedCostPurchaseOrderId: landedPo })],
-        }) as any,
+          lines: [
+            charge('Customs duty', 120, {
+              landedCostPurchaseOrderId: landedPo,
+            }),
+          ],
+        }),
       ),
     ).rejects.toThrow(/PO-7 is draft/);
   });
@@ -1091,8 +1223,12 @@ describe('landed cost on a bill', () => {
         tenantId,
         'u',
         forwarderBill({
-          lines: [charge('Customs duty', 120, { landedCostPurchaseOrderId: landedPo })],
-        }) as any,
+          lines: [
+            charge('Customs duty', 120, {
+              landedCostPurchaseOrderId: landedPo,
+            }),
+          ],
+        }),
       ),
     ).rejects.toThrow(/not found/);
   });
@@ -1109,22 +1245,41 @@ describe('landed cost on a bill', () => {
         subtotalAmount: 470,
         totalAmount: 470,
         lines: [
-          { ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 },
-          { ...charge('Sea freight', 300), landedCostPurchaseOrderId: landedPo, lineTotal: 300 },
+          {
+            ...charge('Customs duty', 120),
+            landedCostPurchaseOrderId: landedPo,
+            lineTotal: 120,
+          },
+          {
+            ...charge('Sea freight', 300),
+            landedCostPurchaseOrderId: landedPo,
+            lineTotal: 300,
+          },
           { ...charge('Documentation fee', 50), lineTotal: 50 },
         ],
       }),
     });
 
-    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+    await service.approve(tenantId, 'bill-1', {
+      userId: 'u',
+      permissions: ALL,
+    });
 
     const [billEntry, landedEntry] = saved.journal;
-    const lines = billEntry.lines.map((l: any) => `${l.role}:${l.accountName}:${l.debit}/${l.credit}`);
-    expect(lines).toEqual([
-      'INVENTORY:Landed cost:420/0',
-      'OTHER_EXPENSE:Other:50/0',
-      'ACCOUNTS_PAYABLE:Accounts payable:0/470',
-    ].map((l) => (l.startsWith('OTHER_EXPENSE') ? expect.stringMatching(/:Other:50\/0$/) : l)));
+    const lines = billEntry.lines.map(
+      (l: any) => `${l.role}:${l.accountName}:${l.debit}/${l.credit}`,
+    );
+    expect(lines).toEqual(
+      [
+        'INVENTORY:Landed cost:420/0',
+        'OTHER_EXPENSE:Other:50/0',
+        'ACCOUNTS_PAYABLE:Accounts payable:0/470',
+      ].map((l) =>
+        l.startsWith('OTHER_EXPENSE')
+          ? expect.stringMatching(/:Other:50\/0$/)
+          : l,
+      ),
+    );
 
     expect(carryLandedCost).toHaveBeenCalledWith(
       expect.anything(),
@@ -1149,7 +1304,10 @@ describe('landed cost on a bill', () => {
       .reduce((t: number, l: any) => t + l.debit - l.credit, 0);
     expect(inventory).toBe(168);
     for (const entry of saved.journal) {
-      const d = entry.lines.reduce((t: number, l: any) => t + l.debit - l.credit, 0);
+      const d = entry.lines.reduce(
+        (t: number, l: any) => t + l.debit - l.credit,
+        0,
+      );
       expect(Math.round(d * 100)).toBe(0);
     }
   });
@@ -1164,10 +1322,19 @@ describe('landed cost on a bill', () => {
       bill: draftBill({
         subtotalAmount: 120,
         totalAmount: 120,
-        lines: [{ ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 }],
+        lines: [
+          {
+            ...charge('Customs duty', 120),
+            landedCostPurchaseOrderId: landedPo,
+            lineTotal: 120,
+          },
+        ],
       }),
     });
-    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+    await service.approve(tenantId, 'bill-1', {
+      userId: 'u',
+      permissions: ALL,
+    });
     expect(saved.journal).toHaveLength(1);
   });
 
@@ -1179,7 +1346,13 @@ describe('landed cost on a bill', () => {
       bill: draftBill({
         subtotalAmount: 120,
         totalAmount: 120,
-        lines: [{ ...charge('Customs duty', 120), landedCostPurchaseOrderId: landedPo, lineTotal: 120 }],
+        lines: [
+          {
+            ...charge('Customs duty', 120),
+            landedCostPurchaseOrderId: landedPo,
+            lineTotal: 120,
+          },
+        ],
       }),
     });
     await expect(

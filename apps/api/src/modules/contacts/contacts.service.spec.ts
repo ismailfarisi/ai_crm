@@ -477,9 +477,9 @@ describe('ContactsService.list board counts', () => {
     );
 
     expect(result.statusCounts).toMatchObject({ lead: 30, customer: 15 });
-    expect(
-      Object.values(result.statusCounts).reduce((a, b) => a + b, 0),
-    ).toBe(45);
+    expect(Object.values(result.statusCounts).reduce((a, b) => a + b, 0)).toBe(
+      45,
+    );
     expect(result.items).toHaveLength(2);
     // Grouped by status over the same filters as the page.
     expect(calls.some((c) => c.method === 'groupBy')).toBe(true);

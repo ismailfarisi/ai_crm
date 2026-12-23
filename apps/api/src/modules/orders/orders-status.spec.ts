@@ -541,7 +541,13 @@ describe('OrdersService — unbilled amount and closing', () => {
     const { service } = build({
       status: 'IN_PRODUCTION',
       stages: [
-        stage({ id: 's1', sequence: 1, kind: 'DEPOSIT', trigger: 'ON_APPROVAL', invoiceId: 'i1' }),
+        stage({
+          id: 's1',
+          sequence: 1,
+          kind: 'DEPOSIT',
+          trigger: 'ON_APPROVAL',
+          invoiceId: 'i1',
+        }),
         stage({ id: 's2', sequence: 2, trigger: 'MANUAL', invoiceId: null }),
       ],
       invoices: [invoice({ id: 'i1' })],
@@ -556,10 +562,19 @@ describe('OrdersService — unbilled amount and closing', () => {
     const opts = {
       status: 'IN_PRODUCTION',
       stages: [
-        stage({ id: 's1', sequence: 1, kind: 'DEPOSIT', trigger: 'ON_APPROVAL', invoiceId: 'i1' }),
+        stage({
+          id: 's1',
+          sequence: 1,
+          kind: 'DEPOSIT',
+          trigger: 'ON_APPROVAL',
+          invoiceId: 'i1',
+        }),
         stage({ id: 's2', sequence: 2, trigger: 'MANUAL', invoiceId: 'i2' }),
       ],
-      invoices: [invoice({ id: 'i1' }), invoice({ id: 'i2', amount: 498.75, paidAmount: 498.75 })],
+      invoices: [
+        invoice({ id: 'i1' }),
+        invoice({ id: 'i2', amount: 498.75, paidAmount: 498.75 }),
+      ],
       dispatched: 1,
     };
     const { service, updates } = build(opts);
@@ -572,7 +587,15 @@ describe('OrdersService — unbilled amount and closing', () => {
   });
 
   it('will not close an order that has shipped nothing, or still has jobs on the floor', async () => {
-    const stages = [stage({ id: 's1', sequence: 1, trigger: 'ON_APPROVAL', invoiceId: 'i1', percent: 100 })];
+    const stages = [
+      stage({
+        id: 's1',
+        sequence: 1,
+        trigger: 'ON_APPROVAL',
+        invoiceId: 'i1',
+        percent: 100,
+      }),
+    ];
     const invoices = [invoice({ id: 'i1', amount: 1050, paidAmount: 1050 })];
     const none = build({ status: 'OPEN', stages, invoices, dispatched: 0 });
     expect((await none.service.get(tenantId, 'so-9')).canClose).toBe(false);
@@ -580,7 +603,13 @@ describe('OrdersService — unbilled amount and closing', () => {
       none.service.setStatus(tenantId, 'so-9', 'CLOSED', actorId),
     ).rejects.toThrow(/Nothing has shipped/);
 
-    const busy = build({ status: 'IN_PRODUCTION', stages, invoices, dispatched: 1, live: 1 });
+    const busy = build({
+      status: 'IN_PRODUCTION',
+      stages,
+      invoices,
+      dispatched: 1,
+      live: 1,
+    });
     expect((await busy.service.get(tenantId, 'so-9')).canClose).toBe(false);
     await expect(
       busy.service.setStatus(tenantId, 'so-9', 'CLOSED', actorId),
@@ -588,11 +617,30 @@ describe('OrdersService — unbilled amount and closing', () => {
   });
 
   it('closes a short-shipped per-delivery order once every delivery that went out is invoiced', async () => {
-    const stages = [stage({ id: 's1', sequence: 1, trigger: 'ON_DELIVERY', invoiceId: null, percent: 100 })];
+    const stages = [
+      stage({
+        id: 's1',
+        sequence: 1,
+        trigger: 'ON_DELIVERY',
+        invoiceId: null,
+        percent: 100,
+      }),
+    ];
     const invoices = [invoice({ id: 'i1', amount: 1000, paidAmount: 1000 })];
-    const { service } = build({ status: 'IN_PRODUCTION', stages, invoices, dispatched: 2 });
+    const { service } = build({
+      status: 'IN_PRODUCTION',
+      stages,
+      invoices,
+      dispatched: 2,
+    });
     expect((await service.get(tenantId, 'so-9')).canClose).toBe(true);
-    const unbilled = build({ status: 'IN_PRODUCTION', stages, invoices, dispatched: 2, uninvoicedDeliveries: 1 });
+    const unbilled = build({
+      status: 'IN_PRODUCTION',
+      stages,
+      invoices,
+      dispatched: 2,
+      uninvoicedDeliveries: 1,
+    });
     expect((await unbilled.service.get(tenantId, 'so-9')).canClose).toBe(false);
   });
 });

@@ -214,8 +214,11 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
     // The customer record, when the name points at exactly one: the quote
     // then carries its email, address, tax treatment and currency, and the
     // tooling they already paid for is not charged again.
-    let customer: { id: string; companyName: string; email: string | null } | null =
-      null;
+    let customer: {
+      id: string;
+      companyName: string;
+      email: string | null;
+    } | null = null;
     let ownedTooling: string[] = [];
     if (this.customers) {
       const matches = await this.customers.matchByName(

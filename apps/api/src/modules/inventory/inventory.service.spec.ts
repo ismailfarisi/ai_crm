@@ -1159,16 +1159,33 @@ describe('InventoryService.reorderSuggestions', () => {
 
   it('raises a suggestion to the preferred supplier minimum and says so', async () => {
     const { service, manager } = makeService();
-    jest
-      .spyOn(service, 'listStockView')
-      .mockResolvedValue([
-        view({}),
-        view({ id: 'stock-2', materialId: 'mat-board', uom: 'SHEET', reorderQty: 500 }),
-      ] as any);
-    manager.getRepository({ name: 'SupplierMaterial' }).find = jest.fn(async () => [
-      { tenantId, supplierId: 'sup-foil', materialId: 'mat-foil', isPreferred: true, minOrderQty: 1000 },
-      { tenantId, supplierId: 'sup-foil', materialId: 'mat-board', isPreferred: true, minOrderQty: 100 },
-    ]);
+    jest.spyOn(service, 'listStockView').mockResolvedValue([
+      view({}),
+      view({
+        id: 'stock-2',
+        materialId: 'mat-board',
+        uom: 'SHEET',
+        reorderQty: 500,
+      }),
+    ] as any);
+    manager.getRepository({ name: 'SupplierMaterial' }).find = jest.fn(
+      async () => [
+        {
+          tenantId,
+          supplierId: 'sup-foil',
+          materialId: 'mat-foil',
+          isPreferred: true,
+          minOrderQty: 1000,
+        },
+        {
+          tenantId,
+          supplierId: 'sup-foil',
+          materialId: 'mat-board',
+          isPreferred: true,
+          minOrderQty: 100,
+        },
+      ],
+    );
     manager.getRepository({ name: 'Supplier' }).find = jest.fn(async () => [
       { id: 'sup-foil', tenantId, companyName: 'Foil Works' },
     ]);

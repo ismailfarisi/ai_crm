@@ -1187,10 +1187,7 @@ export class ChannelCommandService {
     const lines = [
       'The AI isn’t available right now, so I can only take these exact commands:',
       ...(canDecideQuotes
-        ? [
-            '• approve <quote number>',
-            '• reject <quote number>: reason',
-          ]
+        ? ['• approve <quote number>', '• reject <quote number>: reason']
         : []),
       '• YES or NO in reply to an approval request',
     ];

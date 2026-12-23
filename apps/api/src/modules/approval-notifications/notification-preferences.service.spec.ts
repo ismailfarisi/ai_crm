@@ -6,14 +6,15 @@ describe('NotificationPreferencesService.turnOnChatForNewLink', () => {
 
   function make(rows: any[]) {
     const prefs = {
-      findOne: jest.fn(async ({ where }: any) =>
-        rows.find(
-          (r) =>
-            r.tenantId === where.tenantId &&
-            (typeof where.userId === 'string'
-              ? r.userId === where.userId
-              : r.userId === null),
-        ) ?? null,
+      findOne: jest.fn(
+        async ({ where }: any) =>
+          rows.find(
+            (r) =>
+              r.tenantId === where.tenantId &&
+              (typeof where.userId === 'string'
+                ? r.userId === where.userId
+                : r.userId === null),
+          ) ?? null,
       ),
       create: jest.fn((row: any) => row),
       save: jest.fn(async (row: any) => {

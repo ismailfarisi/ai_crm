@@ -697,9 +697,9 @@ describe('ExpensesService', () => {
         status: 'REJECTED',
       });
 
-      await expect(
-        signalAs({ action: 'APPROVE' }),
-      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(signalAs({ action: 'APPROVE' })).rejects.toBeInstanceOf(
+        ConflictException,
+      );
       expect(journalRepo.save).not.toHaveBeenCalled();
     });
 
@@ -721,9 +721,9 @@ describe('ExpensesService', () => {
         } as unknown as Error),
       );
 
-      await expect(
-        signalAs({ action: 'APPROVE' }),
-      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(signalAs({ action: 'APPROVE' })).rejects.toBeInstanceOf(
+        ConflictException,
+      );
       expect(mockWorkflowHandle.signal).not.toHaveBeenCalled();
     });
 

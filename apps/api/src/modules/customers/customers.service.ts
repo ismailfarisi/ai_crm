@@ -291,10 +291,13 @@ export class CustomersService {
   }
 
   /** The ids of the tooling a customer owns, for costing their next quote. */
-  async ownedToolingIds(tenantId: string, customerId: string): Promise<string[]> {
-    return (await ownedTooling(this.customers.manager, tenantId, customerId)).map(
-      (row) => row.toolingId,
-    );
+  async ownedToolingIds(
+    tenantId: string,
+    customerId: string,
+  ): Promise<string[]> {
+    return (
+      await ownedTooling(this.customers.manager, tenantId, customerId)
+    ).map((row) => row.toolingId);
   }
 
   async create(

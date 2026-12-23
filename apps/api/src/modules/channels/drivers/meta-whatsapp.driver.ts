@@ -158,8 +158,10 @@ export class MetaWhatsAppDriver implements ChannelDriver {
           : [];
         // The sender's WhatsApp profile name travels beside the messages,
         // keyed by their WhatsApp id.
-        const contacts: any[] = Array.isArray(change?.value?.contacts)
-          ? change.value.contacts
+        const listed = (change?.value as { contacts?: unknown } | undefined)
+          ?.contacts;
+        const contacts: WhatsAppProfileContact[] = Array.isArray(listed)
+          ? (listed as WhatsAppProfileContact[])
           : [];
         const profileName = (from: string): string | undefined => {
           const hit =
@@ -265,3 +267,10 @@ export class MetaWhatsAppDriver implements ChannelDriver {
     };
   }
 }
+
+/** One entry of a webhook's `contacts`: who sent the messages beside it. */
+interface WhatsAppProfileContact {
+  wa_id?: unknown;
+  profile?: { name?: unknown };
+}
+

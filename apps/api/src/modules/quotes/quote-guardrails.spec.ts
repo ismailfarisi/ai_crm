@@ -119,7 +119,7 @@ describe('QuotesService — margin guardrails', () => {
 
     costingService = {
       getPolicy: jest.fn().mockResolvedValue({ defaultBillingPreset: 'full' }),
-    } as any;
+    };
     rbacService = {};
     withViolations([]);
     withPermissions([PERMISSIONS.QUOTE_APPROVE]);

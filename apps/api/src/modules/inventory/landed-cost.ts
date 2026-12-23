@@ -152,15 +152,18 @@ export async function carryLandedCost(
     if (!item) continue;
 
     const split = splitLandedCost(
-      { qtyOnHand: Number(item.qtyOnHand), avgUnitCost: Number(item.avgUnitCost) },
+      {
+        qtyOnHand: Number(item.qtyOnHand),
+        avgUnitCost: Number(item.avgUnitCost),
+      },
       group.qty,
       group.share,
     );
     if (!(split.unitIncrease > 0) || split.toStock === 0) continue;
 
-    item.avgUnitCost = Math.round(
-      (Number(item.avgUnitCost) + split.unitIncrease) * 10_000,
-    ) / 10_000;
+    item.avgUnitCost =
+      Math.round((Number(item.avgUnitCost) + split.unitIncrease) * 10_000) /
+      10_000;
     await manager.getRepository(StockItem).save(item);
     await manager.getRepository(StockMovement).save(
       manager.getRepository(StockMovement).create({

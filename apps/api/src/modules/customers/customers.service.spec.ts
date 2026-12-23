@@ -383,8 +383,14 @@ describe('CustomersService tooling and name lookup', () => {
           andWhere: jest.fn((sql: any, params: any) => {
             if (sql?.whereFactory) {
               const w: any = {
-                where: (inner: string, p: any) => (calls.push({ sql: inner, params: p }), w),
-                orWhere: (inner: string, p: any) => (calls.push({ sql: inner, params: p }), w),
+                where: (inner: string, p: any) => (
+                  calls.push({ sql: inner, params: p }),
+                  w
+                ),
+                orWhere: (inner: string, p: any) => (
+                  calls.push({ sql: inner, params: p }),
+                  w
+                ),
               };
               sql.whereFactory(w);
             } else {
@@ -401,14 +407,16 @@ describe('CustomersService tooling and name lookup', () => {
     };
     const { service } = makeService({ repo });
 
-    await expect(service.matchByName(actor.organizationId, '100%_Acme')).resolves.toEqual([
-      customer,
-    ]);
+    await expect(
+      service.matchByName(actor.organizationId, '100%_Acme'),
+    ).resolves.toEqual([customer]);
     expect(calls[0].params).toEqual({ tenantId: actor.organizationId });
     expect(calls[1].params).toEqual({ term: '100%_Acme' });
     // The part match runs only because the exact one found nothing, and a
     // typed % or _ is matched literally.
-    expect(calls.find((c) => c.params?.like)?.params.like).toBe('%100\\%\\_Acme%');
+    expect(calls.find((c) => c.params?.like)?.params.like).toBe(
+      '%100\\%\\_Acme%',
+    );
   });
 });
 

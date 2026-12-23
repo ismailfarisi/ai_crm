@@ -37,10 +37,7 @@ import { PermissionsGuard } from '@/modules/rbac/guards/permissions.guard';
 import { FinanceService } from './finance.service';
 import { LedgerService } from './ledger.service';
 import { LedgerAccount } from './entities/ledger-account.entity';
-import {
-  CreateCategoryBudgetDto,
-  TransferFundsDto,
-} from './dto';
+import { CreateCategoryBudgetDto, TransferFundsDto } from './dto';
 import { FinanceAccount } from './entities/finance-account.entity';
 import { CategoryBudget } from './entities/category-budget.entity';
 import { JournalEntry } from './entities/journal-entry.entity';

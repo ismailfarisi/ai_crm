@@ -189,7 +189,8 @@ export class ExpensesService {
     const items = dto.items || [];
     // A new claim is a draft or waits for approval, whatever the body says:
     // approving and paying are the signal endpoint's, under expense:approve.
-    const status: ExpenseStatus = dto.status === 'DRAFT' ? 'DRAFT' : 'SUBMITTED';
+    const status: ExpenseStatus =
+      dto.status === 'DRAFT' ? 'DRAFT' : 'SUBMITTED';
     const tax = await this.claimTaxFields(tenantId, {
       amount: dto.amount,
       taxCodeId: dto.taxCodeId,
@@ -273,7 +274,11 @@ export class ExpensesService {
     // An edit never approves, rejects or pays: those are signals, under
     // expense:approve. The one status a claimant sets is sending a draft.
     const submitting = dto.status === 'SUBMITTED' && claim.status === 'DRAFT';
-    if (dto.status !== undefined && !submitting && dto.status !== claim.status) {
+    if (
+      dto.status !== undefined &&
+      !submitting &&
+      dto.status !== claim.status
+    ) {
       throw new BadRequestException(
         'Only a draft can be submitted by editing it. Approve, reject or pay a claim from its actions.',
       );
@@ -335,7 +340,10 @@ export class ExpensesService {
 
     if (submitting) {
       claim.status = 'SUBMITTED';
-      return this.startApproval(tenantId, await this.expenseRepository.save(claim));
+      return this.startApproval(
+        tenantId,
+        await this.expenseRepository.save(claim),
+      );
     }
     return this.expenseRepository.save(claim);
   }

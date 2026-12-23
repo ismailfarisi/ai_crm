@@ -283,7 +283,9 @@ describe('QuoteAcceptanceService', () => {
     quotes.manager.getRepository.mockImplementation(
       (entity: { name: string }) => ({
         findOne: jest.fn(async () =>
-          entity.name === 'Customer' ? { id: 'c1', email: 'buyer@example.test' } : null,
+          entity.name === 'Customer'
+            ? { id: 'c1', email: 'buyer@example.test' }
+            : null,
         ),
       }),
     );
