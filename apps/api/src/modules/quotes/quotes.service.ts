@@ -30,6 +30,9 @@ import {
   keepStoredQuickCosts,
   type Permission,
   quoteTermsText,
+  paymentTermsFromDays,
+  addCalendarDays,
+  documentDay,
   type QuoteLineItem,
 } from '@saas/shared';
 import { carryProofsOver } from './quote-proofs.service';
@@ -37,6 +40,7 @@ import { Quote, QuoteCreatedBy, QuoteStatus } from './entities/quote.entity';
 import { Invoice } from './entities/invoice.entity';
 import { Organization } from '../organizations/entities/organization.entity';
 import { Customer } from '../customers/entities/customer.entity';
+import { CostingPolicy } from '../catalog/entities/costing-policy.entity';
 import { InvoicesService } from './invoices.service';
 import { TemporalService } from '../temporal/temporal.service';
 import { quoteWorkflow } from './workflows/quote.workflow';
@@ -393,18 +397,26 @@ export class QuotesService {
       payload.customerId || null,
     );
     const totals = calculateQuoteTotals(items);
+    // What the caller left out comes from the customer record, then the
+    // organisation: an API or chat quote with only a customer id used to go
+    // out as "General Customer", in USD, due on receipt, with no email.
+    const defaults = await this.defaultsFor(tenantId, payload.customerId);
 
     const fields = {
       tenantId,
       customerId: payload.customerId || null,
       customerName:
-        payload.customerName || drafted?.customerName || 'General Customer',
-      customerEmail: payload.customerEmail || null,
+        payload.customerName ||
+        drafted?.customerName ||
+        defaults.customerName ||
+        'General Customer',
+      customerEmail: payload.customerEmail || defaults.customerEmail || null,
       createdBy: mode as QuoteCreatedBy,
       title: payload.title || 'Untitled Quote',
       validUntil: payload.validUntil ? new Date(payload.validUntil) : null,
-      paymentTerms: payload.paymentTerms || 'immediate',
-      currency: payload.currency || drafted?.currency || 'USD',
+      paymentTerms:
+        payload.paymentTerms || defaults.paymentTerms || 'immediate',
+      currency: payload.currency || drafted?.currency || defaults.currency,
       prompt: payload.prompt || null,
       items,
       subtotalAmount: totals.subtotalAmount,
@@ -504,6 +516,44 @@ export class QuotesService {
       );
     }
     return { ...savedQuote, workflowId: started } as Quote;
+  }
+
+  /**
+   * A new quote's customer details, terms and currency, for whatever the
+   * caller did not send: the linked customer's record first, then the
+   * organisation's base currency. Never a hard-coded currency.
+   */
+  private async defaultsFor(
+    tenantId: string,
+    customerId: string | null | undefined,
+  ): Promise<{
+    customerName: string | null;
+    customerEmail: string | null;
+    paymentTerms: string | null;
+    currency: string;
+  }> {
+    const customer = customerId
+      ? await this.quoteRepository.manager
+          .getRepository(Customer)
+          .findOne({ where: { id: customerId, tenantId } })
+      : null;
+    const organization = customer?.currency
+      ? null
+      : await this.organizationRepository?.findOne({
+          where: { id: tenantId },
+        });
+    const currency =
+      customer?.currency ||
+      organization?.baseCurrency ||
+      // Every organisation has a base currency; this is only reached when
+      // the row cannot be read at all.
+      'AED';
+    return {
+      customerName: customer?.companyName || customer?.contactName || null,
+      customerEmail: customer?.email || null,
+      paymentTerms: customer ? paymentTermsFromDays(customer.paymentTermsDays) : null,
+      currency: currency.trim().toUpperCase(),
+    };
   }
 
   /**
@@ -1061,6 +1111,7 @@ export class QuotesService {
           { supersededAt: original.supersededAt },
         );
 
+        const validUntil = await revisionValidUntil(manager, tenantId);
         const baseNumber = (original.quoteNumber ?? '').replace(/-R\d+$/, '');
         const revision = repo.create({
           tenantId,
@@ -1070,7 +1121,9 @@ export class QuotesService {
           customerEmail: original.customerEmail,
           createdBy: QuoteCreatedBy.HUMAN,
           title: original.title,
-          validUntil: original.validUntil,
+          // A revision is a new offer: valid for the usual period from today,
+          // not until the date the old one ran out.
+          validUntil,
           paymentTerms: original.paymentTerms,
           currency: original.currency,
           prompt: original.prompt,
@@ -1324,6 +1377,32 @@ export class QuotesService {
     }
     return invoices;
   }
+}
+
+/** How long a quote is valid when nothing else says: what the editor offers a new quote. */
+export const DEFAULT_QUOTE_VALIDITY_DAYS = 30;
+
+/**
+ * The validity date of a new revision: today (UAE calendar) plus the shop's
+ * reply-terms validity when it has set one, else the editor's 30 days.
+ * Stored as UTC midnight of that day, like every other `validUntil`.
+ */
+async function revisionValidUntil(
+  manager: EntityManager,
+  tenantId: string,
+  today: Date = new Date(),
+): Promise<Date> {
+  let days = DEFAULT_QUOTE_VALIDITY_DAYS;
+  try {
+    const policy = await manager
+      .getRepository(CostingPolicy)
+      .findOne({ where: { tenantId } });
+    const set = Number(policy?.quotingPlaybook?.replyTerms?.validityDays);
+    if (Number.isInteger(set) && set > 0) days = set;
+  } catch {
+    // No playbook to read: the editor's default.
+  }
+  return new Date(addCalendarDays(documentDay(today), days));
 }
 
 /** How many sequence values createQuote tries before giving up on a clash. */

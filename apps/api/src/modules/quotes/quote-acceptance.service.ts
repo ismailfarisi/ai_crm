@@ -28,6 +28,7 @@ import type { AppConfig } from '@/config/configuration';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import { DocumentLocalizationService } from '../document-templates/document-localization.service';
 import { Organization } from '../organizations/entities/organization.entity';
+import { Customer } from '../customers/entities/customer.entity';
 import { AuditService } from '../audit/audit.service';
 import { AutomationEventBridgeService } from '../automations/services/automation-event-bridge.service';
 import { MailService } from '../mail/mail.service';
@@ -320,7 +321,12 @@ export class QuoteAcceptanceService {
       throw new NotFoundException(`Quote with ID ${quoteId} not found`);
     }
 
-    const to = (options.to ?? quote.customerEmail ?? '').trim();
+    // The customer record's address when the quote has none of its own: a
+    // quote made by the API or a chat skill often carries only the customer.
+    const to =
+      options.to?.trim() ||
+      quote.customerEmail?.trim() ||
+      (await this.customerEmail(tenantId, quote.customerId));
     if (!to) {
       throw new BadRequestException(
         'This quote has no customer email address. Add one to the quote, or to the customer record, first.',
@@ -364,6 +370,17 @@ export class QuoteAcceptanceService {
     await this.recordSent(tenantId, quoteId, to, link.url);
     this.logger.log(`Quote ${reference} sent to ${to}`);
     return { sentTo: to, ...link };
+  }
+
+  private async customerEmail(
+    tenantId: string,
+    customerId: string | null,
+  ): Promise<string> {
+    if (!customerId) return '';
+    const customer = await this.quotes.manager
+      .getRepository(Customer)
+      .findOne({ where: { id: customerId, tenantId } });
+    return customer?.email?.trim() ?? '';
   }
 
   async view(token: string): Promise<PublicQuoteDto> {

@@ -1,4 +1,4 @@
-import { formatPaymentTerms } from '@saas/shared';
+import { formatPaymentTerms, paymentTermsFromDays } from '@saas/shared';
 
 export const PAYMENT_TERMS_OPTIONS = [
   { value: 'immediate', label: 'Due on receipt' },
@@ -9,15 +9,10 @@ export const PAYMENT_TERMS_OPTIONS = [
 ];
 
 /**
- * A customer's agreed terms as a quote's `paymentTerms`.
- *
- * Only 15, 30 and 60 were mapped, so a customer on 45 or 90 days was quoted
- * "Due on receipt". Any whole number of days is a `net_N` the rest of the
- * app already prints (`formatPaymentTerms`).
+ * A customer's agreed terms as a quote's `paymentTerms`. Shared with the API,
+ * which fills a new quote's terms from the customer the same way.
  */
-export function paymentTermsFromDays(days: number | null | undefined): string {
-  return days != null && days > 0 ? `net_${days}` : 'immediate';
-}
+export { paymentTermsFromDays };
 
 /** The usual terms, plus the quote's own when it is not one of them, so the select can show it. */
 export function paymentTermsOptions(current: string | null | undefined) {

@@ -481,6 +481,14 @@ export function calculateInvoiceDueDate(issuedAt: Date, paymentTerms: string): D
 }
 
 /**
+ * A customer's agreed terms (`paymentTermsDays`) as a quote's `paymentTerms`:
+ * any whole number of days is a `net_N`, nothing or zero is due on receipt.
+ */
+export function paymentTermsFromDays(days: number | null | undefined): string {
+  return days != null && days > 0 ? `net_${Math.round(days)}` : 'immediate';
+}
+
+/**
  * paymentTerms as a customer should read it on a document ("Net 30 days",
  * not "net_30"). Anything that is not one of the stored codes is free text
  * someone typed, and prints as it is.

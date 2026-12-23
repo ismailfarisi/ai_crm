@@ -242,6 +242,45 @@ describe('QuoteAcceptanceService', () => {
     });
   });
 
+  // A quote made by the API or a chat skill often has only the customer
+  // linked; the send used to refuse it although the customer had an email.
+  it("sends to the linked customer's email when the quote has none", async () => {
+    const { service, quotes } = makeService({
+      customerEmail: null,
+      customerId: 'c1',
+    });
+    const mail = { sendMail: jest.fn(async () => undefined) };
+    (service as any).mail = mail;
+    quotes.manager.getRepository.mockImplementation(
+      (entity: { name: string }) => ({
+        findOne: jest.fn(async () =>
+          entity.name === 'Customer' ? { id: 'c1', email: 'buyer@example.test' } : null,
+        ),
+      }),
+    );
+
+    const sent = await service.sendToCustomer(tenantId, 'q1');
+
+    expect(sent.sentTo).toBe('buyer@example.test');
+    expect(mail.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'buyer@example.test' }),
+    );
+  });
+
+  it('still refuses to send without any address, and before approval', async () => {
+    const { service } = makeService({ customerEmail: null, customerId: null });
+    (service as any).mail = { sendMail: jest.fn() };
+    await expect(service.sendToCustomer(tenantId, 'q1')).rejects.toThrow(
+      /no customer email/,
+    );
+
+    const draft = makeService({ status: QuoteStatus.DRAFT });
+    (draft.service as any).mail = { sendMail: jest.fn() };
+    await expect(draft.service.sendToCustomer(tenantId, 'q1')).rejects.toThrow(
+      /Approve/,
+    );
+  });
+
   it('refuses an expired link', async () => {
     const { service, quote } = makeService();
     const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);

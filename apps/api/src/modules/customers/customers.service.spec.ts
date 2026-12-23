@@ -1,7 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { Customer } from './entities/customer.entity';
-import { CUSTOMER_SORT_COLUMNS, CustomersService } from './customers.service';
+import {
+  CUSTOMER_SORT_COLUMNS,
+  CustomersService,
+  customerQuoteStatus,
+} from './customers.service';
 import { customerQuerySchema } from '@saas/shared';
 import { Invoice } from '../quotes/entities/invoice.entity';
 import { Quote } from '../quotes/entities/quote.entity';
@@ -309,6 +313,20 @@ describe('CustomersService', () => {
         'ACCEPTED',
         'APPROVED',
       ]);
+    });
+
+    it('shows a revised version as replaced, never as approved', () => {
+      expect(
+        customerQuoteStatus({
+          status: 'APPROVED',
+          supersededAt: new Date(),
+          acceptedAt: null,
+        }),
+      ).toBe('REPLACED');
+      expect(
+        customerQuoteStatus({ status: 'APPROVED', acceptedAt: new Date() }),
+      ).toBe('ACCEPTED');
+      expect(customerQuoteStatus({ status: 'DRAFT' })).toBe('DRAFT');
     });
   });
 });

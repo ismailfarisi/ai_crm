@@ -304,6 +304,76 @@ describe('QuotesService', () => {
       expect(result.workflowId).toBe(`quote-${quoteId}`);
     });
 
+    // An API or chat quote with only a customer id used to go out as
+    // "General Customer", in USD, due on receipt, with no email to send to.
+    it('fills what the caller left out from the customer record and the organisation', async () => {
+      const customer = {
+        id: '33333333-3333-3333-3333-333333333333',
+        tenantId,
+        companyName: 'Example Gifts LLC',
+        email: 'buyer@example-gifts.test',
+        paymentTermsDays: 45,
+        currency: null,
+      };
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'Customer'
+          ? { findOne: jest.fn().mockResolvedValue(customer) }
+          : quoteRepo,
+      );
+      (orgRepo.findOne as jest.Mock).mockResolvedValue({
+        id: tenantId,
+        baseCurrency: 'AED',
+      });
+
+      await service.createQuote(tenantId, {
+        title: 'Repeat order',
+        customerId: customer.id,
+        items: sampleItems,
+      });
+
+      expect(quoteRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: customer.id,
+          customerName: 'Example Gifts LLC',
+          customerEmail: 'buyer@example-gifts.test',
+          paymentTerms: 'net_45',
+          currency: 'AED',
+        }),
+      );
+    });
+
+    it("prefers the customer's own currency, and never defaults to USD", async () => {
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'Customer'
+          ? {
+              findOne: jest.fn().mockResolvedValue({
+                id: 'c1',
+                companyName: 'Example Euro GmbH',
+                currency: 'EUR',
+                paymentTermsDays: null,
+              }),
+            }
+          : quoteRepo,
+      );
+      await service.createQuote(tenantId, {
+        title: 'Euro job',
+        customerId: 'c1',
+        items: sampleItems,
+      });
+      expect(quoteRepo.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currency: 'EUR', paymentTerms: 'immediate' }),
+      );
+
+      (orgRepo.findOne as jest.Mock).mockResolvedValue({
+        id: tenantId,
+        baseCurrency: 'SAR',
+      });
+      await service.createQuote(tenantId, { title: 'No customer', items: sampleItems });
+      expect(quoteRepo.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currency: 'SAR', customerName: 'General Customer' }),
+      );
+    });
+
     // The editor sends each line's subtotal; a chat skill, an agent or a
     // script may send none, or a wrong one. The order's lines and the margin
     // report read it, so it is worked out here and never taken on trust.
@@ -1036,6 +1106,56 @@ describe('QuotesService', () => {
       );
       expect(saved.status).toBe(QuoteStatus.APPROVED);
       expect(approvalNotifier.requested).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reviseQuote', () => {
+    const original = () =>
+      ({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0009',
+        version: 1,
+        status: QuoteStatus.APPROVED,
+        validUntil: new Date('2026-01-15T00:00:00Z'),
+        items: [],
+        supersededAt: null,
+      }) as unknown as Quote;
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-23T08:00:00Z') });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('gives the revision a fresh validity from today, not the old date', async () => {
+      quoteRepo.findOne = jest.fn().mockResolvedValue(original());
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'CostingPolicy'
+          ? { findOne: jest.fn().mockResolvedValue(null) }
+          : quoteRepo,
+      );
+
+      const revision = await service.reviseQuote(tenantId, quoteId);
+
+      expect(revision.validUntil).toEqual(new Date('2027-01-22T00:00:00Z'));
+      expect(revision.status).toBe(QuoteStatus.DRAFT);
+    });
+
+    it("uses the shop's reply-terms validity when it has set one", async () => {
+      quoteRepo.findOne = jest.fn().mockResolvedValue(original());
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'CostingPolicy'
+          ? {
+              findOne: jest.fn().mockResolvedValue({
+                quotingPlaybook: { replyTerms: { validityDays: 15 } },
+              }),
+            }
+          : quoteRepo,
+      );
+
+      const revision = await service.reviseQuote(tenantId, quoteId);
+
+      expect(revision.validUntil).toEqual(new Date('2027-01-07T00:00:00Z'));
     });
   });
 

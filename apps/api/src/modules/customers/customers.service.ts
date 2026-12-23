@@ -35,6 +35,21 @@ export const CUSTOMER_SORT_COLUMNS: Record<CustomerQueryDto['sortBy'], string> =
   currency: 'customer.currency',
 };
 
+/**
+ * A quote's status on the customer's page. A version that was revised reads
+ * REPLACED, whatever it was before (it can no longer be approved, sent or
+ * accepted); one the customer accepted reads ACCEPTED.
+ */
+export function customerQuoteStatus(quote: {
+  status: string;
+  acceptedAt?: Date | string | null;
+  supersededAt?: Date | string | null;
+}): string {
+  if (quote.supersededAt) return 'REPLACED';
+  if (quote.acceptedAt) return 'ACCEPTED';
+  return quoteDisplayStatus(quote);
+}
+
 @Injectable()
 export class CustomersService {
   constructor(
@@ -152,7 +167,7 @@ export class CustomersService {
       quotes: quotes.map((quote) => ({
         id: quote.id,
         number: quote.quoteNumber,
-        status: quoteDisplayStatus(quote),
+        status: customerQuoteStatus(quote),
         currency: quote.currency,
         amount: Number(quote.totalAmount ?? 0),
         date: quote.createdAt.toISOString(),
