@@ -18,6 +18,7 @@ describe('columnLabel', () => {
   it('prefers an explicit label, then a plain-text header', () => {
     expect(columnLabel(column('fullName', () => null, { label: 'Contact' }))).toBe('Contact');
     expect(columnLabel(column('status', 'Stage'))).toBe('Stage');
+    expect(columnLabel(column('qtyOnHand', () => ({ props: { title: 'On hand' } })))).toBe('On hand');
     expect(columnLabel(column('issuedAt', () => null))).toBe('Issued');
   });
 });

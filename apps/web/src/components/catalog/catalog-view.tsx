@@ -516,7 +516,7 @@ export function CatalogView() {
               type="button"
               onClick={() => setTab(item.id)}
               className={cn(
-                'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
+                'inline-flex items-center gap-2 h-10 rounded-lg px-3 text-sm sm:h-9 font-medium transition-colors',
                 tab === item.id
                   ? 'bg-surface text-ink shadow-2xs'
                   : 'text-ink-muted hover:text-ink',
@@ -666,7 +666,7 @@ export function CatalogView() {
         description={`${pendingDelete?.name ?? ''} will no longer be available to pick.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
               Cancel
             </Button>
             <Button variant="danger" loading={removing} onClick={confirmDelete}>

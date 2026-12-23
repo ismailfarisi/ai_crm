@@ -28,7 +28,8 @@ import { WorkOrderCard } from './work-order-card';
 import {
   CompleteButtons,
   describeCompletion,
-  MaterialShortfallNotice,
+  CompletionChecks,
+  scrappedPieces,
   shortfallFor,
   type CompleteOptions,
 } from './complete-actions';
@@ -72,6 +73,8 @@ export function ProductionKanban({
   const [completingWo, setCompletingWo] = useState<WorkOrderDto | null>(null);
   const [completingTargetColId, setCompletingTargetColId] = useState<string | null>(null);
   const [goodQty, setGoodQty] = useState('');
+  // Pieces missing from the good count used material unless told otherwise.
+  const [scrapped, setScrapped] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const invalidate = async () => {
@@ -127,6 +130,7 @@ export function ProductionKanban({
         setCompletingWo(wo);
         setCompletingTargetColId(targetColumn.id);
         setGoodQty(String(wo.qty));
+        setScrapped(true);
         return;
       }
 
@@ -177,7 +181,7 @@ export function ProductionKanban({
         completingWo.id,
         Number(goodQty) || 0,
         completingTargetColId ?? undefined,
-        options,
+        { ...options, qtyScrapped: scrappedPieces(completingWo, goodQty, scrapped) },
       );
 
       const detail = describeCompletion(done);
@@ -299,7 +303,7 @@ export function ProductionKanban({
                       onClick={() =>
                         setOpenMenuColId(openMenuColId === column.id ? null : column.id)
                       }
-                      className="rounded p-1 text-ink-subtle hover:bg-surface-sunk hover:text-ink transition-colors cursor-pointer"
+                      className="grid size-10 place-items-center rounded-full text-ink-subtle hover:bg-surface-sunk sm:size-8 hover:text-ink transition-colors cursor-pointer"
                     >
                       <MoreHorizontal className="size-4" />
                     </button>
@@ -312,7 +316,7 @@ export function ProductionKanban({
                         />
                         <div
                           role="menu"
-                          className="absolute right-0 top-7 z-30 w-44 rounded-xl border border-line bg-surface p-1 shadow-lg"
+                          className="absolute right-0 top-full z-30 w-44 rounded-xl border border-line bg-surface p-1 shadow-lg"
                         >
                           <button
                             type="button"
@@ -440,8 +444,7 @@ export function ProductionKanban({
           footer={
             <>
               <Button
-                variant="ghost"
-                size="sm"
+                variant="outline"
                 onClick={() => {
                   setCompletingWo(null);
                   setCompletingTargetColId(null);
@@ -451,7 +454,7 @@ export function ProductionKanban({
                 Cancel
               </Button>
               <CompleteButtons
-                rows={shortfallFor(completingWo, goodQty)}
+                rows={shortfallFor(completingWo, goodQty, scrapped)}
                 loading={isSubmitting}
                 disabled={!(Number(goodQty) >= 0) || goodQty === ''}
                 label="Confirm Complete"
@@ -469,7 +472,12 @@ export function ProductionKanban({
             hint={`Ordered: ${completingWo.qty}. Unfinished operations will be marked skipped.`}
             autoFocus
           />
-          <MaterialShortfallNotice rows={shortfallFor(completingWo, goodQty)} />
+          <CompletionChecks
+            wo={completingWo}
+            goodQty={goodQty}
+            scrapped={scrapped}
+            onScrappedChange={setScrapped}
+          />
         </Dialog>
       )}
     </>

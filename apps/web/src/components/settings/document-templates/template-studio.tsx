@@ -334,7 +334,7 @@ export function TemplateStudio({ templateId }: TemplateStudioProps) {
                               branding: { ...prev.branding, primaryColor: e.target.value },
                             }))
                           }
-                          className="flex-1 h-8 rounded-lg border border-border/80 bg-surface px-2 text-xs font-mono"
+                          className="flex-1 h-8 rounded-xl border border-border-control bg-surface px-2 text-xs font-mono"
                         />
                       </div>
                     </div>
@@ -362,7 +362,7 @@ export function TemplateStudio({ templateId }: TemplateStudioProps) {
                               branding: { ...prev.branding, secondaryColor: e.target.value },
                             }))
                           }
-                          className="flex-1 h-8 rounded-lg border border-border/80 bg-surface px-2 text-xs font-mono"
+                          className="flex-1 h-8 rounded-xl border border-border-control bg-surface px-2 text-xs font-mono"
                         />
                       </div>
                     </div>

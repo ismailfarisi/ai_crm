@@ -150,7 +150,7 @@ function LinkCustomerDialog({
       description={`Only link ${identifier} if you are sure it belongs to the customer. An agent with the order or quote tools will tell this sender about that customer's orders, quotes and balance.`}
       footer={
         <>
-          <Button variant="secondary" type="button" onClick={onClose}>
+          <Button variant="outline" type="button" onClick={onClose}>
             Cancel
           </Button>
           <Button

@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Receipt, Banknote, CheckCircle, type LucideIcon } from 'lucide-react';
 import {
   formatOrganizationAddress,
-  invoiceBalanceDue,
+  invoiceBalanceDue, invoiceCredited,
   quoteDocumentTaxes,
   type InvoiceDto,
   documentLineCode,
@@ -275,6 +275,7 @@ export function InvoicesView() {
               ),
               total: Number(printingInvoice.amount || 0),
               amountPaid: Number(printingInvoice.paidAmount || 0),
+              credited: invoiceCredited(printingInvoice),
               balanceDue: invoiceBalanceDue(printingInvoice),
             },
             paymentTerms: printingInvoice.paymentTerms || undefined,

@@ -22,7 +22,7 @@ import { Input, Textarea } from '@/components/ui/field';
 import { EmptyState } from '@/components/ui/primitives';
 import { WO_STATUS_LABELS } from './production-board';
 import { WorkOrderProofCard } from './work-order-proof-card';
-import { CompleteButtons, MaterialShortfallNotice, shortfallFor } from './complete-actions';
+import { CompleteButtons, CompletionChecks, scrappedPieces, shortfallFor } from './complete-actions';
 
 const fmtMinutes = (n: number) => {
   const r = Math.round(n);
@@ -61,6 +61,8 @@ export function WorkOrderFloor({ id }: { id: string }) {
   const [materialQty, setMaterialQty] = useState('');
   const [completing, setCompleting] = useState(false);
   const [goodQty, setGoodQty] = useState('');
+  // Pieces missing from the good count used material unless told otherwise.
+  const [scrapped, setScrapped] = useState(true);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState('');
 
@@ -74,7 +76,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
 
   const onFloor = isOnTheFloor(wo.status);
   const busy = act.isPending;
-  const shortfall = completing ? shortfallFor(wo, goodQty) : [];
+  const shortfall = completing ? shortfallFor(wo, goodQty, scrapped) : [];
   const liveMinutes = (op: WorkOrderOperationDto) =>
     op.actualMinutes + (op.status === 'RUNNING' && op.runningSince ? elapsedMinutes(op.runningSince, new Date(now)) : 0);
 
@@ -124,6 +126,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
               title={running ? 'Stop the running operation first' : undefined}
               onClick={() => {
                 setGoodQty(String(wo.qty));
+                setScrapped(true);
                 setCompleting(true);
               }}
             >
@@ -298,7 +301,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
         description="Time worked without the timer running."
         footer={
           <>
-            <Button variant="secondary" size="lg" onClick={() => setLogging(null)}>
+            <Button variant="outline" size="lg" onClick={() => setLogging(null)}>
               Cancel
             </Button>
             <Button
@@ -349,7 +352,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
         }
         footer={
           <>
-            <Button variant="secondary" size="lg" onClick={() => setMaterialDialog(null)}>
+            <Button variant="outline" size="lg" onClick={() => setMaterialDialog(null)}>
               Cancel
             </Button>
             <Button
@@ -393,7 +396,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
         description="Operations never started are marked skipped. Material on the job moves to cost of sales."
         footer={
           <>
-            <Button variant="secondary" size="lg" onClick={() => setCompleting(false)}>
+            <Button variant="outline" size="lg" onClick={() => setCompleting(false)}>
               Not yet
             </Button>
             <CompleteButtons
@@ -403,7 +406,12 @@ export function WorkOrderFloor({ id }: { id: string }) {
               disabled={!(Number(goodQty) >= 0) || goodQty === ''}
               onComplete={(options) =>
                 act.mutate(
-                  { kind: 'complete', qtyCompleted: Number(goodQty), ...options },
+                  {
+                    kind: 'complete',
+                    qtyCompleted: Number(goodQty),
+                    qtyScrapped: scrappedPieces(wo, goodQty, scrapped),
+                    ...options,
+                  },
                   { onSuccess: () => setCompleting(false) },
                 )
               }
@@ -421,7 +429,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
           hint={`Ordered ${wo.qty}. Scrap shows up as a dearer unit cost.`}
           className="text-2xl"
         />
-        <MaterialShortfallNotice rows={shortfall} />
+        <CompletionChecks wo={wo} goodQty={goodQty} scrapped={scrapped} onScrappedChange={setScrapped} />
       </Dialog>
 
       <Dialog
@@ -431,7 +439,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
         description="Return any material on the job to stock first."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCancelling(false)}>
+            <Button variant="outline" onClick={() => setCancelling(false)}>
               Keep job
             </Button>
             <Button

@@ -238,7 +238,7 @@ function AccountDialog({
       }
     >
       <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[8rem_1fr]">
           <Input
             label="Code"
             value={form.code}

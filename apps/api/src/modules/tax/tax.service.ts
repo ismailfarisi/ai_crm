@@ -24,7 +24,9 @@ import {
   resolveTaxCode,
   scaleBreakdown,
   taxBreakdown,
+  type LineTaxDecision,
   type QuoteLineItem,
+  type SalesTaxPreviewDto,
   type TaxBreakdownLine,
   type TaxCodeDto,
   type TaxCodePayload,
@@ -287,6 +289,43 @@ export class TaxService {
         taxReverseCharge: chosen.isReverseCharge,
       };
     });
+  }
+
+  /**
+   * What `applyToLines` will do to a quote's lines, so the editor shows the
+   * tax before the first save instead of changing the total after it. The
+   * same code decides both, by running it on one line of each kind.
+   */
+  async salesTaxFor(
+    tenantId: string,
+    customerId: string | null,
+    catalogItemIds: string[],
+  ): Promise<SalesTaxPreviewDto> {
+    const probe = (id: string, catalogItemId?: string): QuoteLineItem => ({
+      id,
+      type: 'product',
+      description: '',
+      ...(catalogItemId ? { catalogItemId } : {}),
+    });
+    const ids = [...new Set(catalogItemIds)];
+    const [typed, ...items] = await this.applyToLines(
+      tenantId,
+      [probe('typed'), ...ids.map((id) => probe(id, id))],
+      customerId,
+    );
+    const decision = (line: QuoteLineItem): LineTaxDecision | null =>
+      line.taxCodeId
+        ? {
+            taxCodeId: line.taxCodeId,
+            taxCode: line.taxCode ?? '',
+            taxRate: Number(line.taxRate) || 0,
+            taxReverseCharge: Boolean(line.taxReverseCharge),
+          }
+        : null;
+    return {
+      typed: decision(typed),
+      items: Object.fromEntries(items.map((line) => [line.id, decision(line)])),
+    };
   }
 
   /** The purchase code for a supplier, from the purchase rules. */

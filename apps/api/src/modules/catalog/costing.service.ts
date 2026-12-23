@@ -7,6 +7,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
   calculateQuoteTotals,
+  convertLineCost,
+  convertQuoteLine,
   calculatePriceBreaks,
   costQuickLine,
   hasQuickCostInputs,
@@ -47,6 +49,7 @@ import {
   ceilToStep,
   UNIT_PRICE_STEP,
 } from '@saas/shared';
+import { fxRateFor } from '../finance/fx';
 import { CatalogItem } from './entities/catalog-item.entity';
 import { CostingPolicy } from './entities/costing-policy.entity';
 import { Material } from './entities/material.entity';
@@ -180,6 +183,7 @@ export class CostingService {
     payload: ResolveLinesPayload,
   ): Promise<ResolvedLines> {
     const catalog = await this.loadCostingCatalog(tenantId);
+    const factor = await this.quoteFactor(tenantId, payload.currency);
     const lines: QuoteLineItem[] = [];
     const warnings: string[] = [];
     let leadTimeDays = 0;
@@ -194,7 +198,12 @@ export class CostingService {
             `Catalog item ${input.catalogItemId} not found`,
           );
         }
-        lines.push(this.lineFromCatalogItem(item, input, index));
+        lines.push(
+          convertQuoteLine(
+            this.lineFromCatalogItem(item, input, index),
+            factor,
+          ),
+        );
         leadTimeDays = Math.max(leadTimeDays, item.leadTimeDays);
         continue;
       }
@@ -225,7 +234,11 @@ export class CostingService {
         leadTimeDays,
         estimateWorkingDays(breakdown, catalog),
       );
-      lines.push(...this.linesFromBreakdown(entity, breakdown, input, index));
+      lines.push(
+        ...this.linesFromBreakdown(entity, breakdown, input, index).map(
+          (line) => convertQuoteLine(line, factor),
+        ),
+      );
     }
 
     const totals = calculateQuoteTotals(lines);
@@ -397,15 +410,28 @@ export class CostingService {
   async recostLines(
     tenantId: string,
     items: QuoteLineItem[],
+    currency?: string | null,
   ): Promise<RecostedLines> {
     const catalog = await this.loadCostingCatalog(tenantId);
+    // Null when the quote's currency has no rate: its costs are then unknown.
+    // Not refused, so a quote can still be saved while the rate is found.
+    const factor = await this.quoteFactor(tenantId, currency).catch(
+      (error: unknown) => {
+        if (error instanceof BadRequestException) return null;
+        throw error;
+      },
+    );
     const staleLineIds: string[] = [];
     const movedLineIds: string[] = [];
     const templatePrices: Record<string, number> = {};
     const recosted: QuoteLineItem[] = [];
     const noteMove = (item: QuoteLineItem, totalCost: number) => {
       const saved = item.cost?.totalCost;
-      if (saved != null && costMoved(Number(saved), totalCost)) {
+      if (
+        saved != null &&
+        factor !== null &&
+        costMoved(Number(saved), round2(totalCost * factor))
+      ) {
         movedLineIds.push(item.id);
       }
     };
@@ -555,13 +581,32 @@ export class CostingService {
       recosted[slot] = { ...item, cost };
     }
 
-    const totals = calculateQuoteTotals(recosted);
+    // Every cost above came from the catalog, in base currency.
+    const inQuoteCurrency = recosted.map((item) => {
+      if (!item.cost || factor === 1) return item;
+      if (factor !== null) {
+        return { ...item, cost: convertLineCost(item.cost, factor) };
+      }
+      staleLineIds.push(item.id);
+      return this.asManualLine(item);
+    });
+    for (const id of Object.keys(templatePrices)) {
+      if (factor === null) delete templatePrices[id];
+      else if (factor !== 1) {
+        templatePrices[id] = ceilToStep(
+          templatePrices[id] * factor,
+          UNIT_PRICE_STEP,
+        );
+      }
+    }
+
+    const totals = calculateQuoteTotals(inQuoteCurrency);
 
     return {
-      items: recosted,
+      items: inQuoteCurrency,
       totals,
       violations: evaluateGuardrails(
-        recosted,
+        inQuoteCurrency,
         totals,
         await this.getPolicy(tenantId),
       ),
@@ -569,6 +614,35 @@ export class CostingService {
       movedLineIds,
       templatePrices,
     };
+  }
+
+  /**
+   * How much of `to` one unit of `from` is worth today, through the base
+   * currency. Refuses, naming where to add it, when a rate is missing.
+   */
+  async currencyFactor(
+    tenantId: string,
+    from: string | null | undefined,
+    to: string | null | undefined,
+  ): Promise<number> {
+    const code = (value?: string | null) => (value ?? '').trim().toUpperCase();
+    if (code(from) === code(to)) return 1;
+    const manager = this.policies.manager;
+    const [fromRate, toRate] = await Promise.all([
+      fxRateFor(manager, tenantId, from),
+      fxRateFor(manager, tenantId, to),
+    ]);
+    return fromRate / toRate;
+  }
+
+  /** What catalog figures, in base currency, are multiplied by on a quote. */
+  private quoteFactor(
+    tenantId: string,
+    currency: string | null | undefined,
+  ): Promise<number> {
+    // No currency given means the base currency, which `fxRateFor` treats
+    // an empty code as.
+    return this.currencyFactor(tenantId, null, currency);
   }
 
   /**
@@ -616,10 +690,25 @@ export class CostingService {
       },
     );
 
+    const factor = await this.quoteFactor(tenantId, payload.currency);
     return {
       templateId: entity.id,
       templateVersion: entity.version,
-      breaks,
+      breaks:
+        factor === 1
+          ? breaks
+          : breaks.map((row) => {
+              const unitPrice = ceilToStep(
+                row.unitPrice * factor,
+                UNIT_PRICE_STEP,
+              );
+              return {
+                ...row,
+                unitPrice,
+                totalPrice: round2(unitPrice * row.quantity),
+                unitCost: row.unitCost * factor,
+              };
+            }),
       warnings: breakdown.warnings,
       leadTimeDays: estimateWorkingDays(breakdown, catalog),
     };
@@ -695,9 +784,10 @@ export class CostingService {
     tenantId: string,
     dto: QuickCostPreviewPayload,
   ): Promise<QuickCostPreviewDto> {
-    const [catalog, policy] = await Promise.all([
+    const [catalog, policy, factor] = await Promise.all([
       this.loadCostingCatalog(tenantId),
       this.getPolicy(tenantId),
+      this.quoteFactor(tenantId, dto.currency),
     ]);
     let breakdown: QuickCostBreakdown;
     try {
@@ -712,9 +802,10 @@ export class CostingService {
       dto.unitPrice * dto.quantity * (1 - dto.discount / 100),
     );
     const marginAmount =
-      subtotal > 0 ? round2(subtotal - breakdown.totalCost) : null;
+      subtotal > 0 ? round2(subtotal - breakdown.totalCost * factor) : null;
     return {
       breakdown,
+      currencyFactor: factor,
       subtotal,
       marginAmount,
       marginPct:
@@ -723,7 +814,7 @@ export class CostingService {
           : Math.round((marginAmount / subtotal) * 10000) / 10000,
       targetMarginPct: policy.minMarginPct,
       suggestedUnitPrice: priceForMargin(
-        breakdown.unitCost,
+        breakdown.unitCost * factor,
         policy.minMarginPct,
         dto.discount,
       ),

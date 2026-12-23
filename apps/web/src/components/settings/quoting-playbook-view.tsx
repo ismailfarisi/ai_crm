@@ -25,6 +25,7 @@ import {
 import { useCan } from '@/lib/session-context';
 import { formatMoney } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { SaveButton, useChanged } from '@/components/ui/save-button';
 import { Input, Select, Textarea } from '@/components/ui/field';
 import { Alert, Badge, PageHeader } from '@/components/ui/primitives';
 
@@ -163,13 +164,23 @@ export function QuotingPlaybookView() {
   );
 }
 
-function SaveRow({ canEdit, saving, error }: { canEdit: boolean; saving: boolean; error?: string }) {
+function SaveRow({
+  canEdit,
+  saving,
+  dirty,
+  error,
+}: {
+  canEdit: boolean;
+  saving: boolean;
+  dirty: boolean;
+  error?: string;
+}) {
   if (!canEdit) return null;
   return (
     <div className="flex items-center gap-3">
-      <Button type="submit" loading={saving}>
+      <SaveButton dirty={dirty} loading={saving}>
         Save
-      </Button>
+      </SaveButton>
       {error && <p className="text-sm text-danger">{error}</p>}
     </div>
   );
@@ -225,6 +236,7 @@ function HouseRulesSection({
     core: value.wording.core ?? '',
   });
   const [error, setError] = useState<string>();
+  const dirty = useChanged([mailer, plastics, core, wording]);
   const orNull = (text: string) => (text.trim() ? text.trim() : null);
 
   return (
@@ -272,7 +284,7 @@ function HouseRulesSection({
         value={core}
         onChange={(e) => setCore(e.target.value)}
       />
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Input
           label="Mailer rule note"
           hint="Leave empty for the standard wording."
@@ -295,7 +307,7 @@ function HouseRulesSection({
           onChange={(e) => setWording((w) => ({ ...w, core: e.target.value }))}
         />
       </div>
-      <SaveRow canEdit={canEdit} saving={saving} error={error} />
+      <SaveRow canEdit={canEdit} saving={saving} dirty={dirty} error={error} />
     </form>
   );
 }
@@ -321,6 +333,7 @@ function ReplyTermsSection({
 }) {
   const [terms, setTerms] = useState({ ...value, validityDays: String(value.validityDays) });
   const [error, setError] = useState<string>();
+  const dirty = useChanged(terms);
 
   return (
     <form
@@ -340,7 +353,7 @@ function ReplyTermsSection({
         title="Reply terms"
         hint="Every drafted quote and customer reply carries these, so the terms are the same each time."
       />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {TERM_FIELDS.map((field) => (
           <Input
             key={field.key}
@@ -361,7 +374,7 @@ function ReplyTermsSection({
           onChange={(e) => setTerms((t) => ({ ...t, validityDays: e.target.value }))}
         />
       </div>
-      <SaveRow canEdit={canEdit} saving={saving} error={error} />
+      <SaveRow canEdit={canEdit} saving={saving} dirty={dirty} error={error} />
     </form>
   );
 }
@@ -380,6 +393,7 @@ function EnquiriesSection({
   const [addresses, setAddresses] = useState(value.ownAddresses.join('\n'));
   const [sla, setSla] = useState(String(value.slaDays));
   const [error, setError] = useState<string>();
+  const dirty = useChanged([addresses, sla]);
 
   return (
     <form
@@ -422,7 +436,7 @@ function EnquiriesSection({
         value={sla}
         onChange={(e) => setSla(e.target.value)}
       />
-      <SaveRow canEdit={canEdit} saving={saving} error={error} />
+      <SaveRow canEdit={canEdit} saving={saving} dirty={dirty} error={error} />
     </form>
   );
 }
@@ -547,7 +561,7 @@ function AddBenchmarkForm({
 
   return (
     <div className="space-y-3 rounded-xl border border-border/60 p-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Input label="What was quoted" value={form.label} onChange={(e) => set('label', e.target.value)} />
         <Select
           label="Kind"

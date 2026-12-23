@@ -59,7 +59,10 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
   const upfront = stages.filter((s) => s.trigger === 'ON_APPROVAL');
   const later = stages.filter((s) => s.trigger !== 'ON_APPROVAL');
   const perDelivery = stages.length === 1 && stages[0].trigger === 'ON_DELIVERY';
-  const outstanding = Math.round((order.invoicedAmount - order.paidAmount) * 100) / 100;
+  // The server's figure takes credit notes off; without it a credited invoice
+  // would be chased for money nobody owes.
+  const outstanding =
+    order.outstandingAmount ?? Math.round((order.invoicedAmount - order.paidAmount) * 100) / 100;
   const upfrontPaid = upfront.length > 0 && upfront.every((s) => s.invoiceStatus === 'PAID');
   const stageBilled = (s: (typeof stages)[number]) =>
     (Boolean(s.invoiceId) && s.invoiceStatus !== 'CANCELLED') || (s.trigger === 'ON_DELIVERY' && Boolean(s.invoicedAt));
@@ -67,10 +70,16 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
   const started = STARTED.includes(order.status);
   const delivered = DELIVERED.includes(order.status);
   const isDeposit = upfront.some((s) => s.kind === 'DEPOSIT');
+  // Invoiced in full on acceptance, on terms: the customer has until the due
+  // date, so nothing waits for that payment. A deposit is there to be waited for.
+  const notDueYet = (s: (typeof stages)[number]) =>
+    s.kind !== 'DEPOSIT' && Boolean(s.invoiceDueDate) && new Date(s.invoiceDueDate!).getTime() > Date.now();
+  const unpaidUpfront = upfront.find((s) => s.invoiceId && isOpenInvoice(s.invoiceStatus) && !notDueYet(s));
+  const onTerms = upfront.some((s) => s.invoiceId && isOpenInvoice(s.invoiceStatus) && notDueYet(s));
 
   const trail: StepTrailItem[] = [
     { label: 'Accepted', done: true },
-    ...(upfront.length > 0
+    ...(upfront.length > 0 && !onTerms
       ? [{ label: isDeposit ? 'Deposit paid' : 'Paid upfront', done: upfrontPaid }]
       : []),
     { label: 'Job started', done: started },
@@ -107,7 +116,6 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
   }
 
   // 2. Before work starts: wait for the upfront payment.
-  const unpaidUpfront = upfront.find((s) => s.invoiceId && isOpenInvoice(s.invoiceStatus));
   if (order.status === 'OPEN' && unpaidUpfront) {
     return {
       ...base,
@@ -128,7 +136,7 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
     return {
       ...base,
       title: 'Start the job',
-      detail: `${upfront.length ? `${isDeposit ? 'The deposit is' : 'It is'} paid. ` : ''}Starting production turns the catalog products on this order into work orders. If nothing here is made from a catalog product, skip this and prepare the delivery.`,
+      detail: `${upfrontPaid ? `${isDeposit ? 'The deposit is' : 'It is'} paid. ` : ''}Starting production turns the catalog products on this order into work orders. If nothing here is made from a catalog product, skip this and prepare the delivery.`,
       action: { kind: 'status', to: 'IN_PRODUCTION', label: 'Start production' },
       whoCan: 'Ask someone who can update sales orders to start it.',
     };

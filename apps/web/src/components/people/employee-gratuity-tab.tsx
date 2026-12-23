@@ -9,7 +9,7 @@ import { PERMISSIONS, gratuityAdjustmentSchema, type GratuityEntryKind } from '@
 import { useAdjustGratuity, useEmployeeGratuity } from '@/hooks/use-payroll';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
 import { Card, CardBody, EmptyState } from '@/components/ui/primitives';
 import { inCurrency, money, usePayrollCurrency } from './payroll-format';
@@ -130,14 +130,14 @@ export function EmployeeGratuityTab({ employeeId }: { employeeId: string }) {
         >
           <Input label="Amount" type="number" step="0.01" {...form.register('amount')} error={errors.amount?.message} />
           <Input label="Reason" {...form.register('note')} error={errors.note?.message} />
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+          <DialogActions>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" loading={adjust.isPending}>
               Adjust
             </Button>
-          </div>
+          </DialogActions>
         </form>
       </Dialog>
     </div>

@@ -14,7 +14,7 @@ import {
   AlertCircle,
   ScanText,
 } from 'lucide-react';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select, Textarea } from '@/components/ui/field';
 import { Badge } from '@/components/ui/primitives';
@@ -502,7 +502,7 @@ export function SubmitExpenseModal({
           handleFormSubmit('SUBMITTED');
         }}
         data-testid="submit-expense-form"
-        className="space-y-6 pb-2"
+        className="space-y-6"
       >
         {/* Receipt */}
         <div className="space-y-2">
@@ -965,10 +965,10 @@ export function SubmitExpenseModal({
         )}
 
         {/* Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <DialogActions className="gap-2 px-4 sm:gap-2.5 sm:px-6">
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             onClick={handleClose}
             data-testid="btn-cancel"
             disabled={isLoading || isScanning}
@@ -976,28 +976,26 @@ export function SubmitExpenseModal({
             Cancel
           </Button>
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="btn-save-draft"
-              disabled={isLoading || isScanning}
-              onClick={() => handleFormSubmit('DRAFT')}
-            >
-              Save as draft
-            </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="btn-save-draft"
+            disabled={isLoading || isScanning}
+            onClick={() => handleFormSubmit('DRAFT')}
+          >
+            Save draft
+          </Button>
 
-            <Button
-              type="submit"
-              variant="primary"
-              data-testid="btn-submit-claim"
-              loading={isLoading}
-              disabled={isScanning}
-            >
-              Submit claim
-            </Button>
-          </div>
-        </div>
+          <Button
+            type="submit"
+            variant="primary"
+            data-testid="btn-submit-claim"
+            loading={isLoading}
+            disabled={isScanning}
+          >
+            Submit claim
+          </Button>
+        </DialogActions>
       </form>
     </Dialog>
   );

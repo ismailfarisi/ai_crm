@@ -49,7 +49,8 @@ export interface FinanceNavProps {
 
 /**
  * Finance sub-navigation. It wraps rather than scrolls, so every page and the
- * one you are on stay in view at any width, phones included.
+ * one you are on stay in view at any width. On a phone the groups run together
+ * without their labels, which keeps ten pages to three rows.
  */
 export function FinanceNav({ className }: FinanceNavProps) {
   const pathname = usePathname();
@@ -58,17 +59,17 @@ export function FinanceNav({ className }: FinanceNavProps) {
     <nav
       data-testid="finance-nav"
       aria-label="Finance"
-      className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border pb-3', className)}
+      className={cn('flex flex-wrap items-center gap-1 border-b border-border pb-3 sm:gap-x-4 sm:gap-y-2', className)}
     >
       {FINANCE_NAV_GROUPS.map((group, index) => (
         <div
           key={group.label ?? index}
           role={group.label ? 'group' : undefined}
           aria-label={group.label}
-          className={cn('flex flex-wrap items-center gap-1', index > 0 && 'sm:border-s sm:border-border sm:ps-4')}
+          className={cn('contents sm:flex sm:flex-wrap sm:items-center sm:gap-1', index > 0 && 'sm:border-s sm:border-border sm:ps-4')}
         >
           {group.label && (
-            <span aria-hidden className="pe-1 text-[11px] font-semibold text-ink-subtle">
+            <span aria-hidden className="hidden pe-1 text-[11px] font-semibold text-ink-subtle sm:inline">
               {group.label}
             </span>
           )}
@@ -85,7 +86,7 @@ export function FinanceNav({ className }: FinanceNavProps) {
                 aria-current={isActive ? 'page' : undefined}
                 data-testid={`finance-nav-item-${item.href.replace(/\//g, '-')}`}
                 className={cn(
-                  'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-medium transition-colors',
+                  'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-[13px] font-medium transition-colors sm:px-3 sm:text-sm',
                   isActive
                     ? 'bg-charcoal text-on-charcoal shadow-xs'
                     : 'text-ink-muted hover:bg-surface-muted hover:text-ink',

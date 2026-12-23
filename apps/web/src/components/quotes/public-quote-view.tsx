@@ -8,7 +8,7 @@ import { API_PUBLIC_URL } from '@/lib/api/config';
 import { formatMoney } from '@/lib/utils';
 import { PublicQuoteProofs, PublicQuoteRespond } from './public-quote-responses';
 import { publicQuoteCopy } from './public-quote-copy';
-import { formatDisplayDate } from '@saas/shared';
+import { formatDisplayDate, formatPaymentTerms } from '@saas/shared';
 
 type LoadState =
   | { kind: 'loading' }
@@ -244,6 +244,15 @@ export function PublicQuoteView({ token }: { token: string }) {
             <dd className="tabular-nums" dir="ltr">{money(quote.totalAmount, quote.currency)}</dd>
           </div>
         </dl>
+
+        {quote.paymentTerms && (
+          <section className="flex flex-wrap justify-between gap-2 border-t border-line px-6 py-4 text-sm">
+            <h2 className="font-medium text-ink">{t.label('paymentTerms')}</h2>
+            <p className="text-ink-muted" dir="ltr">
+              {formatPaymentTerms(quote.paymentTerms.toLowerCase())}
+            </p>
+          </section>
+        )}
 
         {staged && (
           <section className="border-t border-line px-6 py-4" aria-labelledby="payment-heading">

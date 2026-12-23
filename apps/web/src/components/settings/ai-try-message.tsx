@@ -93,7 +93,7 @@ export function AiTryMessage() {
         </div>
 
         <form
-          className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]"
           onSubmit={(e) => {
             e.preventDefault();
             if (body.trim()) test.mutate();
@@ -113,7 +113,7 @@ export function AiTryMessage() {
               onChange={(e) => setProvider(e.target.value as TestChannelAiPayload['provider'])}
               options={CHANNELS}
             />
-            <Button type="submit" loading={test.isPending} disabled={!body.trim()} className="w-full">
+            <Button type="submit" variant="outline" loading={test.isPending} disabled={!body.trim()} className="w-full">
               See what happens
             </Button>
           </div>

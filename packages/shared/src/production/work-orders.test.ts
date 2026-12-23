@@ -165,9 +165,51 @@ describe('materialShortfall', () => {
 
   it('scales to the good pieces, never above the plan, and ignores fully issued material', async () => {
     const { materialShortfall } = await import('./work-orders');
-    expect(materialShortfall([board], 2000, 1000)[0].required).toBe(286.5);
+    expect(materialShortfall([{ ...board, uom: 'KG' }], 2000, 1000)[0].required).toBe(286.5);
     expect(materialShortfall([board], 2000, 3000)[0].required).toBe(573);
     expect(materialShortfall([{ ...board, qtyIssued: 600, qtyReturned: 27 }], 2000, 2000)).toEqual([]);
     expect(materialShortfall([board], 2000, 0)).toEqual([]);
+  });
+
+  it('asks for whole sheets, since part of one cannot be drawn', async () => {
+    const { materialShortfall } = await import('./work-orders');
+    // 144 sheets planned for 500; 490 made works out at 141.12.
+    const rows = materialShortfall([{ ...board, qtyPlanned: 144 }], 500, 490);
+    expect(rows[0]).toMatchObject({ required: 142, short: 142 });
+    // Rounding never adds a sheet that floating point invented.
+    expect(materialShortfall([{ ...board, qtyPlanned: 144 }], 500, 500)[0].required).toBe(144);
+  });
+
+  it('charges the material of pieces that were made and scrapped', async () => {
+    const { materialShortfall } = await import('./work-orders');
+    expect(materialShortfall([{ ...board, qtyPlanned: 144 }], 500, 490, 10)[0].required).toBe(144);
+    expect(materialShortfall([{ ...board, qtyPlanned: 144 }], 500, 0, 250)[0].required).toBe(72);
+  });
+});
+
+describe('untimedOperations', () => {
+  const op = { label: 'Cutting', status: 'DONE' as const, actualMinutes: 0, estimatedChargedMinutes: 60 };
+
+  it('names finished operations with planned time and none recorded', async () => {
+    const { untimedOperations } = await import('./work-orders');
+    expect(
+      untimedOperations([
+        op,
+        { ...op, label: 'Gluing', actualMinutes: 12 },
+        { ...op, label: 'Foiling', status: 'SKIPPED' },
+        { ...op, label: 'Check', estimatedChargedMinutes: 0 },
+      ]),
+    ).toEqual(['Cutting']);
+  });
+});
+
+describe('workHasStarted', () => {
+  it('is false for a job nobody has touched, whatever its plan costs', async () => {
+    const { workHasStarted } = await import('./work-orders');
+    const pending = { status: 'PENDING' as const, actualMinutes: 0 };
+    expect(workHasStarted([pending, pending], 0)).toBe(false);
+    expect(workHasStarted([pending], 12.5)).toBe(true);
+    expect(workHasStarted([{ status: 'RUNNING', actualMinutes: 0 }], 0)).toBe(true);
+    expect(workHasStarted([{ status: 'PENDING', actualMinutes: 5 }], 0)).toBe(true);
   });
 });

@@ -510,7 +510,7 @@ export function OrderDetail({ id }: { id: string }) {
         description="Only an open or in-production order with no live invoices can be cancelled. Its work orders are cancelled with it; material issued to them has to be returned to stock first."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCancelling(false)}>
+            <Button variant="outline" onClick={() => setCancelling(false)}>
               Keep order
             </Button>
             <Button

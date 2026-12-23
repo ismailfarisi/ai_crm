@@ -31,7 +31,7 @@ import { EmptyState } from '@/components/ui/primitives';
 import { COLUMN_COLOR_MAP } from './column-modal';
 import { WO_STATUS_LABELS } from './production-board';
 import { WorkOrderLabourPanel } from './work-order-labour-panel';
-import { CompleteButtons, MaterialShortfallNotice, shortfallFor } from './complete-actions';
+import { CompleteButtons, CompletionChecks, scrappedPieces, shortfallFor } from './complete-actions';
 import { formatDate } from '@/lib/utils';
 
 export interface WorkOrderDrawerProps {
@@ -76,6 +76,8 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
   // Complete job dialog state
   const [completing, setCompleting] = useState(false);
   const [goodQty, setGoodQty] = useState('');
+  // Pieces missing from the good count used material unless told otherwise.
+  const [scrapped, setScrapped] = useState(true);
 
   // Close on Escape key
   useEffect(() => {
@@ -96,7 +98,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
   if (!workOrderId) return null;
 
   const onFloor = wo ? isOnTheFloor(wo.status) : false;
-  const shortfall = wo && completing ? shortfallFor(wo, goodQty) : [];
+  const shortfall = wo && completing ? shortfallFor(wo, goodQty, scrapped) : [];
   const busy = act.isPending;
 
   const liveMinutes = (op: WorkOrderOperationDto) =>
@@ -203,7 +205,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
                           toast.error(msg);
                         }
                       }}
-                      className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-ink font-medium focus:outline-hidden focus:border-brand-ring"
+                      className="rounded-xl border border-border-control bg-surface px-2 h-10 text-sm text-ink font-medium focus:outline-hidden focus:border-brand-ring"
                     >
                       {columns
                         .filter((c) => c.status !== 'COMPLETE')
@@ -236,6 +238,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
                       title={running ? 'Stop running operations before completing' : undefined}
                       onClick={() => {
                         setGoodQty(String(wo.qty));
+                        setScrapped(true);
                         setCompleting(true);
                       }}
                       className="gap-1.5"
@@ -450,11 +453,10 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
         description="Record retrospective minutes worked on this operation."
         footer={
           <>
-            <Button variant="ghost" size="sm" onClick={() => setLoggingOp(null)}>
+            <Button variant="outline" onClick={() => setLoggingOp(null)}>
               Cancel
             </Button>
             <Button
-              size="sm"
               loading={busy}
               disabled={!(Number(logMinutes) > 0)}
               onClick={() => {
@@ -508,7 +510,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
           description="Finalize this work order and post its actual cost."
           footer={
             <>
-              <Button variant="ghost" size="sm" onClick={() => setCompleting(false)}>
+              <Button variant="outline" onClick={() => setCompleting(false)}>
                 Cancel
               </Button>
               <CompleteButtons
@@ -517,7 +519,12 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
                 disabled={!(Number(goodQty) >= 0) || goodQty === ''}
                 onComplete={(options) =>
                   act.mutate(
-                    { kind: 'complete', qtyCompleted: Number(goodQty), ...options },
+                    {
+                    kind: 'complete',
+                    qtyCompleted: Number(goodQty),
+                    qtyScrapped: scrappedPieces(wo, goodQty, scrapped),
+                    ...options,
+                  },
                     {
                       onSuccess: () => {
                         setCompleting(false);
@@ -539,7 +546,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
             hint={`Ordered: ${wo.qty}. Unfinished operations will be marked skipped.`}
             autoFocus
           />
-          <MaterialShortfallNotice rows={shortfall} />
+          <CompletionChecks wo={wo} goodQty={goodQty} scrapped={scrapped} onScrappedChange={setScrapped} />
         </Dialog>
       )}
     </div>

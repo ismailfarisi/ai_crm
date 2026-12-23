@@ -12,7 +12,7 @@ import {
   type LeaveRecordPayload,
   type LeaveType,
 } from '@saas/shared';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { Alert } from '@/components/ui/primitives';
@@ -111,14 +111,14 @@ export function LeaveRecordModal({ open, onClose, existing, isLoading = false, o
           error={errors.days?.message}
         />
         <Input label="Note (optional)" {...form.register('note')} error={errors.note?.message} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={isLoading}>
             {existing ? 'Save' : 'Record'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

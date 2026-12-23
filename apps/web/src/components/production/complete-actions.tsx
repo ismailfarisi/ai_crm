@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckCircle2, PackageCheck } from 'lucide-react';
-import { materialShortfall, type MaterialShortfall, type WorkOrderDto } from '@saas/shared';
+import { materialShortfall, untimedOperations, type MaterialShortfall, type WorkOrderDto } from '@saas/shared';
 import { Button, type Size } from '@/components/ui/button';
 import { Alert } from '@/components/ui/primitives';
 
@@ -9,13 +9,76 @@ import { Alert } from '@/components/ui/primitives';
 export interface CompleteOptions {
   backflush?: boolean;
   acceptShortIssue?: boolean;
+  /** Pieces made and thrown away; their material is issued to the job too. */
+  qtyScrapped?: number;
 }
 
-/** Planned material the job has not drawn for `goodQty` pieces; empty when nothing is short. */
-export function shortfallFor(wo: Pick<WorkOrderDto, 'materials' | 'qty'>, goodQty: string): MaterialShortfall[] {
+/**
+ * How many of the ordered pieces were made and scrapped: the ones missing
+ * from the good count, unless the user says they were never made.
+ */
+export function scrappedPieces(wo: Pick<WorkOrderDto, 'qty'>, goodQty: string, scrapped: boolean): number {
+  if (!scrapped || goodQty === '' || !Number.isFinite(Number(goodQty))) return 0;
+  return Math.max(0, wo.qty - Number(goodQty));
+}
+
+/** Planned material the job has not drawn for the pieces it made; empty when nothing is short. */
+export function shortfallFor(
+  wo: Pick<WorkOrderDto, 'materials' | 'qty'>,
+  goodQty: string,
+  scrapped = false,
+): MaterialShortfall[] {
   const qty = goodQty === '' ? wo.qty : Number(goodQty);
   if (!Number.isFinite(qty)) return [];
-  return materialShortfall(wo.materials ?? [], wo.qty, qty);
+  return materialShortfall(wo.materials ?? [], wo.qty, qty, scrappedPieces(wo, goodQty, scrapped));
+}
+
+/**
+ * What to look at before a job is completed: whether missing pieces used
+ * material, operations with no time on them, and material not issued.
+ */
+export function CompletionChecks({
+  wo,
+  goodQty,
+  scrapped,
+  onScrappedChange,
+}: {
+  wo: Pick<WorkOrderDto, 'materials' | 'qty' | 'operations'>;
+  goodQty: string;
+  scrapped: boolean;
+  onScrappedChange: (scrapped: boolean) => void;
+}) {
+  const missing = scrappedPieces(wo, goodQty, true);
+  const untimed = untimedOperations(wo.operations ?? []);
+  return (
+    <>
+      {missing > 0 && (
+        <label className="mt-3 flex items-start gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4"
+            checked={scrapped}
+            onChange={(e) => onScrappedChange(e.target.checked)}
+          />
+          <span>
+            The other {missing.toLocaleString('en-US')} were made and scrapped, so their material is used up. Untick if
+            they were never made.
+          </span>
+        </label>
+      )}
+      {untimed.length > 0 && (
+        <div className="mt-3">
+          <Alert tone="warning">
+            <p data-testid="untimed-operations">
+              {untimed.join(', ')} {untimed.length === 1 ? 'has' : 'have'} no time recorded, so the job is costed without
+              that labour. Log the time first if it was worked.
+            </p>
+          </Alert>
+        </div>
+      )}
+      <MaterialShortfallNotice rows={shortfallFor(wo, goodQty, scrapped)} />
+    </>
+  );
 }
 
 /** Lists material still to issue, so nobody completes a job without its board by accident. */
@@ -96,5 +159,6 @@ export function describeCompletion(wo: WorkOrderDto): string | null {
   }
   if (c.shortIssue.length) parts.push(`Completed without: ${c.shortIssue.map((r) => r.materialName).join(', ')}`);
   if (c.skippedOperations.length) parts.push(`Skipped: ${c.skippedOperations.join(', ')}`);
+  if (c.untimedOperations?.length) parts.push(`No time recorded: ${c.untimedOperations.join(', ')}`);
   return parts.length ? parts.join('. ') : null;
 }

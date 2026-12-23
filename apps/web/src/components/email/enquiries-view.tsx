@@ -64,7 +64,7 @@ export function EnquiriesView() {
         <Skeleton className="h-40" />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Stat label="Need a reply" value={data.counts.needsReply} />
             <Stat
               label={`Over ${data.slaDays} ${data.slaDays === 1 ? 'day' : 'days'}`}

@@ -101,7 +101,7 @@ export function EnterBillDialog({ open, onClose, order, prefill, onCreated }: En
       }
       footer={
         <>
-          <Button variant="secondary" onClick={close}>
+          <Button variant="outline" onClick={close}>
             Cancel
           </Button>
           <Button
@@ -159,7 +159,7 @@ export function EnterBillDialog({ open, onClose, order, prefill, onCreated }: En
             </ul>
           </div>
         )}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input
             id="bill-invoice-number"
             label="Their invoice number"
@@ -218,7 +218,7 @@ export function EnterBillDialog({ open, onClose, order, prefill, onCreated }: En
                       type="number"
                       min={0}
                       step="any"
-                      className="w-24 rounded border border-line bg-surface px-2 py-1 text-right tabular-nums text-ink"
+                      className="w-24 rounded-xl border border-border-control bg-surface px-2 h-10 sm:h-9 text-right tabular-nums text-ink"
                       value={edit.qty ?? String(line.qtyBillable)}
                       onChange={(e) =>
                         setEdits((p) => ({ ...p, [line.purchaseOrderLineId]: { ...p[line.purchaseOrderLineId], qty: e.target.value } }))
@@ -232,7 +232,7 @@ export function EnterBillDialog({ open, onClose, order, prefill, onCreated }: En
                       type="number"
                       min={0}
                       step="any"
-                      className="w-28 rounded border border-line bg-surface px-2 py-1 text-right tabular-nums text-ink"
+                      className="w-28 rounded-xl border border-border-control bg-surface px-2 h-10 sm:h-9 text-right tabular-nums text-ink"
                       value={edit.unitCost ?? String(line.orderUnitCost)}
                       onChange={(e) =>
                         setEdits((p) => ({

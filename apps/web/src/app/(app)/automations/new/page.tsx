@@ -100,7 +100,7 @@ export default function NewAutomationPage() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Tell the team when a quote is accepted"
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
+            className="w-full rounded-xl border border-border-control px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
             required
           />
         </div>
@@ -157,7 +157,7 @@ export default function NewAutomationPage() {
                 data-testid="new-workflow-event-select"
                 value={event}
                 onChange={(e) => setEvent(e.target.value)}
-                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:outline-none"
+                className="w-full rounded-xl border border-border-control bg-surface px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:outline-none"
               >
                 {CRM_EVENTS.map((ev) => (
                   <option key={ev.value} value={ev.value}>

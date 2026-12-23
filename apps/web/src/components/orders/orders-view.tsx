@@ -9,7 +9,7 @@ import { useSalesOrders } from '@/hooks/use-sales-orders';
 import { Badge, EmptyState, PageHeader } from '@/components/ui/primitives';
 import { DataTable } from '@/components/ui/data-table';
 import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-column-header';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatMoney } from '@/lib/utils';
 
 const STATUS_TONES: Record<SalesOrderStatus, 'neutral' | 'info' | 'warning' | 'success'> = {
   OPEN: 'info',
@@ -75,7 +75,7 @@ export function OrdersView() {
         header: ({ column }) => <DataTableColumnHeader column={column} title="Value" />,
         cell: ({ row }) => (
           <span className="tabular-nums text-ink">
-            {money(row.original.totalAmount)} {row.original.currency}
+            {formatMoney(row.original.totalAmount, row.original.currency)}
           </span>
         ),
       },

@@ -81,6 +81,8 @@ function makeWorld() {
       const params: Record<string, any> = {};
       const qb: any = {
         setLock: () => qb,
+        setOnLocked: () => qb,
+        orderBy: () => qb,
         where: (_: string, p: any = {}) => (Object.assign(params, p), qb),
         andWhere: (_: string, p: any = {}) => (Object.assign(params, p), qb),
         getOne: async () => (
@@ -88,7 +90,9 @@ function makeWorld() {
           tables[name].find((r) =>
             name === 'WorkOrderMaterial'
               ? r.id === params.mid && r.workOrderId === params.wid
-              : r.id === params.id && r.tenantId === params.tenantId,
+              : name === 'FxRate'
+                ? true
+                : r.id === params.id && r.tenantId === params.tenantId,
           ) ?? null
         ),
       };
@@ -346,6 +350,14 @@ async function released(w: ReturnType<typeof makeWorld>) {
 }
 
 describe('ProductionService.createFromSalesOrder', () => {
+  it('keeps the quoted cost in base currency for an order in another one', async () => {
+    const w = makeWorld();
+    w.tables.SalesOrder[0].currency = 'USD';
+    w.tables.FxRate = [{ rate: 4 }];
+    const { wo } = await planned(w);
+    expect(wo.quotedUnitCost).toBe(6); // 1.5 in USD
+  });
+
   it('plans template lines from the engine, and skips lines with no routing, saying why', async () => {
     const w = makeWorld();
     const { result, wo } = await planned(w);
@@ -838,6 +850,64 @@ describe('ProductionService.complete', () => {
       ['COGS', 60, 0],
       ['WIP', 0, 60],
     ]);
+  });
+
+  it('issues the material of scrapped pieces too when it backflushes', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+    const dto = await w.service.complete(
+      tenantId,
+      wo.id,
+      'u1',
+      { qtyCompleted: 90, qtyScrapped: 10, backflush: true },
+      true,
+    );
+    const mat = w.tables.WorkOrderMaterial[0];
+    expect(mat.qtyIssued).toBe(mat.qtyPlanned);
+    expect(dto.completion?.backflushed[0].short).toBe(mat.qtyPlanned);
+  });
+
+  it('names finished operations that have no time on them', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+    const [print] = w.tables.WorkOrderOperation;
+    print.status = 'DONE';
+    const dto = await w.service.complete(
+      tenantId,
+      wo.id,
+      'u1',
+      { qtyCompleted: null, acceptShortIssue: true },
+      true,
+    );
+    expect(dto.completion?.untimedOperations).toEqual(['Print']);
+  });
+
+  it('moves an open order into production when work starts on its job', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+    expect(w.tables.SalesOrder[0].status).toBe('OPEN');
+    await w.service.logTime(
+      tenantId,
+      wo.id,
+      w.tables.WorkOrderOperation[0].id,
+      'u1',
+      30,
+    );
+    expect(wo.status).toBe('IN_PROGRESS');
+    expect(w.tables.SalesOrder[0].status).toBe('IN_PRODUCTION');
+  });
+
+  it('does the same when a job is completed without being started', async () => {
+    const w = makeWorld();
+    const wo = await released(w);
+    await w.service.complete(
+      tenantId,
+      wo.id,
+      'u1',
+      { qtyCompleted: null, acceptShortIssue: true },
+      true,
+    );
+    expect(w.tables.SalesOrder[0].status).toBe('IN_PRODUCTION');
   });
 
   it('will not complete twice or complete a cancelled job', async () => {

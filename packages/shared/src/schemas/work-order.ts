@@ -39,10 +39,12 @@ export const issueMaterialSchema = z.object({
 export const completeWorkOrderSchema = z.object({
   /** Good pieces produced. Defaults to the ordered quantity. */
   qtyCompleted: z.coerce.number().min(0).nullish().transform((v) => v ?? null),
+  /** Pieces made and thrown away. They used material, so it is charged to the job. */
+  qtyScrapped: z.coerce.number().min(0).nullish().transform((v) => v ?? 0),
   columnId: z.string().trim().nullish().transform((v) => v ?? undefined),
   /**
    * Issue whatever planned material has not been issued yet (scaled to the
-   * good pieces) from stock, as part of completing.
+   * pieces made) from stock, as part of completing.
    */
   backflush: z.boolean().nullish().transform((v) => v ?? false),
   /** Complete even though planned material was not issued; recorded on the job. */

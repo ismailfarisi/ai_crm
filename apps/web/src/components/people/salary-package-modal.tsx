@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Plus, Trash2 } from 'lucide-react';
 import type { z } from 'zod';
 import { createSalaryPackageSchema, packageGross, type CreateSalaryPackagePayload, todayInDubai } from '@saas/shared';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { money, usePayrollCurrency } from './payroll-format';
@@ -109,14 +109,14 @@ export function SalaryPackageModal({ open, onClose, onSubmit, isLoading = false 
           Gross per month: <span className="font-medium tabular-nums text-ink">{money(gross, cur)}</span>
         </p>
 
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={isLoading}>
             Record
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

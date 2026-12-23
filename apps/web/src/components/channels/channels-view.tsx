@@ -31,7 +31,7 @@ export function ChannelsView() {
           title="Communication Channels"
           description="Configure WhatsApp, Telegram, SMTP, and Resend integrations for multi-channel messaging."
         />
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {DEFAULT_PROVIDERS.map((provider) => (
             <Skeleton key={provider} className="h-56 w-full rounded-card" />
           ))}
@@ -65,7 +65,7 @@ export function ChannelsView() {
         description="Configure WhatsApp, Telegram, SMTP, and Resend integrations for multi-channel messaging."
       />
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {displayConfigs.map((config) => (
           <ChannelCard
             key={config.provider}

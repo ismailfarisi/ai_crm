@@ -28,6 +28,7 @@ const ALL = [
 ];
 
 interface Seed {
+  account?: Record<string, unknown>;
   bill?: any;
   orderLine?: any;
   billedElsewhere?: number;
@@ -144,7 +145,9 @@ function makeService(seed: Seed = {}) {
           ? null
           : { varianceTolerancePct: seed.tolerance };
       if (name === 'FinanceAccount')
-        return { id: 'acc-1', name: 'Operating Bank', tenantId };
+        return (
+          seed.account ?? { id: 'acc-1', name: 'Operating Bank', tenantId }
+        );
       if (name === 'TaxCode') return seed.taxCode ?? null;
       if (name === 'SupplierBill') {
         if (where.supplierInvoiceNumber) {
@@ -371,6 +374,29 @@ describe('PayablesService.recordPayment', () => {
 
     expect(bill.status).toBe('PAID');
     expect(saved.journal[0].entryDate).toEqual(new Date('2026-09-01'));
+  });
+
+  it('refuses to pay from a cash box that does not hold enough', async () => {
+    const { service, bill, saved } = makeService({
+      account: {
+        id: 'acc-1',
+        tenantId,
+        name: 'Petty cash',
+        accountType: 'CASH',
+        currency: 'GBP',
+        balance: 100,
+      },
+    });
+    bill.status = 'APPROVED';
+
+    await expect(
+      service.recordPayment(tenantId, 'bill-1', 'u', {
+        financeAccountId: 'acc-1',
+        reference: null,
+      }),
+    ).rejects.toThrow(/Petty cash holds GBP 100\.00/);
+    expect(bill.paidAmount).toBe(0);
+    expect(saved.queries).toHaveLength(0);
   });
 
   it('marks a part payment PARTIALLY_PAID', async () => {

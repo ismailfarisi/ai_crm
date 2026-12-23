@@ -45,7 +45,7 @@ export const productionEndpoints = {
       id: string,
       qtyCompleted: number | null,
       columnId?: string,
-      options: { backflush?: boolean; acceptShortIssue?: boolean } = {},
+      options: { backflush?: boolean; acceptShortIssue?: boolean; qtyScrapped?: number } = {},
     ) =>
       apiFetch<WorkOrderDto>(`/work-orders/${id}/complete`, {
         method: 'POST',

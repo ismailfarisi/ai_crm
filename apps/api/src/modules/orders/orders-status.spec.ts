@@ -425,9 +425,7 @@ describe('OrdersService.cancel', () => {
         expect.objectContaining({ id: 'so-1' }),
         'Customer withdrew',
       );
-      expect(saved).toEqual([
-        expect.objectContaining({ status: 'CANCELLED' }),
-      ]);
+      expect(saved).toEqual([expect.objectContaining({ status: 'CANCELLED' })]);
     },
   );
 
@@ -525,14 +523,22 @@ describe('OrdersService — unbilled amount and closing', () => {
     };
     const service = new OrdersService(
       { findOne: async () => order } as never,
-      { find: async () => [] } as never,
+      {
+        find: async () => [
+          { id: 'sol-1', qtyOrdered: 500, qtyFulfilled: 0 },
+          { id: 'sol-2', qtyOrdered: 1, qtyFulfilled: 0 },
+        ],
+      } as never,
       { find: async () => opts.stages } as never,
       { find: async () => opts.invoices } as never,
       { findOne: async () => null } as never,
       {} as never,
       { query, transaction: async (cb: any) => cb(manager) } as never,
       {} as never,
-      { countLive: jest.fn(async () => opts.live ?? 0) } as never,
+      {
+        countLive: jest.fn(async () => opts.live ?? 0),
+        goodPieces: jest.fn(async () => new Map([['sol-1', 490]])),
+      } as never,
     );
     return { service, updates };
   }
@@ -550,12 +556,18 @@ describe('OrdersService — unbilled amount and closing', () => {
         }),
         stage({ id: 's2', sequence: 2, trigger: 'MANUAL', invoiceId: null }),
       ],
-      invoices: [invoice({ id: 'i1' })],
+      invoices: [invoice({ id: 'i1', dueDate: new Date('2027-01-20') })],
     });
     const dto = await service.get(tenantId, 'so-9');
     expect(dto.outstandingAmount).toBe(0);
     expect(dto.unbilledAmount).toBe(525);
     expect(dto.canClose).toBe(false);
+    // What there is to ship, and when what is billed falls due.
+    expect(dto.lines.map((l) => l.qtyMade)).toEqual([490, null]);
+    expect(dto.billingSchedule.map((s) => s.invoiceDueDate)).toEqual([
+      '2027-01-20T00:00:00.000Z',
+      null,
+    ]);
   });
 
   it('offers closing a short-shipped order once its balance is billed for what shipped and paid', async () => {

@@ -89,7 +89,7 @@ export function QuoteHeaderForm({
       </div>
 
       {/* Customer, send-to, expiry, then terms and currency, which need the most room */}
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
         {/* Customer Selector */}
         <div className="space-y-1.5">
           <label htmlFor={`${fieldId}-customer`} className="flex items-center gap-1.5 text-xs font-medium text-ink">

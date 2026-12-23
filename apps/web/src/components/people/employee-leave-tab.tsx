@@ -23,7 +23,7 @@ import { Can } from '@/components/auth/can';
 import { AttachmentsPanel } from '@/components/platform/attachments-panel';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
 import { Badge, Card, CardBody, EmptyState } from '@/components/ui/primitives';
 import { useCan } from '@/lib/session-context';
@@ -77,14 +77,14 @@ function AdjustDaysDialog({ employeeId, open, onClose }: { employeeId: string; o
       >
         <Input label="Days" type="number" step="0.01" {...form.register('days')} error={errors.days?.message} />
         <Input label="Reason" {...form.register('note')} error={errors.note?.message} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={adjust.isPending}>
             Adjust
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

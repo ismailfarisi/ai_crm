@@ -363,6 +363,7 @@ export class DeliveryDispatchSkill implements ChannelSkill<ResolvedDeliveryDispa
           carrier: null,
           trackingReference: null,
           notes: null,
+          allowMoreThanMade: false,
         },
       );
       noteId = created.id;

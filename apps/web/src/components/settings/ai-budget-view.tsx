@@ -5,7 +5,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Gauge, ShieldAlert } from 'lu
 import { PERMISSIONS, type AiBudgetDto } from '@saas/shared';
 import { calculateBudgetStatus, formatBudgetCurrency } from '@/components/finance/budgets/budget-meter-card';
 import { Can } from '@/components/auth/can';
-import { Button } from '@/components/ui/button';
+import { SaveButton } from '@/components/ui/save-button';
 import { Input } from '@/components/ui/field';
 import { Badge, EmptyState, PageHeader, Skeleton } from '@/components/ui/primitives';
 import { cn, formatDateTime } from '@/lib/utils';
@@ -45,10 +45,18 @@ export function AiBudgetView() {
     });
   };
 
+  const savedBudget = status?.budget;
+  const dirty = savedBudget
+    ? monthlyBudgetUsd !== String(savedBudget.monthlyBudgetUsd) ||
+      alertThresholdPercent !== savedBudget.alertThresholdPercent ||
+      isEnabled !== savedBudget.isEnabled ||
+      automationAiEmail !== status.automationAiEmailToCustomers
+    : monthlyBudgetUsd !== '';
+
   if (isPending) {
     return (
       <div className="space-y-6">
-        <PageHeader title="6. Spending limit" description="See what the AI has cost this month and set a monthly limit." />
+        <PageHeader level={2} title="6. Spending limit" description="See what the AI has cost this month and set a monthly limit." />
         <Skeleton className="h-40 w-full rounded-2xl" />
       </div>
     );
@@ -64,7 +72,7 @@ export function AiBudgetView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      <PageHeader level={2}
         title="6. Spending limit"
         description="See what the AI has cost this month and set a monthly limit. When the limit is reached the AI stops until next month or until you raise it."
       />
@@ -203,9 +211,9 @@ export function AiBudgetView() {
           )}
 
           <div className="flex justify-end border-t border-border/25 pt-3">
-            <Button type="submit" variant="primary" size="sm" loading={upsertBudget.isPending}>
+            <SaveButton dirty={dirty} loading={upsertBudget.isPending}>
               Save budget
-            </Button>
+            </SaveButton>
           </div>
         </form>
       </Can>

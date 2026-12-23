@@ -130,3 +130,29 @@ describe('ReportsService.margins for quick-costed one-off lines', () => {
     });
   });
 });
+
+describe('ReportsService.margins for an order in another currency', () => {
+  it('brings the quoted cost to base with the revenue', async () => {
+    const service = build([]);
+    const svc = service as unknown as { invoices: { find: jest.Mock } };
+    svc.invoices.find.mockResolvedValue([
+      {
+        id: 'inv-1',
+        salesOrderId: 'so-1',
+        status: 'ISSUED',
+        subtotalAmount: 2000,
+        fxRate: 4,
+      },
+    ]);
+    const [row] = (
+      await service.margins(
+        't1',
+        new Date('2026-01-01'),
+        new Date('2026-12-31'),
+        'customer',
+      )
+    ).rows;
+    expect(row.revenue).toBe(8000);
+    expect(row.cost).toBe(8); // two lines quoted at 1 each, times 4
+  });
+});

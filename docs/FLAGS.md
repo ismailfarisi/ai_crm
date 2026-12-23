@@ -355,6 +355,41 @@ credits exceed what they owe is shown "In credit" rather than a negative
 own lines. Single-invoice figures never go below zero; the money owed back is
 the invoice's refundable amount.
 
+The customer page and statement are labelled with the currency the invoices
+are in, not the one on the customer record. With invoices in several
+currencies the customer page converts each at its booked rate and shows base.
+The statement PDF then holds one statement per currency, each with its own
+lines, balance and ageing, the customer's own currency first. A currency with
+nothing owed and nothing in the period is left out.
+
+### A cash box cannot be overdrawn; a bank account can — by design
+
+Paying a bill, claim, refund, advance, payroll, pension or settlement from an
+account of type `CASH` is refused when the box holds less than the payment
+(`finance/cash-balance.ts`). Bank accounts have overdrafts and cards run
+negative, so those are only recorded. Undoing a received payment is not
+blocked either: it corrects the books for cash that already moved.
+
+### What was made limits what ships, once the job is finished — by design
+
+A delivery for more than the good pieces of a line's completed job is refused
+unless the person confirms the rest came from elsewhere (`allowMoreThanMade`).
+A job still on the floor, or a line with no job, is not judged. The dispatch
+skill never confirms it by itself.
+
+### Completing a job short assumes the rest was scrapped — by design
+
+The completion dialogs treat pieces missing from the good count as made and
+scrapped, so their material is owed to the job; a tick box says they were never
+made. Sheets and single items are issued whole. API callers that do not send
+`qtyScrapped` get the old meaning: material for the good pieces only.
+
+### The tax on a quote is shown before it is saved, not decided there
+
+The editor asks `GET /quotes/sales-tax`, which runs the rules a save runs. A
+line a rule or item code decides shows its rate read-only, because a rate
+chosen there was always overwritten on save. The save remains what counts.
+
 ### "Accepted" is shown, not stored — by design
 
 A quote the customer accepts keeps `status = APPROVED` with `acceptedAt` set,
@@ -1729,11 +1764,24 @@ inputs in `quickCost`.
   centre are enough to create work orders later (one operation per hours
   row, planned minutes = hours × 60), which would also give actual-versus-
   quoted per line. Not built.
-- **Costs are not converted for a quote in another currency — open, as on
-  master for template lines.** Catalog rates are in the shop's base currency
-  and are put on the line as they are, so an AED quote in a USD-base shop
-  carries USD-sized costs, and the job cost card then converts them again at
-  the quote's rate. Shops quoting in their own base currency are unaffected.
+- **Catalog prices and costs are converted on a quote in another currency.**
+  Catalog figures are in the organisation's base currency. Adding, configuring,
+  quick-costing or re-costing a line converts them at the latest rate
+  (`CostingService.currencyFactor`), so a line's `cost` is in the quote's
+  currency; job costing, work orders and the margins report convert it back to
+  base. With no rate, adding a line is refused and says where to add one, and
+  saving drops the lines' costs instead of storing base figures under the wrong
+  label. Changing a quote's currency restates its prices, which are then the
+  person's to round. Quotes from before this held base-currency costs; the
+  `ConvertLegacyQuoteCosts` migration restates them once, at the rate their
+  invoice was booked at, else the order date's, else the latest. One whose
+  currency has no rate is left as it was: it cannot be accepted, and its next
+  save costs it again. **The migration must run before the new API saves any
+  quote in another currency**, or that quote's costs are converted twice.
+- **An AI draft from a template marked with a non-base currency is priced in
+  that currency.** Its lines, cheaper builds and price breaks are converted from
+  the base-currency catalog. With no rate the line is not priced and the draft
+  asks for a price instead.
 - **In the margins report by template, quick-costed lines share one row,
   "One-off jobs (quick costing)".** Typed lines with no costing are still left
   out of that view, as before.

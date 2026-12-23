@@ -54,8 +54,8 @@ export interface BudgetGridProps {
 export function formatBudgetCurrency(amount: number | null | undefined, currency: string): string {
   const safeAmount = amount ?? 0;
   return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
+    // Empty while the organisation loads; Intl throws on a missing code.
+    ...(currency ? { style: 'currency' as const, currency } : {}),
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(safeAmount);
@@ -436,20 +436,6 @@ export function BudgetGrid({
           </div>
           {description && <p className="mt-1 text-xs text-ink-muted sm:text-sm">{description}</p>}
         </div>
-
-        {onNewBudget && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="new-budget-btn"
-            onClick={onNewBudget}
-            className="font-semibold shadow-xs"
-          >
-            <Plus className="size-3.5" />
-            New Budget Cap
-          </Button>
-        )}
       </div>
 
       {budgets.length === 0 ? (
@@ -467,8 +453,7 @@ export function BudgetGrid({
           {onNewBudget && (
             <Button
               type="button"
-              variant="primary"
-              size="sm"
+              variant="outline"
               onClick={onNewBudget}
               className="mt-4 font-semibold"
             >

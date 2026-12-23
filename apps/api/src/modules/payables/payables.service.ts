@@ -72,6 +72,7 @@ import {
   SupplierBill,
   SupplierBillLine,
 } from './entities/supplier-bill.entity';
+import { assertCashCovers } from '../finance/cash-balance';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -523,7 +524,13 @@ export class PayablesService {
       const created = await manager.getRepository(SupplierBill).save(
         manager.getRepository(SupplierBill).create({
           tenantId,
-          billNumber: await formatTenantSequenceNumber(manager, tenantId, 'bill_number', 'BILL', sequence),
+          billNumber: await formatTenantSequenceNumber(
+            manager,
+            tenantId,
+            'bill_number',
+            'BILL',
+            sequence,
+          ),
           supplierInvoiceNumber: input.supplierInvoiceNumber,
           supplierId: supplier.id,
           supplierName: supplier.companyName,
@@ -1110,6 +1117,7 @@ export class PayablesService {
         rate: paymentRate,
       });
 
+      await assertCashCovers(manager, tenantId, account, leaving);
       await manager.query(
         `UPDATE "finance_accounts" SET "balance" = "balance" - $1, "updatedAt" = now()
          WHERE "id" = $2 AND "tenantId" = $3`,

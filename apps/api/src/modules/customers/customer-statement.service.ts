@@ -5,6 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { PDFDocument } from 'pdf-lib';
 import { In, Repository } from 'typeorm';
 import { Customer } from './entities/customer.entity';
 import { Invoice, InvoiceStatus } from '../quotes/entities/invoice.entity';
@@ -76,6 +77,33 @@ function getInvoiceDate(invoice: Invoice): Date {
   return d instanceof Date ? d : new Date(d);
 }
 
+const currencyCode = (value: string | null | undefined) =>
+  (value ?? '').trim().toUpperCase();
+
+/** The currencies a customer is invoiced in, voided invoices aside. */
+function invoicedCurrencies(invoices: Invoice[]): string[] {
+  return [
+    ...new Set(
+      invoices
+        .filter((inv) => inv.status !== InvoiceStatus.CANCELLED)
+        .map((inv) => currencyCode(inv.currency))
+        .filter(Boolean),
+    ),
+  ].sort();
+}
+
+/** Several PDFs as one file, in order. */
+async function joinPdfs(files: Buffer[]): Promise<Buffer> {
+  if (files.length === 1) return files[0];
+  const joined = await PDFDocument.create();
+  for (const file of files) {
+    const source = await PDFDocument.load(file);
+    const pages = await joined.copyPages(source, source.getPageIndices());
+    pages.forEach((page) => joined.addPage(page));
+  }
+  return Buffer.from(await joined.save());
+}
+
 @Injectable()
 export class CustomerStatementService {
   constructor(
@@ -94,11 +122,16 @@ export class CustomerStatementService {
     private readonly documentLocalization?: DocumentLocalizationService,
   ) {}
 
+  /**
+   * One statement, in one currency: amounts in different currencies have no
+   * sum. `currency` may be left out only when there is no choice to make.
+   */
   async generateStatementData(
     tenantId: string,
     customerId: string,
     from: Date | string,
     to: Date | string,
+    currency?: string,
   ): Promise<UniversalDocumentData> {
     const fromDate = normalizeStatementDate(from, 'from', false);
     const toDate = normalizeStatementDate(to, 'to', true);
@@ -121,10 +154,20 @@ export class CustomerStatementService {
       where: { id: tenantId },
     });
 
-    const invoices = await this.invoiceRepo.find({
+    const everyInvoice = await this.invoiceRepo.find({
       where: { tenantId, customerId },
       order: { issuedAt: 'ASC' },
     });
+    const currencies = invoicedCurrencies(everyInvoice);
+    if (!currency && currencies.length > 1) {
+      throw new BadRequestException(
+        `This customer is invoiced in ${currencies.join(', ')}. Ask for a statement in one of them.`,
+      );
+    }
+    const wanted = currencyCode(currency);
+    const invoices = wanted
+      ? everyInvoice.filter((inv) => currencyCode(inv.currency) === wanted)
+      : everyInvoice;
 
     const invoiceIds = invoices.map((inv) => inv.id).filter(Boolean);
     const payments =
@@ -359,14 +402,19 @@ export class CustomerStatementService {
           .join(', ') || undefined
       : undefined;
 
-    const docNumber = `STM-${customerName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${toDate.toISOString().slice(0, 10).replace(/-/g, '')}`;
+    // Two statements for one customer and day need two numbers.
+    const suffix = wanted && currencies.length > 1 ? `-${wanted}` : '';
+    const docNumber = `STM-${customerName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}-${toDate.toISOString().slice(0, 10).replace(/-/g, '')}${suffix}`;
 
     return {
       type: 'STATEMENT',
       number: docNumber,
       status: 'ISSUED',
       issuedAt: statementDisplayDate(toDate),
+      // What was invoiced, which need not be the currency on the customer.
       currency:
+        wanted ||
+        currencies[0] ||
         customer.currency ||
         invoices[0]?.currency ||
         organization?.baseCurrency ||
@@ -407,32 +455,79 @@ export class CustomerStatementService {
     };
   }
 
+  /**
+   * A statement for each currency the customer is invoiced in, their own
+   * first. One with nothing owed and nothing in the period is left out,
+   * unless that would leave no statement at all.
+   */
+  private async statementsFor(
+    tenantId: string,
+    customerId: string,
+    from: Date | string,
+    to: Date | string,
+  ): Promise<UniversalDocumentData[]> {
+    const [invoices, customer] = await Promise.all([
+      this.invoiceRepo.find({ where: { tenantId, customerId } }),
+      this.customerRepo.findOne({ where: { id: customerId, tenantId } }),
+    ]);
+    const currencies = invoicedCurrencies(invoices);
+    if (currencies.length < 2) {
+      return [await this.generateStatementData(tenantId, customerId, from, to)];
+    }
+    const own = currencyCode(customer?.currency);
+    currencies.sort((a, b) => Number(b === own) - Number(a === own));
+    const statements: UniversalDocumentData[] = [];
+    for (const currency of currencies) {
+      statements.push(
+        await this.generateStatementData(
+          tenantId,
+          customerId,
+          from,
+          to,
+          currency,
+        ),
+      );
+    }
+    const inUse = statements.filter(
+      (s) =>
+        s.statementLines?.length ||
+        s.statementSummary?.openingBalance ||
+        s.statementSummary?.closingBalance,
+    );
+    return inUse.length ? inUse : statements.slice(0, 1);
+  }
+
   async getStatementPdf(
     tenantId: string,
     customerId: string,
     from: Date | string,
     to: Date | string,
   ): Promise<{ buffer: Buffer; filename: string }> {
-    const docData = await this.generateStatementData(
+    const statements = await this.statementsFor(
       tenantId,
       customerId,
       from,
       to,
     );
+    const docData = statements[0];
 
     const template = await this.templatesService?.resolveForDocumentType(
       tenantId,
       'STATEMENT',
     );
 
-    const localized =
-      (await this.documentLocalization?.localize(
-        tenantId,
-        customerId,
-        docData,
-        template?.config,
-      )) ?? docData;
-    const buffer = await this.pdfRenderer.render(localized, template?.config);
+    const files: Buffer[] = [];
+    for (const statement of statements) {
+      const localized =
+        (await this.documentLocalization?.localize(
+          tenantId,
+          customerId,
+          statement,
+          template?.config,
+        )) ?? statement;
+      files.push(await this.pdfRenderer.render(localized, template?.config));
+    }
+    const buffer = await joinPdfs(files);
     const customerName =
       docData.party.companyName || docData.party.name || 'Customer';
     const safeName = customerName.replace(/[^a-zA-Z0-9_-]/g, '_');

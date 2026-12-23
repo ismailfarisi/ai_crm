@@ -164,7 +164,7 @@ export function PurchaseOrderFormDialog({ open, onClose }: PurchaseOrderFormDial
       description="Raised as a draft. Nothing is sent to the supplier until you submit and approve it."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="purchase-order-form" loading={isSubmitting}>
@@ -174,7 +174,7 @@ export function PurchaseOrderFormDialog({ open, onClose }: PurchaseOrderFormDial
       }
     >
       <form id="purchase-order-form" onSubmit={onSubmit} className="space-y-4" noValidate>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Find a supplier"
             type="search"
@@ -269,7 +269,7 @@ export function PurchaseOrderFormDialog({ open, onClose }: PurchaseOrderFormDial
                 key={field.id}
                 role="group"
                 aria-label={`Line ${index + 1}`}
-                className="grid gap-3 rounded-xl border border-border/60 bg-surface-muted/20 p-3 sm:grid-cols-12"
+                className="grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-surface-muted/20 p-3 sm:grid-cols-12"
               >
                 <div className="sm:col-span-4">
                   <Select

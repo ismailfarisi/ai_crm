@@ -18,7 +18,7 @@ import {
 import {
   formatOrganizationAddress,
   formatPaymentTerms,
-  invoiceBalanceDue,
+  invoiceBalanceDue, invoiceCredited,
   isInvoiceOverdue,
   PERMISSIONS,
   quoteDocumentTaxes,
@@ -197,10 +197,10 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
         {invoice.stageLabel && <Badge tone="neutral">{invoice.stageLabel}</Badge>}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <section className="overflow-hidden rounded-xl border border-line bg-surface">
-            <table className="w-full text-sm">
+          <section className="overflow-x-auto rounded-xl border border-line bg-surface scrollbar-thin">
+            <table className="w-full min-w-[560px] text-sm">
               <thead className="bg-surface-muted/60 text-xs text-ink-subtle">
                 <tr>
                   <th className="px-4 py-2.5 text-start font-medium">Item</th>
@@ -561,6 +561,7 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
               taxes: quoteDocumentTaxes(invoice.items, Number(invoice.taxAmount || 0)),
               total: Number(invoice.amount || 0),
               amountPaid: paid,
+              credited: invoiceCredited(invoice),
               balanceDue,
             },
             paymentTerms: invoice.paymentTerms || undefined,

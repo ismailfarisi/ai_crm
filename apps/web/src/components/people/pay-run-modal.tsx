@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { PaymentMethod } from '@saas/shared';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { useFinanceAccounts } from '@/hooks/use-finance';
@@ -83,14 +83,14 @@ export function PayRunModal({ open, onClose, method, amount, onSubmit, isLoading
             {blockedReason}
           </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={isLoading} disabled={Boolean(blockedReason)}>
             Record payment
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

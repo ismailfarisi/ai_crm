@@ -22,6 +22,7 @@ import { Employee } from './entities/employee.entity';
 import { EmployeeAdvance } from './entities/employee-advance.entity';
 import { PayrollRun, PayrollRunLine } from './entities/payroll-run.entity';
 import { Settlement, SettlementLine } from './entities/settlement.entity';
+import { assertCashCovers } from '../finance/cash-balance';
 
 /** Runs whose journal stands: approved and not voided. */
 export const POSTED_RUN_STATUSES: readonly PayrollRunStatus[] = [
@@ -75,7 +76,10 @@ export class AdvancesService {
     private readonly ledger: LedgerService,
   ) {}
 
-  async list(tenantId: string, employeeId: string): Promise<EmployeeAdvancesDto> {
+  async list(
+    tenantId: string,
+    employeeId: string,
+  ): Promise<EmployeeAdvancesDto> {
     const manager = this.dataSource.manager;
     await this.loadEmployee(manager, tenantId, employeeId);
     const rows = await manager
@@ -85,7 +89,10 @@ export class AdvancesService {
     const recovered = await this.recovered(manager, tenantId, employeeId);
     return {
       advances: rows
-        .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime())
+        .sort(
+          (a, b) =>
+            new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime(),
+        )
         .map(toAdvanceDto),
       recovered,
       outstanding: round2(advanced - recovered),
@@ -141,6 +148,7 @@ export class AdvancesService {
         throw new BadRequestException(`Pay advances from a ${base} account`);
       }
 
+      await assertCashCovers(manager, tenantId, account, amount);
       await manager.query(
         `UPDATE "finance_accounts" SET "balance" = "balance" - $1, "updatedAt" = now()
          WHERE "id" = $2 AND "tenantId" = $3`,

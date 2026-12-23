@@ -33,7 +33,7 @@ import {
 } from '@/hooks/use-email';
 import { api } from '@/lib/api/endpoints';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Input, Select, Textarea } from '@/components/ui/field';
 import { Badge, EmptyState, Skeleton } from '@/components/ui/primitives';
 
@@ -527,15 +527,15 @@ function ComposeDialog({
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={send.isPending}>
             <Send className="size-4" aria-hidden />
             Send
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

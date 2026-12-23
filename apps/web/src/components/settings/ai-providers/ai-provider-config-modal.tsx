@@ -103,7 +103,7 @@ export function AiProviderConfigModal({ open, onClose, config }: AiProviderConfi
       description="Add the API key for this provider. Models are chosen under Models, below the providers."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saveMutation.isPending}>
+          <Button variant="outline" onClick={onClose} disabled={saveMutation.isPending}>
             Cancel
           </Button>
           <Button loading={saveMutation.isPending} onClick={handleSubmit}>

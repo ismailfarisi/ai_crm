@@ -180,7 +180,7 @@ export function BillsView() {
                 setStatus(e.target.value as BillStatus | '');
                 paging.resetPage();
               }}
-              className="rounded border border-line bg-surface px-3 py-2 text-sm text-ink"
+              className="rounded-xl border border-border-control bg-surface px-3 h-10 text-sm text-ink"
             >
               <option value="">All statuses</option>
               {Object.entries(STATUS_LABELS).map(([value, label]) => (
@@ -210,7 +210,7 @@ export function BillsView() {
                   value={asOf}
                   max={todayInDubai()}
                   onChange={(e) => pickAsOf(e.target.value)}
-                  className="h-8 rounded border border-line bg-surface px-2 text-sm text-ink"
+                  className="h-10 rounded-xl border border-border-control bg-surface px-2 text-sm text-ink"
                 />
               </label>
               <p className="text-lg font-semibold tabular-nums text-ink">{money(aging.total)}</p>

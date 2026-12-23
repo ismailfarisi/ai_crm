@@ -12,7 +12,7 @@ import {
   Shield,
   Wallet,
 } from 'lucide-react';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { Badge } from '@/components/ui/primitives';
@@ -202,7 +202,7 @@ export function CreateAccountModal({
                       isSelected ? 'text-ink' : 'text-ink-subtle',
                     )}
                   />
-                  <span className="mt-1 text-[11px] font-semibold tracking-tight">{opt.value}</span>
+                  <span className="mt-1 text-[11px] font-semibold tracking-tight">{getAccountTypeMetadata(opt.value).label}</span>
                 </button>
               );
             })}
@@ -316,11 +316,10 @@ export function CreateAccountModal({
         </div>
 
         {/* Modal Actions */}
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/25">
+        <DialogActions>
           <Button
             type="button"
-            variant="ghost"
-            size="sm"
+            variant="outline"
             data-testid="btn-cancel-account"
             onClick={onClose}
             disabled={isLoading}
@@ -330,14 +329,13 @@ export function CreateAccountModal({
           <Button
             type="submit"
             variant="primary"
-            size="sm"
             data-testid="btn-submit-account"
             disabled={isLoading}
             className="font-semibold shadow-xs"
           >
             {isLoading ? 'Registering...' : 'Add Account'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

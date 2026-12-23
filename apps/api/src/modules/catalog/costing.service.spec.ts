@@ -264,6 +264,133 @@ describe('CostingService', () => {
   const resolve = (payload: ResolveLinesPayload) =>
     service.resolveLines(tenantId, payload);
 
+  /** The catalog is in the base currency; a quote can be in the customer's. */
+  describe('a quote in another currency', () => {
+    const catalogItem = {
+      id: uuidFor('ribbon'),
+      tenantId,
+      name: 'Ribbon',
+      sku: 'RIB',
+      uom: 'EACH',
+      listPrice: 9.35,
+      standardCost: 6.05,
+      taxRate: 0,
+      leadTimeDays: 0,
+    } as CatalogItem;
+    /** 1 USD = 3.6725 AED, or no rate at all. */
+    const withRate = (rate: number | null) => {
+      const qb: any = {
+        where: () => qb,
+        andWhere: () => qb,
+        orderBy: () => qb,
+        getOne: async () => (rate === null ? null : { rate }),
+      };
+      (policies as any).manager = {
+        getRepository: () => ({
+          findOne: async () => ({ id: tenantId, baseCurrency: 'AED' }),
+          createQueryBuilder: () => qb,
+        }),
+      };
+      items.findOne = jest.fn().mockResolvedValue(catalogItem);
+    };
+    const add = (currency?: string) =>
+      resolve({
+        currency,
+        lines: [
+          {
+            kind: 'CATALOG_ITEM',
+            catalogItemId: catalogItem.id,
+            quantity: 500,
+            discount: 0,
+          },
+        ],
+      } as ResolveLinesPayload);
+
+    it('converts the price and the cost, so the margin stays true', async () => {
+      withRate(3.6725);
+      const { lines, totals } = await add('USD');
+      expect(lines[0]).toMatchObject({ unitPrice: 2.546, subtotal: 1273 });
+      expect(lines[0].cost).toMatchObject({ totalCost: 823.69 });
+      expect(totals.costAmount).toBe(823.69);
+      const base = await add('AED');
+      expect(base.lines[0].unitPrice).toBe(9.35);
+      expect(totals.marginPct).toBeCloseTo(base.totals.marginPct, 3);
+    });
+
+    it('refuses to add a line when there is no rate, rather than relabel it', async () => {
+      withRate(null);
+      await expect(add('USD')).rejects.toThrow(
+        /no USD → AED exchange rate.*Finance → Currencies/,
+      );
+    });
+
+    it('re-costs saved lines in the quote currency and leaves the typed price alone', async () => {
+      withRate(3.6725);
+      const saved = [
+        {
+          id: 'l1',
+          type: 'product' as const,
+          description: 'Ribbon',
+          catalogItemId: catalogItem.id,
+          quantity: 500,
+          unitPrice: 3,
+          cost: {
+            unitCost: 1.6474,
+            totalCost: 823.69,
+            source: 'STANDARD' as const,
+          },
+        },
+      ];
+      const { items: recosted, movedLineIds } = await service.recostLines(
+        tenantId,
+        saved,
+        'USD',
+      );
+      expect(recosted[0].unitPrice).toBe(3);
+      expect(recosted[0].cost).toMatchObject({ totalCost: 823.69 });
+      // Same cost as saved: the comparison is in one currency.
+      expect(movedLineIds).toEqual([]);
+    });
+
+    it('claims no cost on a saved line it has no rate for', async () => {
+      withRate(null);
+      const {
+        items: recosted,
+        staleLineIds,
+        totals,
+      } = await service.recostLines(
+        tenantId,
+        [
+          {
+            id: 'l1',
+            type: 'product',
+            description: 'Ribbon',
+            catalogItemId: catalogItem.id,
+            quantity: 500,
+            unitPrice: 3,
+          },
+        ],
+        'USD',
+      );
+      expect(recosted[0].cost).toBeUndefined();
+      expect(staleLineIds).toEqual(['l1']);
+      expect(totals.hasCompleteCost).toBe(false);
+    });
+
+    it('says what one unit of a currency is worth in another', async () => {
+      withRate(3.6725);
+      await expect(
+        service.currencyFactor(tenantId, 'AED', 'USD'),
+      ).resolves.toBeCloseTo(1 / 3.6725, 8);
+      await expect(
+        service.currencyFactor(tenantId, 'USD', 'AED'),
+      ).resolves.toBeCloseTo(3.6725, 8);
+      await expect(
+        service.currencyFactor(tenantId, 'USD', 'USD'),
+      ).resolves.toBe(1);
+    });
+  });
+
   describe('template lines', () => {
     it('produces a priced line with a full cost breakdown', async () => {
       const result = await resolve({

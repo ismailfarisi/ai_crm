@@ -129,7 +129,7 @@ function CostRow({
           {up ? 'Quoting too low' : 'Quoting too high'} by {pct(Math.abs(suggested.gapPct ?? 1))}
         </Badge>
       </div>
-      <div className="mt-3 grid gap-2 sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4">
         <div className="rounded-lg bg-surface-muted px-3 py-2">
           <p className="text-xs text-ink-subtle">In the catalog now</p>
           <p className="text-sm font-medium tabular-nums text-ink">
@@ -179,7 +179,7 @@ function ConfirmCost({
       title={`Update ${row.target.name}?`}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button loading={apply.isPending} onClick={() => apply.mutate({ row, basis: figure.basis }, { onSuccess: onClose })}>
@@ -279,7 +279,7 @@ export function RecostDialog({
       title={`Re-cost ${q.quoteNumber ?? 'this quote'}?`}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           {q.canReprice && (

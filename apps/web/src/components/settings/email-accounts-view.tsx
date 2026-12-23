@@ -125,7 +125,7 @@ export function EmailAccountsView() {
                   create one for Mail, then paste the 16-letter code below.
                 </p>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
                   label="Email address"
                   type="email"
@@ -183,7 +183,7 @@ export function EmailAccountsView() {
             description="Connect your Google account and your email syncs into the Email workspace — sent as you, straight from Gmail."
             action={
               canSend ? (
-                <Button onClick={() => connect.mutate()} loading={connect.isPending}>
+                <Button variant="outline" onClick={() => connect.mutate()} loading={connect.isPending}>
                   Connect Gmail
                 </Button>
               ) : undefined

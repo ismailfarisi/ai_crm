@@ -84,6 +84,7 @@ export const DOCUMENT_LABELS = {
   vat: { en: 'VAT', ar: 'ضريبة القيمة المضافة' },
   total: { en: 'Total', ar: 'الإجمالي' },
   amountPaid: { en: 'Amount Paid', ar: 'المبلغ المدفوع' },
+  credited: { en: 'Credit Notes', ar: 'إشعارات دائنة' },
   balanceDue: { en: 'Balance Due', ar: 'الرصيد المستحق' },
   paymentTerms: { en: 'Payment Terms', ar: 'شروط الدفع' },
   notes: { en: 'Notes', ar: 'ملاحظات' },

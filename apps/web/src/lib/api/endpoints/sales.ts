@@ -48,6 +48,7 @@ import type {
   InvoicePaymentDto,
   RecordInvoicePaymentPayload,
   VoidInvoicePayload,
+  SalesTaxPreviewDto,
 } from '@saas/shared';
 import { apiFetch, apiFetchBlob } from '../client';
 import { API_PUBLIC_URL } from '../config';
@@ -56,6 +57,16 @@ export const salesEndpoints = {
   quotes: {
     list: () => apiFetch<QuoteDto[]>('/quotes'),
     get: (id: string) => apiFetch<QuoteDto>(`/quotes/${id}`),
+    /** The tax a save will put on the lines, by the organisation's tax rules. */
+    salesTax: (customerId: string | null, catalogItemIds: string[]) => {
+      const query = new URLSearchParams();
+      if (customerId) query.set('customerId', customerId);
+      if (catalogItemIds.length) query.set('catalogItemIds', catalogItemIds.join(','));
+      return apiFetch<SalesTaxPreviewDto>(`/quotes/sales-tax?${query}`);
+    },
+    /** What one unit of `from` is worth in `to` today. */
+    currencyFactor: (from: string, to: string) =>
+      apiFetch<{ factor: number }>(`/quotes/currency-factor?${new URLSearchParams({ from, to })}`),
     getNextNumber: () => apiFetch<{ nextNumber: string }>('/quotes/next-number'),
     create: (payload: CreateQuotePayload) =>
       apiFetch<QuoteDto>('/quotes', { method: 'POST', body: payload }),
@@ -231,6 +242,7 @@ export const salesKeys = {
   quotes: ['quotes'] as const,  quote: (id: string) => ['quotes', id] as const,  invoices: ['invoices'] as const,  invoice: (id: string) => ['invoices', id] as const,  invoicePayments: (id: string) => ['invoices', id, 'payments'] as const,  catalogItems: (q?: string) => ['catalog', 'items', q ?? ''] as const,  catalogItemsAll: ['catalog', 'items', 'all'] as const,
   catalogMaterials: ['catalog', 'materials'] as const,
   materialCosts: ['catalog', 'material-costs'] as const,
+  quoteSalesTax: (customerId: string | null, itemIds: string[]) => ['quotes', 'sales-tax', customerId, itemIds] as const,
   quoteCostChanges: ['quotes', 'cost-changes'] as const,
   quoteCostCheck: (id: string) => ['quotes', id, 'cost-check'] as const,
   catalogWorkCenters: ['catalog', 'work-centers'] as const,

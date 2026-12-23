@@ -211,8 +211,8 @@ export function ExpenseStatusRibbon({
       className={cn('flex flex-col gap-2.5 w-full', className)}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <nav aria-label="Expense Claim Lifecycle" className="w-full sm:w-auto">
-          <ol className="flex items-center rounded-2xl border border-border bg-surface p-1 text-xs">
+        <nav aria-label="Expense Claim Lifecycle" className="max-w-full overflow-x-auto scrollbar-thin">
+          <ol className="flex w-max items-center rounded-2xl border border-border bg-surface p-1 text-xs">
             {STEPS.map((step, idx) => {
               const state = getStepState(step.key);
               const isLast = idx === STEPS.length - 1;

@@ -76,7 +76,7 @@ export function usePlanWorkOrders() {
 
 type FloorAction =
   | { kind: 'release' }
-  | { kind: 'complete'; qtyCompleted: number | null; backflush?: boolean; acceptShortIssue?: boolean }
+  | { kind: 'complete'; qtyCompleted: number | null; qtyScrapped?: number; backflush?: boolean; acceptShortIssue?: boolean }
   | { kind: 'cancel'; reason: string | null }
   | { kind: 'start'; operationId: string }
   | { kind: 'stop'; operationId: string }
@@ -97,6 +97,7 @@ export function useWorkOrderAction(id: string) {
             workOrder: await api.workOrders.complete(id, action.qtyCompleted, undefined, {
               backflush: action.backflush,
               acceptShortIssue: action.acceptShortIssue,
+              qtyScrapped: action.qtyScrapped,
             }),
           };
         case 'cancel':

@@ -1,8 +1,8 @@
 'use client';
 
 import { Plus, Trash2, Layers, FileText, Package, PackagePlus, Hash, Calculator } from 'lucide-react';
-import type { QuoteLineItem, QuoteLineItemType } from '@saas/shared';
-import { DEFAULT_UNIT, UNIT_GROUPS, quoteLineSubtotal } from '@saas/shared';
+import type { QuoteLineItem, QuoteLineItemType, SalesTaxPreviewDto } from '@saas/shared';
+import { DEFAULT_UNIT, UNIT_GROUPS, quoteLineSubtotal, salesTaxFor } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { lineMargin } from './margin-status';
@@ -18,6 +18,11 @@ export interface QuoteLinesTableProps {
    * can still quote.
    */
   taxCodes?: Array<{ id: string; code: string; name: string; rate: number }>;
+  /**
+   * What the tax rules decide for this customer. Saving applies it whatever is
+   * chosen here, so a line it decides shows the rate instead of a choice.
+   */
+  salesTax?: SalesTaxPreviewDto | null;
   /** Opens the catalog picker; lines priced from what they cost come first. */
   onAddFromCatalog?: () => void;
   /** Opens the catalog picker to replace one typed line with a costed one. */
@@ -141,6 +146,7 @@ export function QuoteLinesTable({
   currency = 'USD',
   readOnly = false,
   taxCodes = [],
+  salesTax = null,
   onAddFromCatalog,
   onFindInCatalog,
   onQuickCost,
@@ -534,6 +540,14 @@ export function QuoteLinesTable({
                       {readOnly ? (
                         <span className="text-xs text-ink-muted">
                           {item.taxRate ? `${item.taxRate}%` : '0%'}
+                        </span>
+                      ) : salesTaxFor(item, salesTax) ? (
+                        <span
+                          className="block py-2 text-xs text-ink"
+                          title="Change it under Finance → Tax, or on the customer or catalog item."
+                        >
+                          {salesTaxFor(item, salesTax)!.taxCode} {item.taxRate ?? 0}%
+                          <span className="block text-ink-muted">Set by your tax rules</span>
                         </span>
                       ) : (
                         <select

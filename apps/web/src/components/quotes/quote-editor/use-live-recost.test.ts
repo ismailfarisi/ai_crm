@@ -40,7 +40,7 @@ describe('useLiveRecost', () => {
 
   it('scales a catalog line cost with its quantity, as the server does', () => {
     const setItems = vi.fn();
-    const { result } = renderHook(() => useLiveRecost(setItems));
+    const { result } = renderHook(() => useLiveRecost(setItems, 'AED'));
 
     const [next] = result.current.apply([catalogLine], [{ ...catalogLine, quantity: 500 }]);
     expect(next.cost?.totalCost).toBe(1590);
@@ -48,7 +48,7 @@ describe('useLiveRecost', () => {
   });
 
   it('leaves the cost alone when the quantity did not change', () => {
-    const { result } = renderHook(() => useLiveRecost(vi.fn()));
+    const { result } = renderHook(() => useLiveRecost(vi.fn(), 'AED'));
     const edited = { ...catalogLine, unitPrice: 5 };
     expect(result.current.apply([catalogLine], [edited])[0]).toBe(edited);
   });
@@ -62,7 +62,7 @@ describe('useLiveRecost', () => {
     vi.mocked(api.catalog.resolveLines).mockResolvedValue({
       lines: [{ ...templateLine, quantity: 500, cost: { unitCost: 1.5, totalCost: 750, source: 'COMPUTED' } }],
     } as never);
-    const { result } = renderHook(() => useLiveRecost(setItems));
+    const { result } = renderHook(() => useLiveRecost(setItems, 'USD'));
 
     act(() => {
       items = result.current.apply(items, [{ ...templateLine, quantity: 500 }]);
@@ -74,6 +74,7 @@ describe('useLiveRecost', () => {
       await vi.advanceTimersByTimeAsync(400);
     });
     expect(api.catalog.resolveLines).toHaveBeenCalledWith({
+      currency: 'USD',
       lines: [
         expect.objectContaining({
           kind: 'TEMPLATE',
@@ -107,9 +108,10 @@ describe('useLiveRecost', () => {
       items = typeof update === 'function' ? update(items) : update;
     });
     vi.mocked(api.catalog.quickCost).mockResolvedValue({
+      currencyFactor: 0.5,
       breakdown: { unitCost: 48, totalCost: 144, materialCost: 144, machineCost: 0, laborCost: 0, boughtInCost: 0, overheadCost: 0 },
     } as never);
-    const { result } = renderHook(() => useLiveRecost(setItems));
+    const { result } = renderHook(() => useLiveRecost(setItems, 'USD'));
 
     act(() => {
       items = result.current.apply(items, [{ ...typed, quantity: 3 }]);
@@ -118,7 +120,8 @@ describe('useLiveRecost', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
     });
-    expect(api.catalog.quickCost).toHaveBeenCalledWith(expect.objectContaining({ quickCost, quantity: 3 }));
-    expect(items[0].cost).toMatchObject({ totalCost: 144, source: 'QUICK' });
+    expect(api.catalog.quickCost).toHaveBeenCalledWith(expect.objectContaining({ quickCost, quantity: 3, currency: 'USD' }));
+    // The breakdown is in base currency; the line is in the quote's.
+    expect(items[0].cost).toMatchObject({ totalCost: 72, source: 'QUICK' });
   });
 });

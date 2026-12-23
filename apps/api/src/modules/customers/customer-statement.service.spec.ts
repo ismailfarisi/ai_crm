@@ -1,4 +1,5 @@
 import { CustomerStatementService } from './customer-statement.service';
+import { PDFDocument } from 'pdf-lib';
 import { Repository } from 'typeorm';
 import { Customer } from './entities/customer.entity';
 import { Invoice } from '../quotes/entities/invoice.entity';
@@ -295,6 +296,29 @@ describe('CustomerStatementService', () => {
       expect(data.totals.balanceDue).toBe(1000);
     });
 
+    it('is in the currency invoiced in, not the one on the customer', async () => {
+      // The customer record says USD.
+      mockInvoiceRepo.find = jest.fn().mockResolvedValue([
+        {
+          id: 'inv-1',
+          invoiceNumber: 'INV-2026-0001',
+          amount: 1000,
+          currency: 'AED',
+          status: 'ISSUED',
+          issuedAt: new Date('2026-06-05'),
+          dueDate: new Date('2026-07-05'),
+        },
+      ]);
+      mockPaymentRepo.find = jest.fn().mockResolvedValue([]);
+      const data = await service.generateStatementData(
+        'org-1',
+        'cust-1',
+        new Date('2026-06-01'),
+        new Date('2026-06-30'),
+      );
+      expect(data.currency).toBe('AED');
+    });
+
     it('counts credit notes and refunds the way the receivables ageing does', async () => {
       mockInvoiceRepo.find = jest.fn().mockResolvedValue([
         {
@@ -588,6 +612,66 @@ describe('CustomerStatementService', () => {
         expect.any(Object),
         undefined,
       );
+    });
+  });
+
+  describe('a customer invoiced in several currencies', () => {
+    const invoice = (id: string, currency: string, amount: number) => ({
+      id,
+      invoiceNumber: id.toUpperCase(),
+      amount,
+      currency,
+      issuedAt: new Date('2026-09-10'),
+      dueDate: new Date('2026-09-20'),
+    });
+    const from = new Date('2026-09-01');
+    const to = new Date('2026-09-30');
+
+    beforeEach(async () => {
+      mockInvoiceRepo.find = jest
+        .fn()
+        .mockResolvedValue([
+          invoice('inv-aed', 'AED', 1000),
+          invoice('inv-usd', 'USD', 200),
+          { ...invoice('inv-old', 'EUR', 50), issuedAt: new Date('2025-01-10') },
+        ]);
+      mockPaymentRepo.find = jest.fn().mockResolvedValue([
+        { id: 'p1', invoiceId: 'inv-aed', amount: 400, paidAt: new Date('2026-09-15') },
+        { id: 'p2', invoiceId: 'inv-old', amount: 50, paidAt: new Date('2025-02-01') },
+      ]);
+      const page = await PDFDocument.create();
+      page.addPage();
+      const bytes = Buffer.from(await page.save());
+      mockRenderer.render = jest.fn().mockResolvedValue(bytes);
+    });
+
+    it('keeps each currency to its own lines, balance and ageing', async () => {
+      const aed = await service.generateStatementData('org-1', 'cust-1', from, to, 'AED');
+      const usd = await service.generateStatementData('org-1', 'cust-1', from, to, 'USD');
+      expect(aed.currency).toBe('AED');
+      expect(aed.statementSummary?.closingBalance).toBe(600);
+      expect(aed.statementSummary?.aging.days30).toBe(600);
+      expect(aed.statementLines).toHaveLength(2);
+      expect(usd.currency).toBe('USD');
+      expect(usd.statementSummary?.closingBalance).toBe(200);
+      expect(usd.statementLines).toHaveLength(1);
+      expect(usd.number).not.toBe(aed.number);
+    });
+
+    it('refuses to add them up when no currency is named', async () => {
+      await expect(
+        service.generateStatementData('org-1', 'cust-1', from, to),
+      ).rejects.toThrow(/AED, EUR, USD/);
+    });
+
+    it('puts one statement per currency in the PDF, leaving out settled old ones', async () => {
+      const { buffer } = await service.getStatementPdf('org-1', 'cust-1', from, to);
+      const printed = (mockRenderer.render as jest.Mock).mock.calls.map(
+        ([data]) => data.currency,
+      );
+      // The customer's own currency first.
+      expect(printed).toEqual(['USD', 'AED']);
+      expect((await PDFDocument.load(buffer)).getPageCount()).toBe(2);
     });
   });
 });

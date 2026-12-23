@@ -89,10 +89,10 @@ export function OpeningStockDialog({ open, onClose }: { open: boolean; onClose: 
       size="md"
       footer={
         <>
-          <Button type="button" variant="ghost" size="sm" onClick={close}>
+          <Button type="button" variant="outline" onClick={close}>
             Cancel
           </Button>
-          <Button type="submit" form="opening-stock-form" size="sm" loading={adjust.isPending}>
+          <Button type="submit" form="opening-stock-form" loading={adjust.isPending}>
             Add to stock
           </Button>
         </>
@@ -123,7 +123,7 @@ export function OpeningStockDialog({ open, onClose }: { open: boolean; onClose: 
               }))}
             />
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label={`Quantity${selected ? ` (${selected.uom})` : ''}`}
                 type="number"

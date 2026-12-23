@@ -284,7 +284,7 @@ function Suggestion({
           {data.monthsCounted.length > 0 &&
             (data.overheadAccounts.length > 0 ||
               data.directAccounts.length > 0) && (
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <AccountList
                   title="Running costs (overhead)"
                   hint="Untick anything that is really a job cost, or already priced in work-centre rates."
@@ -547,7 +547,7 @@ function TemplatesAffected({ data }: { data: OverheadSuggestionDto }) {
   const { usingShopRate, ownRate } = data.templates;
   if (!usingShopRate.length && !ownRate.length) return null;
   return (
-    <div className="grid gap-4 text-sm lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 text-sm lg:grid-cols-2">
       <div>
         <h3 className="font-medium text-ink">
           Templates that use the shop rate ({usingShopRate.length})

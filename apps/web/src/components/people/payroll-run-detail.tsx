@@ -18,7 +18,7 @@ import {
 } from '@/hooks/use-payroll';
 import { useCan } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Card, CardBody, EmptyState, PageHeader, Skeleton } from '@/components/ui/primitives';
 import { PeopleNav } from './people-nav';
 import { PayrollLineEditor, STICKY_END, STICKY_NET, STICKY_START } from './payroll-line-editor';
@@ -70,8 +70,8 @@ export function ConfirmDialog({
           {blockedReason}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onClose}>
+      <DialogActions>
+        <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
         <Button
@@ -83,7 +83,7 @@ export function ConfirmDialog({
         >
           {confirmLabel}
         </Button>
-      </div>
+      </DialogActions>
     </Dialog>
   );
 }

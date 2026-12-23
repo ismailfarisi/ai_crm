@@ -104,14 +104,14 @@ export function CompanyView() {
         description="How your business appears on the quotes and invoices you send."
       />
 
-      <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[2fr_1fr]">
         <form onSubmit={onSubmit} className="space-y-5" noValidate>
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold text-ink">Identity</CardTitle>
             </CardHeader>
             <CardBody className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
                   label="Trading name"
                   required
@@ -136,7 +136,7 @@ export function CompanyView() {
                 {...register('legalNameAr')}
               />
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
                   label="Tax / VAT registration"
                   hint="Printed on every tax document."
@@ -167,7 +167,7 @@ export function CompanyView() {
                 error={errors.addressLine2?.message}
                 {...register('addressLine2')}
               />
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Input label="City" error={errors.city?.message} {...register('city')} />
                 <Input
                   label="State / region"
@@ -204,7 +204,7 @@ export function CompanyView() {
               <CardTitle className="text-sm font-semibold text-ink">Contact</CardTitle>
             </CardHeader>
             <CardBody className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
                   label="Email"
                   type="email"

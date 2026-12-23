@@ -56,7 +56,7 @@ export function ReceiveDialog({ open, onClose, order }: ReceiveDialogProps) {
       description={`Delivery from ${order.supplierName}.`}
       footer={
         <>
-          <Button variant="secondary" onClick={close} type="button">
+          <Button variant="outline" onClick={close} type="button">
             Cancel
           </Button>
           <Button
@@ -121,7 +121,7 @@ export function ReceiveDialog({ open, onClose, order }: ReceiveDialogProps) {
                       min={0}
                       step="any"
                       aria-label={`Quantity received for ${line.description}`}
-                      className="w-24 rounded border border-line bg-surface px-2 py-1 text-right tabular-nums text-ink"
+                      className="w-24 rounded-xl border border-border-control bg-surface px-2 h-10 sm:h-9 text-right tabular-nums text-ink"
                       value={shown}
                       onChange={(event) =>
                         setEdited((prev) => ({ ...prev, [line.id]: event.target.value }))

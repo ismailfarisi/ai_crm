@@ -39,7 +39,7 @@ export function CurrenciesView() {
       />
       <FinanceNav />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section aria-labelledby="base-heading" className="rounded border border-line bg-surface p-4">
           <h2 id="base-heading" className="text-sm font-medium text-ink">
             Base currency: <span className="font-mono">{baseCurrency}</span>
@@ -53,7 +53,7 @@ export function CurrenciesView() {
                   if (base) act.mutate({ kind: 'setBase', currency: base });
                 }}
               >
-                <select value={base} onChange={(e) => setBase(e.target.value)} aria-label="Base currency" className="rounded border border-line bg-surface px-2 py-1 text-sm">
+                <select value={base} onChange={(e) => setBase(e.target.value)} aria-label="Base currency" className="rounded-xl border border-border-control bg-surface px-2 h-10 text-sm">
                   <option value="">Change to…</option>
                   {CURRENCY_OPTIONS.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -61,7 +61,7 @@ export function CurrenciesView() {
                     </option>
                   ))}
                 </select>
-                <Button type="submit" size="sm" disabled={!base} loading={act.isPending}>
+                <Button type="submit" variant="outline" disabled={!base} loading={act.isPending}>
                   Set
                 </Button>
               </form>
@@ -105,8 +105,8 @@ export function CurrenciesView() {
                 act.mutate({ kind: 'revalue', period: `${period}-01` });
               }}
             >
-              <input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Month" className="rounded border border-line bg-surface px-2 py-1 text-sm" />
-              <Button type="submit" size="sm" loading={act.isPending}>
+              <input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Month" className="rounded-xl border border-border-control bg-surface px-2 h-10 text-sm" />
+              <Button type="submit" variant="outline" loading={act.isPending}>
                 Revalue
               </Button>
             </form>
@@ -131,17 +131,17 @@ export function CurrenciesView() {
           >
             <label className="text-xs text-ink-subtle">
               Currency
-              <input value={form.currency} maxLength={3} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="mt-1 block w-20 rounded border border-line bg-surface px-2 py-1 text-sm uppercase text-ink" />
+              <input value={form.currency} maxLength={3} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="mt-1 block w-20 rounded-xl border border-border-control bg-surface px-2 h-10 text-sm uppercase text-ink" />
             </label>
             <label className="text-xs text-ink-subtle">
               Date
-              <input type="date" value={form.rateDate} onChange={(e) => setForm({ ...form, rateDate: e.target.value })} className="mt-1 block rounded border border-line bg-surface px-2 py-1 text-sm text-ink" />
+              <input type="date" value={form.rateDate} onChange={(e) => setForm({ ...form, rateDate: e.target.value })} className="mt-1 block rounded-xl border border-border-control bg-surface px-2 h-10 text-sm text-ink" />
             </label>
             <label className="text-xs text-ink-subtle">
               1 {form.currency.toUpperCase() || '…'} = ? {baseCurrency}
-              <input type="number" step="any" min={0} value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} className="mt-1 block w-32 rounded border border-line bg-surface px-2 py-1 text-sm tabular-nums text-ink" />
+              <input type="number" step="any" min={0} value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} className="mt-1 block w-32 rounded-xl border border-border-control bg-surface px-2 h-10 text-sm tabular-nums text-ink" />
             </label>
-            <Button type="submit" size="sm" disabled={!(Number(form.rate) > 0) || form.currency.length !== 3} loading={act.isPending}>
+            <Button type="submit" disabled={!(Number(form.rate) > 0) || form.currency.length !== 3} loading={act.isPending}>
               Save rate
             </Button>
           </form>

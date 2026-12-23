@@ -71,7 +71,7 @@ export function AgentFormDialog({ open, onClose, agent }: AgentFormDialogProps) 
       description="An agent has its own job, instructions, model and tools. Messages go to the agent whose job fits."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form={FORM_ID} loading={create.isPending || update.isPending}>
@@ -169,7 +169,7 @@ function AgentForm({
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Input
           label="Name"
           required
@@ -238,7 +238,7 @@ function AgentForm({
         {toolsPending ? (
           <p className="text-xs text-ink-muted">Loading tools…</p>
         ) : (
-          <div className="grid gap-1 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
             {(tools ?? []).map((tool) => (
               <label
                 key={tool.name}

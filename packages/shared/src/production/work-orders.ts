@@ -65,13 +65,16 @@ export const MAX_SESSION_MINUTES = 12 * 60;
  * Material on completion
  * ------------------------------------------------------------------ */
 
+/** Units that cannot be split when drawing from stock. */
+const WHOLE_UNITS = new Set(['SHEET', 'EACH']);
+
 export interface MaterialShortfall {
   /** The work order material row. */
   id: string;
   materialId: string;
   materialName: string;
   uom: string;
-  /** What the good pieces should have drawn: the plan, scaled to them. */
+  /** What the pieces made should have drawn: the plan, scaled to them. */
   required: number;
   /** Issued less returned. */
   issued: number;
@@ -86,8 +89,13 @@ export interface MaterialShortfall {
  * with its board never issued costs nothing for the board, leaves the board
  * on the shelf it no longer sits on, and makes the job look far cheaper than
  * it was. So completion compares what was issued with the plan, scaled to the
- * good pieces (a short run needs less), and never above the plan: making more
+ * pieces made (a short run needs less), and never above the plan: making more
  * than ordered is not a reason to demand more board than was planned.
+ *
+ * Pieces made and then scrapped used their material too, so they count:
+ * without them the good pieces look cheaper than they were and the stock
+ * shows board that is in the bin. Sheets and pieces are whole; part of one
+ * cannot be drawn from the shelf.
  */
 export function materialShortfall(
   materials: Pick<
@@ -96,12 +104,17 @@ export function materialShortfall(
   >[],
   qtyOrdered: number,
   qtyCompleted: number,
+  qtyScrapped = 0,
 ): MaterialShortfall[] {
-  if (!(qtyOrdered > 0) || !(qtyCompleted > 0)) return [];
-  const share = Math.min(qtyCompleted, qtyOrdered) / qtyOrdered;
+  const made = qtyCompleted + Math.max(0, qtyScrapped);
+  if (!(qtyOrdered > 0) || !(made > 0)) return [];
+  const share = Math.min(made, qtyOrdered) / qtyOrdered;
   const out: MaterialShortfall[] = [];
   for (const m of materials) {
-    const required = round4(Number(m.qtyPlanned) * share);
+    const planned = Number(m.qtyPlanned);
+    const scaled = round4(planned * share);
+    // Never above the plan, even one that is itself a part sheet.
+    const required = WHOLE_UNITS.has(m.uom.toUpperCase()) ? Math.min(planned, Math.ceil(scaled)) : scaled;
     const issued = round4(Number(m.qtyIssued) - Number(m.qtyReturned));
     const short = round4(required - issued);
     if (short > 0.0001) {
@@ -117,6 +130,35 @@ export function materialShortfall(
     }
   }
   return out;
+}
+
+/**
+ * Finished operations that had time planned and none recorded.
+ *
+ * They cost nothing, so a job whose floor only ever pressed "Done" looks far
+ * cheaper than it was. Named before completing, while the minutes can still
+ * be put in.
+ */
+export function untimedOperations(
+  operations: Pick<WorkOrderOperationDto, 'label' | 'status' | 'actualMinutes' | 'estimatedChargedMinutes'>[],
+): string[] {
+  return operations
+    .filter((op) => op.status === 'DONE' && !(Number(op.actualMinutes) > 0) && Number(op.estimatedChargedMinutes) > 0)
+    .map((op) => op.label);
+}
+
+/**
+ * Whether anything has been done on a job. Until then it has cost nothing:
+ * its tooling and overhead are part of the plan, not money spent.
+ */
+export function workHasStarted(
+  operations: Pick<WorkOrderOperationDto, 'status' | 'actualMinutes'>[],
+  materialValue: number,
+): boolean {
+  return (
+    materialValue > 0 ||
+    operations.some((op) => Number(op.actualMinutes) > 0 || !['PENDING', 'SKIPPED'].includes(op.status))
+  );
 }
 
 /** "Greyboard: 0 of 573 sheet issued" for each, joined. */
@@ -392,4 +434,6 @@ export interface WorkOrderCompletionDto {
   backflushed: MaterialShortfall[];
   /** Material the job was completed without. */
   shortIssue: MaterialShortfall[];
+  /** Finished operations with no time recorded, so costed at nothing. */
+  untimedOperations: string[];
 }

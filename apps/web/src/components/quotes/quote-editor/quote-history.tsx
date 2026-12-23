@@ -36,13 +36,13 @@ export function QuoteHistory({ excludeQuoteId, canUseAi }: { excludeQuoteId?: st
       <p className="mt-2 text-xs text-ink-muted">Historical prices are for reference only. Searching leaves this quote unchanged.</p>
       <div className="my-3 flex gap-2">
         <input aria-label="Product description or SKU" placeholder="Product description or SKU"
-          className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-2"
+          className="min-w-0 flex-1 h-10 rounded-xl border border-border-control bg-surface px-3"
           disabled={pending} value={query} maxLength={200}
           onChange={e => { setQuery(e.target.value); setResult(undefined); setFailed(false); }}
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void search(); }
           }} />
-        <button type="button" className="rounded-md border px-4 font-medium disabled:opacity-50"
+        <button type="button" className="h-10 rounded-full border border-border-strong bg-surface px-4 font-medium hover:bg-surface-muted disabled:opacity-50"
           disabled={pending || query.trim().length < 2} onClick={search}>{pending ? 'Searching…' : 'Search'}</button>
       </div>
       {canUseAi && <label className="flex items-center gap-2 text-xs">

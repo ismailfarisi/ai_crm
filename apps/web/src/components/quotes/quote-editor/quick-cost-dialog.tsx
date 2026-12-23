@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import {
+  convertLineCost,
   quickCostSnapshot,
   type MaterialUom,
   type QuickCostInput,
@@ -50,6 +51,8 @@ export interface QuickCostResult {
 interface QuickCostDialogProps {
   line: QuoteLineItem | null;
   currency: string;
+  /** The catalog's rates, and what is typed here, are in this one. */
+  baseCurrency: string;
   onClose: () => void;
   onApply: (lineId: string, result: QuickCostResult) => void;
 }
@@ -60,13 +63,13 @@ interface QuickCostDialogProps {
  * catalog's rates and says what price keeps the margin floor; the browser only
  * collects the inputs.
  */
-export function QuickCostDialog({ line, currency, onClose, onApply }: QuickCostDialogProps) {
+export function QuickCostDialog({ line, currency, baseCurrency, onClose, onApply }: QuickCostDialogProps) {
   return line ? (
-    <QuickCostForm key={line.id} line={line} currency={currency} onClose={onClose} onApply={onApply} />
+    <QuickCostForm key={line.id} line={line} currency={currency} baseCurrency={baseCurrency} onClose={onClose} onApply={onApply} />
   ) : null;
 }
 
-function QuickCostForm({ line, currency, onClose, onApply }: QuickCostDialogProps & { line: QuoteLineItem }) {
+function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: QuickCostDialogProps & { line: QuoteLineItem }) {
   const { data: options, isLoading, error: optionsError } = useQuery({
     queryKey: queryKeys.quickCostOptions,
     queryFn: api.catalog.quickCostOptions,
@@ -132,6 +135,7 @@ function QuickCostForm({ line, currency, onClose, onApply }: QuickCostDialogProp
     quantity,
     unitPrice: Number(line.unitPrice) || 0,
     discount: Number(line.discount) || 0,
+    currency,
   };
   const previewQuery = useQuery({
     queryKey: ['catalog', 'quick-cost', 'preview', previewPayload],
@@ -159,11 +163,13 @@ function QuickCostForm({ line, currency, onClose, onApply }: QuickCostDialogProp
   const materialById = useMemo(() => new Map((options?.materials ?? []).map((m) => [m.id, m])), [options]);
   const centreById = useMemo(() => new Map((options?.workCenters ?? []).map((w) => [w.id, w])), [options]);
   const breakdown = preview?.breakdown;
-  const money = (value: number) => formatCurrency(value, currency);
+  // Costs are in the books' currency; the price and margin in the quote's.
+  const money = (value: number) => formatCurrency(value, baseCurrency);
+  const priceMoney = (value: number) => formatCurrency(value, currency);
 
   const apply = (unitPrice?: number) => {
     if (!preview) return;
-    onApply(line.id, { quickCost: input, cost: quickCostSnapshot(preview.breakdown), unitPrice });
+    onApply(line.id, { quickCost: input, cost: convertLineCost(quickCostSnapshot(preview.breakdown), preview.currencyFactor), unitPrice });
   };
 
   const label = line.description.trim() || 'this line';
@@ -177,7 +183,7 @@ function QuickCostForm({ line, currency, onClose, onApply }: QuickCostDialogProp
       description={`For all ${num(quantity)} on the line. Materials and hours use the rates in your catalog.`}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button onClick={() => apply()} disabled={!preview || isPricing}>
@@ -352,7 +358,7 @@ function QuickCostForm({ line, currency, onClose, onApply }: QuickCostDialogProp
                 />
                 <PerSelect
                   label="Cost for"
-                  unit={currency.toUpperCase()}
+                  unit={baseCurrency.toUpperCase()}
                   value={row.per}
                   onChange={(per) =>
                     setBoughtIn((prev) => prev.map((b) => (b.key === row.key ? { ...b, per } : b)))
@@ -396,6 +402,7 @@ function QuickCostForm({ line, currency, onClose, onApply }: QuickCostDialogProp
             floorEnforced={options?.floorEnforced ?? false}
             unitPrice={Number(line.unitPrice) || 0}
             money={money}
+            priceMoney={priceMoney}
             onUsePrice={(price) => apply(price)}
           />
         </div>
@@ -412,6 +419,7 @@ function Summary({
   floorEnforced,
   unitPrice,
   money,
+  priceMoney,
   onUsePrice,
 }: {
   preview: QuickCostPreviewDto | null;
@@ -420,7 +428,10 @@ function Summary({
   hasInputs: boolean;
   floorEnforced: boolean;
   unitPrice: number;
+  /** Costs, in the books' currency. */
   money: (value: number) => string;
+  /** Prices and margin, in the quote's. */
+  priceMoney: (value: number) => string;
   onUsePrice: (price: number) => void;
 }) {
   if (!hasInputs) {
@@ -453,23 +464,23 @@ function Summary({
       <SummaryRow
         label="Margin"
         tone={marginPct === null ? undefined : marginPct < 0 ? 'danger' : belowTarget ? 'warning' : 'success'}
-        value={marginPct === null ? 'No price yet' : `${pct(marginPct)} (${money(marginAmount ?? 0)})`}
+        value={marginPct === null ? 'No price yet' : `${pct(marginPct)} (${priceMoney(marginAmount ?? 0)})`}
         explain={
           marginPct === null
             ? 'Put a price on the line to see the margin.'
-            : `What is left of ${money(preview.subtotal)} after the cost${belowTarget ? `, below your ${target}` : ''}.`
+            : `What is left of ${priceMoney(preview.subtotal)} after the cost${belowTarget ? `, below your ${target}` : ''}.`
         }
       />
       {suggestedUnitPrice !== null && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-3">
           <SummaryRow
             label={`Price for ${pct(targetMarginPct)} margin`}
-            value={`${money(suggestedUnitPrice)} each`}
+            value={`${priceMoney(suggestedUnitPrice)} each`}
             explain={`The lowest price that keeps your ${target}${preview.subtotal > 0 ? ` after the line's discount` : ''}.`}
           />
           {Math.abs(suggestedUnitPrice - unitPrice) >= 0.01 && (
             <Button variant="outline" size="sm" onClick={() => onUsePrice(suggestedUnitPrice)}>
-              Use {money(suggestedUnitPrice)}
+              Use {priceMoney(suggestedUnitPrice)}
             </Button>
           )}
         </div>

@@ -134,7 +134,7 @@ export function OpeningGratuityView() {
                             value={overrides[l.employeeId] ?? String(l.calculated)}
                             onChange={(e) => setOverrides((o) => ({ ...o, [l.employeeId]: e.target.value }))}
                             aria-invalid={l.blocked}
-                            className="w-28 rounded-lg border border-border/80 bg-surface px-2 py-1 text-right text-sm tabular-nums"
+                            className="w-28 rounded-xl border border-border-control bg-surface px-2 h-10 sm:h-9 text-right text-sm tabular-nums"
                           />
                           {l.amount === null ? (
                             <p className="mt-1 text-xs text-danger" role="alert">

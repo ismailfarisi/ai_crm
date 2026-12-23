@@ -91,7 +91,7 @@ export function WorkCenterFormDialog({ open, onClose, workCenter }: WorkCenterFo
       }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="work-center-form" loading={isSubmitting}>
@@ -109,7 +109,7 @@ export function WorkCenterFormDialog({ open, onClose, workCenter }: WorkCenterFo
           {...register('name')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Machine cost per hour"
             type="number"
@@ -128,7 +128,7 @@ export function WorkCenterFormDialog({ open, onClose, workCenter }: WorkCenterFo
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Setup time (minutes)"
             type="number"
@@ -149,7 +149,7 @@ export function WorkCenterFormDialog({ open, onClose, workCenter }: WorkCenterFo
           />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Scrap rate"
             type="number"

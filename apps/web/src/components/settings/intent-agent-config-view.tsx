@@ -10,7 +10,7 @@ import {
 } from '@saas/shared';
 import { useIntentAgentConfig, useUpdateIntentAgentConfig } from '@/hooks/use-intent-agent-config';
 import { Can } from '@/components/auth/can';
-import { Button } from '@/components/ui/button';
+import { SaveButton } from '@/components/ui/save-button';
 import { Input, Textarea } from '@/components/ui/field';
 import { PageHeader, Skeleton } from '@/components/ui/primitives';
 import { ModelPicker } from '@/components/settings/ai-models/model-picker';
@@ -76,10 +76,21 @@ export function IntentAgentConfigView() {
     });
   };
 
+  const dirty =
+    !config ||
+    isEnabled !== config.isEnabled ||
+    maxTurns !== config.maxTurns ||
+    replyTimeoutMinutes !== config.replyTimeoutMinutes ||
+    systemPrompt !== (config.systemPrompt ?? '') ||
+    model !== (config.model ?? '') ||
+    aiProvider !== (config.provider ?? '') ||
+    handoverMessage !== (config.handoverMessage ?? '') ||
+    [...eligibleProviders].sort().join() !== [...config.eligibleProviders].sort().join();
+
   if (isPending) {
     return (
       <div className="space-y-6">
-        <PageHeader
+        <PageHeader level={2}
           title="4. Customer messages"
           description="How the AI reads customer messages, and when it hands a conversation to a person."
         />
@@ -90,7 +101,7 @@ export function IntentAgentConfigView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      <PageHeader level={2}
         title="4. Customer messages"
         description="The AI reads every customer message and works out what they want. When it is not sure, it can ask the customer a question and wait for the answer. If it still cannot help, the conversation goes to a person in the Inbox."
       />
@@ -192,10 +203,10 @@ export function IntentAgentConfigView() {
           </fieldset>
 
           <div className="flex justify-end border-t border-border/25 pt-3">
-            <Button type="submit" variant="primary" size="sm" loading={update.isPending}>
+            <SaveButton dirty={dirty} loading={update.isPending}>
               <MessageCircleQuestion className="size-4" />
               Save
-            </Button>
+            </SaveButton>
           </div>
         </form>
       </Can>

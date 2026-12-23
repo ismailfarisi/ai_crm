@@ -17,9 +17,9 @@ type State = {
   metrics: { runs: number; failed: number; helpful: number; poor: number; averageMs: number };
 };
 const button =
-  'rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-ink hover:bg-surface-muted disabled:opacity-50';
+  'h-10 rounded-full border border-border-strong bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-muted disabled:opacity-50';
 const panel = 'rounded-xl border border-border bg-surface p-5 space-y-3';
-const field = 'rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink min-w-0';
+const field = 'h-10 rounded-xl border border-border-control bg-surface px-3 text-sm text-ink min-w-0';
 const choices = {
   gmail: 'Gmail',
   sales: 'Quote follow-ups',
@@ -119,7 +119,7 @@ function Workspace({ selected }: { selected?: string }) {
           {action.isPending ? 'Working…' : action.error?.message || output}
         </div>
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <section className={panel}>
           <h2 className="font-semibold">Build a routine</h2>
           <input

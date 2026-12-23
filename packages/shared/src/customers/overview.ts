@@ -31,7 +31,10 @@ export interface CustomerDocumentDto {
 
 export interface CustomerOverviewDto {
   customerId: string;
-  /** The customer's own currency, which their documents are written in. */
+  /**
+   * What the totals are in: the currency their live invoices share, else the
+   * base currency with each invoice converted at the rate it was booked at.
+   */
   currency: string;
   quotes: CustomerDocumentDto[];
   orders: CustomerDocumentDto[];

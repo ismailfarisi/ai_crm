@@ -360,7 +360,7 @@ export function ExpenseDetailView({ id }: ExpenseDetailViewProps) {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Can permission={PERMISSIONS.FINANCE_MANAGE}>
           {(allowed) => (
             <AttachmentsPanel ownerType="EXPENSE_CLAIM" ownerId={claim.id} canEdit={allowed} />

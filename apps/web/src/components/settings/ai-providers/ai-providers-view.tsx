@@ -20,11 +20,11 @@ export function AiProvidersView() {
   if (isPending) {
     return (
       <div className="space-y-6">
-        <PageHeader
+        <PageHeader level={2}
           title="1. Connect an AI provider"
           description="Add an API key from OpenAI, Anthropic or OpenRouter. The provider marked Default is used unless you pick another one below."
         />
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {DEFAULT_PROVIDERS.map((provider) => (
             <Skeleton key={provider} className="h-56 w-full rounded-card" />
           ))}
@@ -51,12 +51,12 @@ export function AiProvidersView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      <PageHeader level={2}
         title="1. Connect an AI provider"
         description="Add an API key from OpenAI, Anthropic or OpenRouter. The provider marked Default is used unless you pick another one below."
       />
 
-      <div className="grid gap-6 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
         {displayConfigs.map((config) => (
           <AiProviderCard
             key={config.provider}

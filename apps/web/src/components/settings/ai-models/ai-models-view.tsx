@@ -6,11 +6,33 @@ import { toast } from 'sonner';
 import { AI_MODEL_FEATURES, type AiSettingsDto } from '@saas/shared';
 import { api, queryKeys } from '@/lib/api/endpoints';
 import { ApiError } from '@/lib/api/client';
-import { Button } from '@/components/ui/button';
+import { SaveButton } from '@/components/ui/save-button';
 import { PageHeader, Skeleton } from '@/components/ui/primitives';
 import { ModelPicker, type ModelChoice } from './model-picker';
 
 const EMPTY: ModelChoice = { provider: '', model: '' };
+
+/** The form's starting values for the saved settings. */
+function toForm(settings: AiSettingsDto) {
+  return {
+    defaultModel: settings.defaultModel ?? settings.effectiveDefaultModel ?? '',
+    features: Object.fromEntries(
+      Object.entries(settings.featureModels).map(([key, choice]) => [
+        key,
+        { provider: choice.provider ?? '', model: choice.model },
+      ]),
+    ) as Record<string, ModelChoice>,
+  };
+}
+
+/** Compares two forms, leaving out features that only follow the default. */
+function fingerprint(form: { defaultModel: string; features: Record<string, ModelChoice> }): string {
+  const chosen = Object.entries(form.features)
+    .filter(([, choice]) => choice.model.trim())
+    .map(([key, choice]) => [key, choice.provider, choice.model.trim()])
+    .sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([form.defaultModel.trim(), chosen]);
+}
 
 /**
  * Which model runs what. A provider only holds a key; the default model here
@@ -30,15 +52,9 @@ export function AiModelsView() {
   const [lastSynced, setLastSynced] = useState<AiSettingsDto | null>(null);
   if (settings && settings !== lastSynced) {
     setLastSynced(settings);
-    setDefaultModel(settings.defaultModel ?? settings.effectiveDefaultModel ?? '');
-    setFeatures(
-      Object.fromEntries(
-        Object.entries(settings.featureModels).map(([key, choice]) => [
-          key,
-          { provider: choice.provider ?? '', model: choice.model },
-        ]),
-      ),
-    );
+    const form = toForm(settings);
+    setDefaultModel(form.defaultModel);
+    setFeatures(form.features);
   }
 
   const save = useMutation({
@@ -66,7 +82,7 @@ export function AiModelsView() {
   });
 
   const header = (
-    <PageHeader
+    <PageHeader level={2}
       title="2. Choose models"
       description="Pick the model the AI runs on. Everything uses the default unless you choose a different one for it."
     />
@@ -81,6 +97,7 @@ export function AiModelsView() {
     );
   }
 
+  const dirty = !settings || fingerprint({ defaultModel, features }) !== fingerprint(toForm(settings));
   const fallback = defaultModel.trim() || 'the default model';
 
   return (
@@ -125,9 +142,9 @@ export function AiModelsView() {
         </div>
 
         <div className="flex justify-end">
-          <Button type="submit" loading={save.isPending}>
+          <SaveButton dirty={dirty} loading={save.isPending}>
             Save models
-          </Button>
+          </SaveButton>
         </div>
       </form>
     </div>

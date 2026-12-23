@@ -25,6 +25,8 @@ export * from './schemas/rbac';
 export * from './schemas/teams';
 export * from './types/api';
 export * from './quotes/types';
+export * from './quotes/currency';
+export * from './quotes/sales-tax';
 export * from './quotes/sales-alerts';
 export * from './quotes/corrections';
 export * from './quotes/proofs';

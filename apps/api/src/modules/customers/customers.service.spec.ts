@@ -315,6 +315,80 @@ describe('CustomersService', () => {
       ]);
     });
 
+    const overviewOf = async (
+      invoices: Record<string, unknown>[],
+      currency = 'USD',
+    ) => {
+      const row = { ...customer, currency };
+      const repo = {
+        manager: {
+          getRepository: (entity: { name: string }) => ({
+            find: jest
+              .fn()
+              .mockResolvedValue(entity === Invoice ? invoices : []),
+            findOne: jest.fn().mockResolvedValue({ baseCurrency: 'AED' }),
+          }),
+        },
+        createQueryBuilder: jest.fn(() => ({
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getOne: jest.fn().mockResolvedValue(row),
+        })),
+      };
+      return makeService({ repo }).service.overview(actor, customer.id);
+    };
+    const invoice = (over: Record<string, unknown>) => ({
+      id: 'i',
+      invoiceNumber: 'INV',
+      status: 'ISSUED',
+      currency: 'AED',
+      fxRate: 1,
+      amount: 100,
+      paidAmount: 0,
+      creditedAmount: 0,
+      refundedAmount: 0,
+      issuedAt: new Date('2026-11-24'),
+      voidedAt: null,
+      ...over,
+    });
+
+    it('labels the totals with the currency invoiced in, not the one on the customer', async () => {
+      const overview = await overviewOf([
+        invoice({ amount: 4908.75, paidAmount: 2000, creditedAmount: 98.18 }),
+      ]);
+      expect(overview.currency).toBe('AED');
+      expect(overview.totals).toMatchObject({
+        invoicedTotal: 4908.75,
+        outstandingTotal: 2810.57,
+      });
+    });
+
+    it('adds up invoices in several currencies in the base currency, at the booked rates', async () => {
+      const overview = await overviewOf([
+        invoice({ amount: 1000 }),
+        invoice({
+          currency: 'USD',
+          fxRate: 3.6725,
+          amount: 100,
+          paidAmount: 50,
+        }),
+      ]);
+      expect(overview.currency).toBe('AED');
+      expect(overview.totals).toMatchObject({
+        invoicedTotal: 1367.25,
+        outstandingTotal: 1183.63,
+      });
+      // Each document still shows its own currency.
+      expect(overview.invoices[1]).toMatchObject({
+        currency: 'USD',
+        outstanding: 50,
+      });
+    });
+
+    it("keeps the customer's currency while nothing is invoiced", async () => {
+      expect((await overviewOf([])).currency).toBe('USD');
+    });
+
     it('shows a revised version as replaced, never as approved', () => {
       expect(
         customerQuoteStatus({
@@ -443,7 +517,9 @@ describe('CustomersService.list sorting', () => {
         },
       },
     );
-    const service = new CustomersService({ createQueryBuilder: () => qb } as any);
+    const service = new CustomersService({
+      createQueryBuilder: () => qb,
+    } as any);
     return { service, orderBys };
   }
 
@@ -467,7 +543,9 @@ describe('CustomersService.list sorting', () => {
 
   it('refuses a sort that is not on the list', () => {
     expect(() =>
-      customerQuerySchema.parse({ sortBy: 'companyName; DROP TABLE customers' }),
+      customerQuerySchema.parse({
+        sortBy: 'companyName; DROP TABLE customers',
+      }),
     ).toThrow();
     expect(() => customerQuerySchema.parse({ sortBy: 'notes' })).toThrow();
   });

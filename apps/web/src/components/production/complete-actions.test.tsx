@@ -7,6 +7,8 @@ import {
   describeCompletion,
   MaterialShortfallNotice,
   shortfallFor,
+  CompletionChecks,
+  scrappedPieces,
 } from './complete-actions';
 
 const wo = {
@@ -44,6 +46,33 @@ describe('completing a job with material not issued', () => {
     expect(onComplete).toHaveBeenLastCalledWith({ acceptShortIssue: true });
   });
 
+  it('counts pieces made and scrapped, unless told they were never made', () => {
+    const onScrapped = vi.fn();
+    render(<CompletionChecks wo={wo} goodQty="1900" scrapped onScrappedChange={onScrapped} />);
+    const box = screen.getByLabelText(/other 100 were made and scrapped/i) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    // All 2,000 used board, so all 500 sheets are owed to the job.
+    expect(screen.getByTestId('material-shortfall').textContent).toContain('100 of 500 sheet');
+    fireEvent.click(box);
+    expect(onScrapped).toHaveBeenCalledWith(false);
+    expect(scrappedPieces(wo, '1900', true)).toBe(100);
+    expect(scrappedPieces(wo, '1900', false)).toBe(0);
+    expect(scrappedPieces(wo, '2100', true)).toBe(0);
+  });
+
+  it('names finished operations with no time on them', () => {
+    const untimed = {
+      ...wo,
+      operations: [
+        { label: 'Print', status: 'DONE', actualMinutes: 0, estimatedChargedMinutes: 20 },
+        { label: 'Glue', status: 'DONE', actualMinutes: 30, estimatedChargedMinutes: 20 },
+      ],
+    } as unknown as WorkOrderDto;
+    render(<CompletionChecks wo={untimed} goodQty="2000" scrapped onScrappedChange={() => {}} />);
+    expect(screen.getByTestId('untimed-operations').textContent).toMatch(/^Print has no time/);
+    expect(screen.queryByLabelText(/scrapped/)).toBeNull();
+  });
+
   it('offers a plain Complete when everything is on the job', () => {
     const onComplete = vi.fn();
     render(<CompleteButtons rows={shortfallFor(wo, '400')} onComplete={onComplete} />);
@@ -59,8 +88,9 @@ describe('completing a job with material not issued', () => {
           skippedOperations: ['Hand wrap'],
           backflushed: [{ materialName: 'Greyboard', short: 150, uom: 'SHEET' }],
           shortIssue: [],
+          untimedOperations: ['Print'],
         },
       } as unknown as WorkOrderDto),
-    ).toBe('Issued from stock: 150 sheet Greyboard. Skipped: Hand wrap');
+    ).toBe('Issued from stock: 150 sheet Greyboard. Skipped: Hand wrap. No time recorded: Print');
   });
 });

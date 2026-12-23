@@ -15,6 +15,15 @@ export interface MarginStatus {
   showFigure: boolean;
 }
 
+/**
+ * The floor to judge a margin against. One that is set but not enforced still
+ * counts: enforcing decides whether a quote can go out below it, not whether
+ * there is one. The badge used to say "No margin floor set" to people who had.
+ */
+export function marginFloor(policy: CostingPolicy | undefined | null): number | null {
+  return policy && policy.minMarginPct > 0 ? policy.minMarginPct : null;
+}
+
 /** Points above the floor that still count as cutting it close. */
 const NEAR_FLOOR = 0.03;
 
@@ -38,7 +47,7 @@ export function marginStatus(
   linesWithoutCost = 0,
   linesRecosting = 0,
 ): MarginStatus {
-  const floor = policy?.enforce ? policy.minMarginPct : null;
+  const floor = marginFloor(policy);
   const margin = totals.marginPct;
   const judged = (tone: MarginTone, label: string): MarginStatus => ({ tone, label, floor, showFigure: true });
 

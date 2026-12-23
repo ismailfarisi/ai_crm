@@ -194,7 +194,7 @@ export function CrmStepFields({ config, onChange, groups = [] }: CrmStepFieldsPr
                     onChange={(e) =>
                       setFieldRows(rows.map(([k, v], j): FieldRow => (j === i ? [e.target.value, v] : [k, v])))
                     }
-                    className="rounded-lg border border-border px-2 py-1 text-[11px] font-medium text-ink bg-surface-muted"
+                    className="rounded-xl border border-border-control px-2 h-10 text-[11px] font-medium text-ink bg-surface-muted"
                   >
                     {[key, ...unusedKeys].map((k) => (
                       <option key={k} value={k}>

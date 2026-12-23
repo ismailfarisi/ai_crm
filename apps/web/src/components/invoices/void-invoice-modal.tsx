@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/field';
 import type { InvoiceDto, VoidInvoicePayload } from '@saas/shared';
@@ -87,14 +87,14 @@ export function VoidInvoiceModal({
           />
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/25">
-          <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={isLoading}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
-          <Button type="submit" variant="danger" size="sm" disabled={isLoading}>
+          <Button type="submit" variant="danger" disabled={isLoading}>
             {isLoading ? 'Voiding...' : 'Void Invoice'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

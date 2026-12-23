@@ -36,6 +36,7 @@ import {
   CreditNoteLine,
   CreditNoteRefund,
 } from './entities/credit-note.entity';
+import { assertCashCovers } from '../finance/cash-balance';
 
 type LineInput = Pick<
   CreditNoteLine,
@@ -326,7 +327,13 @@ export class CreditNotesService {
         tenantId,
         'credit_note_number',
       );
-      note.creditNoteNumber = await formatTenantSequenceNumber(manager, tenantId, 'credit_note_number', 'CN', number);
+      note.creditNoteNumber = await formatTenantSequenceNumber(
+        manager,
+        tenantId,
+        'credit_note_number',
+        'CN',
+        number,
+      );
       await this.notifications.resolve(tenantId, note.id, manager);
       note.status = 'ISSUED';
       note.issuedAt = new Date();
@@ -465,6 +472,7 @@ export class CreditNotesService {
         rate: refundRate,
       });
 
+      await assertCashCovers(manager, tenantId, account, leaving);
       await manager.query(
         `UPDATE "finance_accounts" SET "balance" = "balance" - $1, "updatedAt" = now()
          WHERE "id" = $2 AND "tenantId" = $3`,

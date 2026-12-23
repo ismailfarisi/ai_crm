@@ -94,7 +94,7 @@ export function EmployeesView() {
               aria-label="Filter by status"
               value={status}
               onChange={(e) => setStatus(e.target.value as EmployeeStatus | '')}
-              className="rounded border border-line bg-surface px-3 py-2 text-sm text-ink"
+              className="rounded-xl border border-border-control bg-surface px-3 h-10 text-sm text-ink"
             >
               <option value="">All statuses</option>
               {Object.entries(STATUS_LABELS).map(([value, label]) => (

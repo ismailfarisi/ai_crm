@@ -179,7 +179,7 @@ export function SuppliersView() {
         description={`${pendingDelete?.companyName} will be removed from your suppliers.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
               Cancel
             </Button>
             <Button

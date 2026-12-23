@@ -7,7 +7,7 @@ import { PERMISSIONS, type PayrollRunDto } from '@saas/shared';
 import { useCreatePayrollRun, usePayrollRuns } from '@/hooks/use-payroll';
 import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
 import { Alert, Badge, Card, CardBody, EmptyState, PageHeader, Skeleton } from '@/components/ui/primitives';
 import { PeopleNav } from './people-nav';
@@ -61,14 +61,14 @@ function NewRunModal({
           onChange={(e) => setPayDate(e.target.value)}
           hint="Defaults to the 28th of the month."
         />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={create.isPending}>
             Create draft
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

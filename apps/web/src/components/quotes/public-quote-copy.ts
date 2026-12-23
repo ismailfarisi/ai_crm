@@ -18,6 +18,7 @@ const COPY = {
   preparedFor: { en: 'Prepared for', ar: 'مقدم إلى' },
   validUntil: { en: 'Valid until', ar: 'صالح حتى' },
   discount: { en: '{pct}% discount', ar: 'خصم {pct}%' },
+  paymentTerms: { en: 'Payment terms', ar: 'شروط الدفع' },
   schedule: { en: 'How this will be invoiced', ar: 'جدول الفوترة' },
   yourName: { en: 'Your full name', ar: 'اسمك الكامل' },
   accept: { en: 'Accept quote', ar: 'قبول عرض السعر' },

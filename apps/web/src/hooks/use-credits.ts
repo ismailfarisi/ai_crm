@@ -85,7 +85,7 @@ export function useDeliveryNoteAction(salesOrderId: string) {
   return useMutation({
     mutationFn: async (
       action:
-        | { kind: 'create'; lines: { salesOrderLineId: string; qty: number }[]; carrier?: string; trackingReference?: string; shipTo?: string }
+        | { kind: 'create'; lines: { salesOrderLineId: string; qty: number }[]; carrier?: string; trackingReference?: string; shipTo?: string; allowMoreThanMade?: boolean }
         | { kind: 'dispatch' | 'cancel' | 'invoice'; id: string },
     ) => {
       switch (action.kind) {

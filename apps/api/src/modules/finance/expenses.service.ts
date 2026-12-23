@@ -65,6 +65,7 @@ import {
 } from '../../database/tenant-sequence.util';
 import { ShopEventsService } from '@/common/events';
 import { resolveJobOrder } from '../orders/job-link';
+import { assertCashCovers } from './cash-balance';
 
 const POSTGRES_UNIQUE_VIOLATION = '23505';
 
@@ -940,6 +941,7 @@ export class ExpensesService {
     // Relative, never read-modify-write: a payment landing in the same
     // account meanwhile would otherwise be lost from the balance. In the
     // account's own currency, which is not always the claim's.
+    await assertCashCovers(manager, tenantId, account, leaving);
     await manager.query(
       `UPDATE "finance_accounts" SET "balance" = "balance" - $1, "updatedAt" = now()
        WHERE "id" = $2 AND "tenantId" = $3`,

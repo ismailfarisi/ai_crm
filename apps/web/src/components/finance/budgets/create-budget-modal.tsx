@@ -11,7 +11,7 @@ import {
   AlertCircle,
   HelpCircle,
 } from 'lucide-react';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { Badge } from '@/components/ui/primitives';
@@ -366,11 +366,10 @@ export function CreateBudgetModal({
         </div>
 
         {/* Modal Actions */}
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/25">
+        <DialogActions>
           <Button
             type="button"
-            variant="ghost"
-            size="sm"
+            variant="outline"
             data-testid="btn-cancel-budget"
             onClick={onClose}
             disabled={isLoading}
@@ -380,14 +379,13 @@ export function CreateBudgetModal({
           <Button
             type="submit"
             variant="primary"
-            size="sm"
             data-testid="btn-submit-budget"
             disabled={isLoading}
             className="font-semibold shadow-xs"
           >
             {isLoading ? 'Creating...' : 'Create Budget Cap'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

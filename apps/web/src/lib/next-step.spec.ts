@@ -131,6 +131,49 @@ describe('orderNextStep: deposit, then balance on completion', () => {
   });
 });
 
+describe('orderNextStep: billed in full on terms', () => {
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const onTerms = (invoiceDueDate: string | null) =>
+    order({
+      billingSchedule: [stage({ invoiceId: 'i1', invoiceNumber: 'INV-1', invoiceStatus: 'ISSUED', invoiceDueDate })],
+      invoicedAmount: 1000,
+    });
+
+  it('starts the job while the invoice is not due yet', () => {
+    const step = orderNextStep(onTerms(inDays(30)));
+    expect(step.title).toBe('Start the job');
+    expect(step.detail).not.toMatch(/is paid/);
+    expect(step.trail.map((t) => t.label)).not.toContain('Paid upfront');
+  });
+
+  it('still collects one that is due now, and a deposit whatever its terms', () => {
+    expect(orderNextStep(onTerms(inDays(-1))).title).toBe('Collect the payment');
+    const step = orderNextStep(
+      order({
+        billingSchedule: [
+          deposit({ invoiceId: 'i1', invoiceNumber: 'INV-1', invoiceStatus: 'ISSUED', invoiceDueDate: inDays(30) }),
+          balance(),
+        ],
+      }),
+    );
+    expect(step.title).toBe('Collect the deposit');
+  });
+
+  it('does not chase money a credit note already cancelled', () => {
+    const step = orderNextStep(
+      order({
+        status: 'FULFILLED',
+        lines: [{ ...order().lines[0], qtyFulfilled: 2 }],
+        billingSchedule: [stage({ invoiceId: 'i1', invoiceNumber: 'INV-1', invoiceStatus: 'PAID' })],
+        invoicedAmount: 1000,
+        paidAmount: 900,
+        outstandingAmount: 0,
+      }),
+    );
+    expect(step.title).toBe('Close the order');
+  });
+});
+
 describe('quoteNextStep', () => {
   const base = {
     status: 'APPROVED' as const,

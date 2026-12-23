@@ -43,6 +43,8 @@ export function MessagesSwitcher() {
 
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* The strip already shows the name; a page under it brings its own heading. */}
+      {current && pathname === current.href && <h1 className="sr-only">{current.label}</h1>}
       {places.length > 1 && (
         <nav aria-label="Messages" className="flex rounded-full border border-border bg-surface p-0.5">
           {places.map((p) => {
@@ -55,7 +57,7 @@ export function MessagesSwitcher() {
                 title={p.hint}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition',
+                  'flex items-center gap-1.5 h-9 rounded-full px-3 text-xs sm:h-8 font-medium transition',
                   active ? 'bg-charcoal text-on-charcoal' : 'text-ink-muted hover:text-ink',
                 )}
               >

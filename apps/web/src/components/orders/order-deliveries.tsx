@@ -40,6 +40,8 @@ export function OrderDeliveries({ order, formRequest = 0 }: { order: SalesOrderD
   const [qty, setQty] = useState<Record<string, string>>({});
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
+  const [moreThanMade, setMoreThanMade] = useState(false);
+  const [dispatching, setDispatching] = useState<string | null>(null);
   // Bumped by the order's "Prepare delivery" next step to open the form from outside.
   const [seenRequest, setSeenRequest] = useState(formRequest);
 
@@ -54,13 +56,25 @@ export function OrderDeliveries({ order, formRequest = 0 }: { order: SalesOrderD
       .reduce((s, l) => s + l.qty, 0);
   const remaining = (line: SalesOrderDto['lines'][number]) =>
     Math.max(0, Math.round((line.qtyOrdered - line.qtyFulfilled - inDraft(line.id)) * 10000) / 10000);
+  /**
+   * Good pieces from a finished job that have not shipped or been put on a
+   * draft; null while the job runs, or when the line has no job.
+   */
+  const ready = (line: SalesOrderDto['lines'][number]) =>
+    line.qtyMade == null
+      ? null
+      : Math.max(0, Math.round((line.qtyMade - line.qtyFulfilled - inDraft(line.id)) * 10000) / 10000);
+  const toShip = (line: SalesOrderDto['lines'][number]) => Math.min(remaining(line), ready(line) ?? Infinity);
+  const beyondMade = order.lines.some((l) => ready(l) !== null && (Number(qty[l.id]) || 0) > ready(l)!);
+  const dispatchNote = notes.find((n) => n.id === dispatching && n.status === 'DRAFT');
   const anythingLeft = order.lines.some((l) => remaining(l) > 0);
   const shippable = order.status !== 'CANCELLED' && order.status !== 'CLOSED';
 
   const openForm = () => {
-    setQty(Object.fromEntries(order.lines.map((l) => [l.id, String(remaining(l))])));
+    setQty(Object.fromEntries(order.lines.map((l) => [l.id, String(toShip(l))])));
     setCarrier('');
     setTracking('');
+    setMoreThanMade(false);
     setOpen(true);
   };
   if (formRequest !== seenRequest) {
@@ -128,7 +142,7 @@ export function OrderDeliveries({ order, formRequest = 0 }: { order: SalesOrderD
                   Packing slip
                 </Button>
                 {note.status === 'DRAFT' && canDispatch && (
-                  <Button size="sm" loading={act.isPending} onClick={() => act.mutate({ kind: 'dispatch', id: note.id })}>
+                  <Button size="sm" variant="outline" onClick={() => setDispatching(note.id)}>
                     Dispatch
                   </Button>
                 )}
@@ -157,15 +171,21 @@ export function OrderDeliveries({ order, formRequest = 0 }: { order: SalesOrderD
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
+            <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
             <Button
-              disabled={lines.length === 0}
+              disabled={lines.length === 0 || (beyondMade && !moreThanMade)}
               loading={act.isPending}
               onClick={() =>
                 act.mutate(
-                  { kind: 'create', lines, carrier: carrier || undefined, trackingReference: tracking || undefined },
+                  {
+                    kind: 'create',
+                    lines,
+                    carrier: carrier || undefined,
+                    trackingReference: tracking || undefined,
+                    allowMoreThanMade: beyondMade && moreThanMade,
+                  },
                   { onSuccess: () => setOpen(false) },
                 )
               }
@@ -186,7 +206,12 @@ export function OrderDeliveries({ order, formRequest = 0 }: { order: SalesOrderD
           <tbody className="divide-y divide-line">
             {order.lines.map((line) => (
               <tr key={line.id}>
-                <td className="py-2 pr-2 text-ink">{line.description}</td>
+                <td className="py-2 pr-2 text-ink">
+                  {line.description}
+                  {line.qtyMade != null && line.qtyMade < line.qtyOrdered && (
+                    <span className="block text-xs text-warning">{line.qtyMade} made</span>
+                  )}
+                </td>
                 <td className="py-2 text-right tabular-nums text-ink-muted">{remaining(line)}</td>
                 <td className="py-2 pl-2 text-right">
                   <input
@@ -204,10 +229,62 @@ export function OrderDeliveries({ order, formRequest = 0 }: { order: SalesOrderD
             ))}
           </tbody>
         </table>
-        <div className="grid gap-3 sm:grid-cols-2">
+        {beyondMade && (
+          <label className="mb-4 flex items-start gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4"
+              checked={moreThanMade}
+              onChange={(e) => setMoreThanMade(e.target.checked)}
+            />
+            <span>This is more than was made and is left to ship. The rest came from somewhere else.</span>
+          </label>
+        )}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input label="Carrier" value={carrier} onChange={(e) => setCarrier(e.target.value)} />
           <Input label="Tracking reference" value={tracking} onChange={(e) => setTracking(e.target.value)} />
         </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(dispatchNote)}
+        onClose={() => setDispatching(null)}
+        title={`Dispatch ${dispatchNote?.deliveryNoteNumber ?? ''}?`}
+        description="Stock and shipped quantities move now. This cannot be undone here."
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDispatching(null)}>
+              Not yet
+            </Button>
+            <Button
+              loading={act.isPending}
+              onClick={() =>
+                dispatchNote &&
+                act.mutate({ kind: 'dispatch', id: dispatchNote.id }, { onSuccess: () => setDispatching(null) })
+              }
+            >
+              Dispatch {dispatchNote?.deliveryNoteNumber}
+            </Button>
+          </>
+        }
+      >
+        <ul className="space-y-1 text-sm text-ink">
+          {dispatchNote?.lines.map((l) => {
+            const line = order.lines.find((o) => o.id === l.salesOrderLineId);
+            const short = line?.qtyMade != null && line.qtyFulfilled + l.qty > line.qtyMade;
+            return (
+              <li key={l.id}>
+                <span>{line ? `${l.qty} of ${line.qtyOrdered} ${l.description}` : `${l.qty} × ${l.description}`}</span>
+                {short && (
+                  <span className="block text-xs text-warning">
+                    Only {line!.qtyMade} were made. Check the count before it leaves.
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </Dialog>
     </section>
   );

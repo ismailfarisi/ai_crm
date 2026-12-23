@@ -39,6 +39,7 @@ import {
   PayrollRunsService,
   periodLabel,
 } from './payroll-runs.service';
+import { assertCashCovers } from '../finance/cash-balance';
 
 export interface PayrollActor {
   userId: string;
@@ -201,7 +202,12 @@ export class PayrollPostingService {
         line.isNational = employee.isNational;
         await this.runs.fillLeave(manager, line, employee, run.period);
         await this.runs.applyPension(manager, line, employee);
-        line.flags = await this.runs.flagsFor(manager, line, employee, run.period);
+        line.flags = await this.runs.flagsFor(
+          manager,
+          line,
+          employee,
+          run.period,
+        );
         if (line.isNational && !line.pensionSchemeId) {
           noScheme.push(line.employeeName);
         }
@@ -738,6 +744,7 @@ export class PayrollPostingService {
           throw new BadRequestException(`Pay payroll from a ${base} account`);
         }
 
+        await assertCashCovers(manager, tenantId, account, total);
         await manager.query(
           `UPDATE "finance_accounts" SET "balance" = "balance" - $1, "updatedAt" = now()
            WHERE "id" = $2 AND "tenantId" = $3`,
@@ -843,7 +850,10 @@ export class PayrollPostingService {
     for (const line of lines) {
       this.runs.recalcLine(line);
       const name = line.employeeName;
-      if ((line.unpaidLeaveDays ?? 0) + (line.halfPayDays ?? 0) > line.daysEmployed) {
+      if (
+        (line.unpaidLeaveDays ?? 0) + (line.halfPayDays ?? 0) >
+        line.daysEmployed
+      ) {
         throw new BadRequestException(
           `${name} was employed for only ${line.daysEmployed} days in ${label}`,
         );

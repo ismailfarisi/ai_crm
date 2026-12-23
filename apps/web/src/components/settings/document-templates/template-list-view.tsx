@@ -97,7 +97,7 @@ export function TemplateListView() {
           description="Create your first document template with our AI-powered studio to customize invoice and quote branding."
           action={
             <Link href="/settings/document-templates/new">
-              <Button variant="primary">
+              <Button variant="outline">
                 <Plus className="size-4 mr-1.5" />
                 Create First Template
               </Button>
@@ -237,8 +237,8 @@ export function TemplateListView() {
         title="Set as Default Template"
         description={`Choose which document types "${defaultModalTemplate?.name}" should be used for by default:`}
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setDefaultModalTemplate(null)}>
+          <>
+            <Button variant="outline" onClick={() => setDefaultModalTemplate(null)}>
               Cancel
             </Button>
             <Button
@@ -249,7 +249,7 @@ export function TemplateListView() {
             >
               Confirm Default
             </Button>
-          </div>
+          </>
         }
       >
         <div className="space-y-2 py-2">
@@ -280,8 +280,8 @@ export function TemplateListView() {
         title="Delete Document Template"
         description={`Are you sure you want to delete template "${deleteModalTemplate?.name}"? Any documents using this template will fall back to default styling.`}
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setDeleteModalTemplate(null)}>
+          <>
+            <Button variant="outline" onClick={() => setDeleteModalTemplate(null)}>
               Cancel
             </Button>
             <Button
@@ -291,7 +291,7 @@ export function TemplateListView() {
             >
               Delete Template
             </Button>
-          </div>
+          </>
         }
       >
         <p className="text-xs text-ink-muted py-2">

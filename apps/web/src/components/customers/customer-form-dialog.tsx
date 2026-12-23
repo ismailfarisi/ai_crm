@@ -56,7 +56,7 @@ const EMPTY: FormValues = {
   taxId: '',
   emirate: null,
   vatStatus: 'NOT_REGISTERED',
-  currency: 'USD',
+  currency: '',
   paymentTermsDays: 30,
   notes: '',
   documentLanguage: null,
@@ -77,7 +77,10 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
   const update = useUpdateCustomer();
   // VAT status, emirate and TRN are UAE VAT ideas; elsewhere the form is the
   // plain one, and the API picks the status.
-  const orgIsUae = useOrganization().data?.country === 'AE';
+  const { data: organization } = useOrganization();
+  const orgIsUae = organization?.country === 'AE';
+  // Most customers are invoiced in the currency the business keeps its books in.
+  const baseCurrency = organization?.baseCurrency ?? '';
 
   const {
     register,
@@ -125,13 +128,21 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
             emirate: customer.emirate,
             // The stored status, not a recomputed one: opening a record must not change it.
             vatStatus: customer.vatStatus ?? defaultVatStatus(customer.country, customer.taxId),
-            currency: customer.currency ?? 'USD',
+            currency: customer.currency ?? baseCurrency,
             paymentTermsDays: customer.paymentTermsDays ?? 30,
             notes: customer.notes ?? '',
           }
-        : { ...EMPTY, ...defaults },
+        : { ...EMPTY, currency: baseCurrency, ...defaults },
     );
+    // The base currency is read once per opening; it arriving late is handled below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, customer, defaults, reset]);
+
+  // The organisation can still be loading when the dialog opens. Fill the
+  // currency once it arrives, unless someone has already typed one.
+  useEffect(() => {
+    if (open && baseCurrency && !getValues('currency')) setValue('currency', baseCurrency);
+  }, [open, baseCurrency, getValues, setValue]);
 
   const onSubmit = handleSubmit(async (values) => {
     try {
@@ -177,7 +188,7 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
       }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="customer-form" loading={isSubmitting}>
@@ -194,7 +205,7 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
           {...register('companyName')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Contact name"
             error={errors.contactName?.message}
@@ -203,7 +214,7 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
           <Input label="Email" type="email" error={errors.email?.message} {...register('email')} />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="Phone" type="tel" error={errors.phone?.message} {...register('phone')} />
           <Input
             label={isUae ? 'TRN' : orgIsUae ? 'Tax ID' : 'Tax ID / VAT'}
@@ -224,7 +235,7 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
           {...register('addressLine2')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Name in Arabic"
             dir="auto"
@@ -252,7 +263,7 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
           {...register('addressAr')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input label="City" error={errors.city?.message} {...register('city')} />
           <Input
             label="Postal code"
@@ -274,7 +285,7 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
         </div>
 
         {orgIsUae && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="VAT status"
               options={VAT_STATUS_OPTIONS}
@@ -298,14 +309,14 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
         )}
         {orgIsUae && vatStatus === 'REGISTERED' && !(taxId ?? '').trim() && (
           <p role="alert" className="text-sm text-amber-600 dark:text-amber-400">
-            Invoices to this customer cannot be issued until a TRN is added.
+            Add their TRN: tax invoices to a registered customer must show it, and it will be missing until you do.
           </p>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Currency"
-            placeholder="USD"
+            placeholder={baseCurrency || undefined}
             hint="3-letter ISO code, used when invoicing this customer."
             error={errors.currency?.message}
             {...register('currency')}

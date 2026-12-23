@@ -143,7 +143,7 @@ describe('RfqCostingService', () => {
     expect(result.status).toBe('priced');
     expect(result.currency).toBe('AED');
     // A starter installed twice is found under its numbered key.
-    expect(costing.resolveLines).toHaveBeenCalledWith('t1', {
+    expect(costing.resolveLines).toHaveBeenCalledWith('t1', { currency: 'AED',
       lines: [
         expect.objectContaining({
           kind: 'TEMPLATE',
@@ -383,5 +383,39 @@ describe('RfqCostingService', () => {
     expect(draft.replyTerms).toEqual(playbook.replyTerms);
     expect(draft.ruleFlags.map((f) => f.code)).toEqual(['MAILER_ONLY']);
     expect(draftReviewNotes(draft)).toContain('House rules to check:');
+  });
+
+  describe('a template marked with a currency other than the base', () => {
+    beforeEach(() => {
+      templates.find.mockResolvedValue([
+        { ...template('rigid-cylinder', 'tmpl-usd'), currency: 'USD' },
+      ]);
+    });
+
+    it('prices the line, its cheaper builds and its price breaks in that currency', async () => {
+      const line = await service.costItem('org-1', spec());
+      expect(line).toMatchObject({ status: 'priced', currency: 'USD' });
+      for (const [, payload] of costing.resolveLines.mock.calls) {
+        expect(payload.currency).toBe('USD');
+      }
+      expect(costing.resolveLines.mock.calls.length).toBeGreaterThan(1);
+
+      await service.costItem('org-1', spec({ quantity: null }));
+      expect(costing.priceBreaks).toHaveBeenCalledWith(
+        'org-1',
+        'tmpl-usd',
+        expect.objectContaining({ currency: 'USD' }),
+      );
+    });
+
+    it('asks for a price when there is no exchange rate', async () => {
+      costing.resolveLines.mockRejectedValue(
+        new Error('There is no USD → AED exchange rate'),
+      );
+      const line = await service.costItem('org-1', spec());
+      expect(line.status).toBe('needs_info');
+      expect(line.item).toBeUndefined();
+      expect(line.questions[0]).toContain('no USD → AED exchange rate');
+    });
   });
 });

@@ -11,6 +11,7 @@ import {
   DEFAULT_COSTING_POLICY,
   PERMISSIONS,
   summariseJobCost,
+  workHasStarted,
   type JobCostSourceDto,
   type OrderJobCostDto,
 } from '@saas/shared';
@@ -196,6 +197,8 @@ export class OrderCostService {
         const materialValue = r2(
           mats.reduce((s, m) => s + Number(m.valueIssued), 0),
         );
+        // Planned and not touched: its die and overhead are still only a plan.
+        if (!workHasStarted(ops, materialValue)) continue;
         ({ cost } = await this.jobCost.costFor(
           manager,
           tenantId,

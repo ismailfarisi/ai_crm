@@ -53,6 +53,12 @@ function money(amount: number, currency: string): string {
  * basic reason to have a CRM. Contacts had a detail page; the companies you
  * actually sell to did not.
  */
+/** "PARTIALLY_PAID" → "Partially paid", for the statuses orders and invoices bring. */
+function sentence(status: string): string {
+  const words = status.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function CustomerDetailView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { data: customer, isPending, isError, error } = useCustomer(id);
@@ -99,7 +105,7 @@ export function CustomerDetailView({ params }: { params: Promise<{ id: string }>
             <>
               <TradingSummary overview={overview} />
 
-              <div className="grid gap-5 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <DocumentList
                   title="Quotes"
                   icon={FileText}
@@ -151,7 +157,7 @@ function CustomerHeader({ customer }: { customer: CustomerDto }) {
     <Card className="p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-ink ring-1 ring-brand/20">
+          <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-soft text-ink ring-1 ring-brand/20">
             <Building2 className="size-6" />
           </div>
           <div>
@@ -240,7 +246,7 @@ function TradingSummary({ overview }: { overview: CustomerOverviewDto }) {
   ];
 
   return (
-    <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
       {stats.map((stat) => (
         <Card key={stat.label} className="rounded-2xl p-4">
           <p className="text-xs font-semibold text-ink-subtle">
@@ -292,10 +298,8 @@ function DocumentList({
                   {doc.number ?? 'Not yet numbered'}
                 </Link>
                 <Badge className="text-[11px]">
-                  {(
-                    QUOTE_STATUS_LABELS[doc.status as keyof typeof QUOTE_STATUS_LABELS] ??
-                    doc.status.replace(/_/g, ' ')
-                  ).toLowerCase()}
+                  {QUOTE_STATUS_LABELS[doc.status as keyof typeof QUOTE_STATUS_LABELS] ??
+                    sentence(doc.status)}
                 </Badge>
                 <span className="text-xs text-ink-subtle">
                   {formatDate(doc.date)}
@@ -304,7 +308,7 @@ function DocumentList({
                   {money(doc.amount, doc.currency)}
                 </span>
                 {showOutstanding && doc.outstanding != null && doc.outstanding > 0 && (
-                  <span className="w-full text-right text-xs text-amber-600 dark:text-amber-400">
+                  <span className="w-full text-right text-xs text-warning">
                     {money(doc.outstanding, doc.currency)} still owed
                   </span>
                 )}

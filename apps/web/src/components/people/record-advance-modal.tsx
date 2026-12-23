@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
 import { recordAdvanceSchema, type RecordAdvancePayload } from '@saas/shared';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, DialogActions } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/field';
 import { useFinanceAccounts } from '@/hooks/use-finance';
@@ -78,14 +78,14 @@ export function RecordAdvanceModal({ open, onClose, onSubmit, isLoading = false 
         />
         <Input label="Date (optional)" type="date" {...form.register('issuedAt', { setValueAs: (v: string) => v || undefined })} error={errors.issuedAt?.message} />
         <Input label="Note (optional)" {...form.register('note')} error={errors.note?.message} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+        <DialogActions>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={isLoading}>
             Record
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );

@@ -67,12 +67,11 @@ export function BudgetsView() {
           <Button
             type="button"
             variant="primary"
-            size="sm"
             data-testid="create-budget-btn"
             onClick={() => setIsCreateModalOpen(true)}
             className="font-semibold shadow-xs"
           >
-            <Plus className="size-3.5" />
+            <Plus className="size-4" />
             New Budget Cap
           </Button>
         }

@@ -52,7 +52,7 @@ export function AiHowItWorks() {
           <MessageSquare className="size-4 text-ink-subtle" aria-hidden />
           Messages from customers
         </p>
-        <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
+        <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
           {CUSTOMER_STEPS.map((step, i) => (
             <li
               key={step.title}

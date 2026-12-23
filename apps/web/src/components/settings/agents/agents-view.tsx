@@ -29,7 +29,7 @@ export function AgentsView() {
   if (isPending) {
     return (
       <>
-        <PageHeader title={TITLE} />
+        <PageHeader level={2} title={TITLE} />
         <Skeleton className="h-64 w-full" />
       </>
     );
@@ -37,7 +37,7 @@ export function AgentsView() {
 
   const newAgent = (
     <Can permission={PERMISSIONS.AI_MANAGE}>
-      <Button onClick={() => setEditing(null)}>
+      <Button variant="outline" onClick={() => setEditing(null)}>
         <Plus className="size-4" />
         New agent
       </Button>
@@ -46,7 +46,7 @@ export function AgentsView() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader level={2}
         title={TITLE}
         description="Give each job its own agent, for example Sales, Support or Purchasing. A message goes to the agent whose job fits; an agent can pass it to another agent or to a person. With no agents, sections 4 and 5 handle customer messages as before."
         actions={newAgent}

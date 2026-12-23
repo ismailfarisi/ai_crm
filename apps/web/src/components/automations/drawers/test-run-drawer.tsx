@@ -253,7 +253,7 @@ export function TestRunDrawer({
                           field.type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value,
                       }))
                     }
-                    className="w-full rounded-md border border-border bg-surface px-2 py-1 text-xs text-ink focus:border-brand focus:outline-none"
+                    className="w-full rounded-xl border border-border-control bg-surface px-2 h-10 text-sm text-ink focus:border-brand focus:outline-none"
                   />
                 </label>
               ))}

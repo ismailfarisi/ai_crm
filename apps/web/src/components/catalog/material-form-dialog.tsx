@@ -101,7 +101,7 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
       }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} type="button">
+          <Button variant="outline" onClick={onClose} type="button">
             Cancel
           </Button>
           <Button type="submit" form="material-form" loading={isSubmitting}>
@@ -111,7 +111,7 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
       }
     >
       <form id="material-form" onSubmit={onSubmit} className="space-y-4" noValidate>
-        <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[2fr_1fr]">
           <Input
             label="Name"
             required
@@ -122,7 +122,7 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
           <Input label="Code" placeholder="Optional" error={errors.sku?.message} {...register('sku')} />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Select
             label="Bought by"
             error={errors.uom?.message}
@@ -146,7 +146,7 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
         </div>
 
         {uom === 'SHEET' ? (
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Input
               label="Sheet width (mm)"
               type="number"
@@ -178,7 +178,7 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
           </div>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Waste allowance"
             type="number"

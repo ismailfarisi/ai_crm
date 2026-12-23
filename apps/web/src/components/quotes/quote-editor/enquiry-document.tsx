@@ -86,7 +86,7 @@ export function EnquiryDocument({ currency, onReview }: {
               {(['description', 'quantity', 'price'] as const).map((key) => (
                 <label key={key} className={key === 'description' ? 'col-span-2 text-xs' : 'text-xs'}>
                   {key === 'price' ? `Unit price (${currency})` : key === 'quantity' ? 'Pieces' : 'Description and dimensions'}
-                  <input className="mt-1 w-full rounded-lg border border-border bg-surface p-2 text-sm"
+                  <input className="mt-1 w-full rounded-xl border border-border-control bg-surface p-2 text-sm"
                     inputMode={key === 'price' ? 'decimal' : key === 'quantity' ? 'numeric' : 'text'}
                     value={row[key]} onChange={(event) => {
                       const value = event.target.value;

@@ -203,7 +203,7 @@ export function CustomersView() {
         description={`${pendingDelete?.companyName} will be removed from your customers. This can be undone by an administrator.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
               Cancel
             </Button>
             <Button

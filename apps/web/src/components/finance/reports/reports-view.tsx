@@ -70,7 +70,7 @@ export function ReportsView({ initialReport }: { initialReport?: string } = {}) 
               role="tab"
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`rounded px-3 py-1.5 text-sm ${tab === t.key ? 'bg-ink text-surface' : 'text-ink-muted hover:bg-surface-muted'}`}
+              className={`h-10 rounded-xl px-3 text-sm font-medium ${tab === t.key ? 'bg-charcoal text-on-charcoal' : 'text-ink-muted hover:bg-surface-muted'}`}
             >
               {t.label}
             </button>
@@ -79,29 +79,29 @@ export function ReportsView({ initialReport }: { initialReport?: string } = {}) 
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
           {current.range === 'period' ? (
             <>
-              <input type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border border-line bg-surface px-2 py-1 text-ink" />
+              <input type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-xl border border-border-control bg-surface px-2 h-10 text-ink" />
               <span>to</span>
-              <input type="date" aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border border-line bg-surface px-2 py-1 text-ink" />
+              <input type="date" aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-xl border border-border-control bg-surface px-2 h-10 text-ink" />
             </>
           ) : current.range === 'month' ? (
             <label className="flex items-center gap-2">
               Month
-              <input type="month" aria-label="Month" value={period} onChange={(e) => setPeriod(e.target.value)} className="rounded border border-line bg-surface px-2 py-1 text-ink" />
+              <input type="month" aria-label="Month" value={period} onChange={(e) => setPeriod(e.target.value)} className="rounded-xl border border-border-control bg-surface px-2 h-10 text-ink" />
             </label>
           ) : (
             <label className="flex items-center gap-2">
               As at
-              <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} className="rounded border border-line bg-surface px-2 py-1 text-ink" />
+              <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} className="rounded-xl border border-border-control bg-surface px-2 h-10 text-ink" />
             </label>
           )}
           {tab === 'margins' && (
-            <select value={by} onChange={(e) => setBy(e.target.value as 'customer' | 'template')} aria-label="Group by" className="rounded border border-line bg-surface px-2 py-1 text-ink">
+            <select value={by} onChange={(e) => setBy(e.target.value as 'customer' | 'template')} aria-label="Group by" className="rounded-xl border border-border-control bg-surface px-2 h-10 text-ink">
               <option value="customer">By customer</option>
               <option value="template">By template</option>
             </select>
           )}
           {canExport && csvAvailable && (
-            <Button size="sm" variant="secondary" onClick={() => downloadReportCsv(tab, params)}>
+            <Button variant="outline" onClick={() => downloadReportCsv(tab, params)}>
               <Download className="size-4" />
               CSV
             </Button>
@@ -174,7 +174,7 @@ function BalanceSheet({ params }: { params: ReportParams }) {
   if (!data) return <Loading error={error} />;
   const equity = [...data.equity];
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Section title="Assets" lines={data.assets} total={data.totalAssets} totalLabel="Total assets" />
       <div className="space-y-4">
         <Section title="Liabilities" lines={data.liabilities} total={data.liabilities.reduce((s, l) => s + l.amount, 0)} totalLabel="Total liabilities" />

@@ -50,7 +50,7 @@ export function AiAgentsView() {
   if (isPending) {
     return (
       <>
-        <PageHeader title="5. Automatic replies" />
+        <PageHeader level={2} title="5. Automatic replies" />
         <Skeleton className="h-64 w-full" />
       </>
     );
@@ -58,12 +58,12 @@ export function AiAgentsView() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader level={2}
         title="5. Automatic replies"
         description="What happens by itself once the AI knows what a customer wants. Add one rule for each kind of request; anything without a rule goes to a person."
         actions={
           <Can permission={PERMISSIONS.AI_MANAGE}>
-            <Button onClick={() => setEditing(null)}>
+            <Button variant="outline" onClick={() => setEditing(null)}>
               <Plus className="size-4" />
               New rule
             </Button>
@@ -86,7 +86,7 @@ export function AiAgentsView() {
             description="Add one so that, for example, a question about an order gets an automatic reply, or a request for a quote creates a draft quote."
             action={
               <Can permission={PERMISSIONS.AI_MANAGE}>
-                <Button onClick={() => setEditing(null)}>
+                <Button variant="outline" onClick={() => setEditing(null)}>
                   <Plus className="size-4" />
                   New rule
                 </Button>

@@ -385,7 +385,7 @@ export function ContactsView() {
         description={`${pendingDelete?.fullName} will be removed from your pipeline. This can be undone by an administrator.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
               Cancel
             </Button>
             <Button

@@ -241,9 +241,11 @@ describe('marginStatus', () => {
     expect(marginStatus(at(-0.05), policy)).toMatchObject({ tone: 'danger', label: 'Loss' });
   });
 
-  it('claims no floor the organisation has not switched on', () => {
+  it('shows a floor that is set but not enforced, and none when there is none', () => {
     const off = { ...policy, enforce: false };
-    expect(marginStatus(at(0.35), off)).toMatchObject({ tone: 'neutral', floor: null });
+    expect(marginStatus(at(0.35), off)).toMatchObject({ tone: 'success', label: 'Above 20% floor' });
+    expect(marginStatus(at(0.12), off)).toMatchObject({ tone: 'danger', label: 'Below 20% floor' });
+    expect(marginStatus(at(0.35), { ...policy, minMarginPct: 0 })).toMatchObject({ tone: 'neutral', floor: null });
     expect(marginStatus(at(-0.05), off)).toMatchObject({ tone: 'danger', label: 'Loss' });
     expect(marginStatus(at(0, 0), policy)).toMatchObject({ tone: 'neutral', label: 'Not priced yet' });
   });

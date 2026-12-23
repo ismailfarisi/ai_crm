@@ -132,12 +132,11 @@ export function SubscriptionsView() {
           <Button
             type="button"
             variant="primary"
-            size="sm"
             data-testid="add-subscription-btn"
             onClick={() => setIsCreateModalOpen(true)}
             className="font-semibold shadow-xs"
           >
-            <Plus className="size-3.5" />
+            <Plus className="size-4" />
             Add Subscription
           </Button>
         }
@@ -222,7 +221,7 @@ export function SubscriptionsView() {
         size="sm"
       >
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" data-testid="btn-keep-subscription" onClick={() => setCancelling(null)}>
+          <Button type="button" variant="outline" data-testid="btn-keep-subscription" onClick={() => setCancelling(null)}>
             Keep it
           </Button>
           <Button

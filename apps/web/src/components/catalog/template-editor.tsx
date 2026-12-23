@@ -172,7 +172,7 @@ export function TemplateEditor({
       )}
 
       <Section title="Identity">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Name"
             value={form.name}
@@ -607,7 +607,7 @@ export function TemplateEditor({
       </Section>
 
       <Section title="Pricing">
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Select
             label="Method"
             hint="30% markup is 23% margin — they are not the same number."
@@ -724,7 +724,7 @@ function Section({
 function Row({ onRemove, children }: { onRemove: () => void; children: React.ReactNode }) {
   return (
     <div className="relative rounded-xl border border-border/40 bg-surface-muted/20 p-4">
-      <div className="grid gap-3 sm:grid-cols-4">{children}</div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">{children}</div>
       <button
         type="button"
         onClick={onRemove}

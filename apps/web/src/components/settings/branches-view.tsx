@@ -145,7 +145,7 @@ function BranchDialog({ target, onClose }: { target: BranchDto | 'new' | null; o
       title={target === 'new' ? 'Add branch' : 'Edit branch'}
       footer={
         <>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form="branch-form" loading={isSubmitting}>
@@ -158,7 +158,7 @@ function BranchDialog({ target, onClose }: { target: BranchDto | 'new' | null; o
         <Input label="Name" required error={errors.name?.message} {...register('name')} />
         <Input label="Address line 1" error={errors.addressLine1?.message} {...register('addressLine1')} />
         <Input label="Address line 2" error={errors.addressLine2?.message} {...register('addressLine2')} />
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="City" error={errors.city?.message} {...register('city')} />
           <Select
             label="Emirate"

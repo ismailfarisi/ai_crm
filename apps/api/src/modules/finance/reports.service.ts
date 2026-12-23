@@ -395,6 +395,9 @@ export class ReportsService {
       const quoteItems = new Map((quote?.items ?? []).map((i) => [i.id, i]));
       const orderLines = lines.filter((l) => l.salesOrderId === order.id);
       const orderNet = orderLines.reduce((s, l) => s + Number(l.lineTotal), 0);
+      // A quote's costs are in its own currency; brought to base at the rate
+      // its revenue was booked at. Measured costs are in base already.
+      const quotedRate = Number(orderInvoices[0]?.fxRate ?? 1) || 1;
 
       for (const line of orderLines) {
         const item = line.quoteLineId
@@ -406,7 +409,9 @@ export class ReportsService {
         const share = orderNet > 0 ? Number(line.lineTotal) / orderNet : 0;
         const wo = workOrders.find((w) => w.salesOrderLineId === line.id);
         const measuredCost = wo?.actualCost?.total ?? null;
-        const cost = measuredCost ?? Number(item?.cost?.totalCost ?? 0);
+        const cost =
+          measuredCost ??
+          toBase(Number(item?.cost?.totalCost ?? 0), quotedRate);
 
         const g =
           by === 'customer'

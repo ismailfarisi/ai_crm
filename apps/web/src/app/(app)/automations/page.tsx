@@ -164,7 +164,7 @@ export default function AutomationsListPage() {
               aria-pressed={recipeCategory === category}
               onClick={() => setRecipeCategory(category)}
               className={clsx(
-                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                'h-10 rounded-full border px-3.5 text-xs sm:h-8 sm:px-3 font-medium transition-colors',
                 recipeCategory === category
                   ? 'border-brand bg-brand-soft text-ink'
                   : 'border-border text-ink-muted hover:border-brand/40',
@@ -174,7 +174,7 @@ export default function AutomationsListPage() {
             </button>
           ))}
         </div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="recipe-gallery">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="recipe-gallery">
           {shownRecipes.map((template) => (
             <Card
               key={template.id}
@@ -230,7 +230,7 @@ export default function AutomationsListPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search automations…"
             aria-label="Search automations"
-            className="w-full rounded-xl border border-border bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
+            className="w-full rounded-xl border border-border-control bg-surface h-10 pl-9 pr-3 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
           />
         </div>
 
@@ -242,7 +242,7 @@ export default function AutomationsListPage() {
               onClick={() => setFilterType(type)}
               aria-pressed={filterType === type}
               className={clsx(
-                'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                'h-10 cursor-pointer rounded-full px-3.5 text-xs sm:h-8 sm:px-3 font-medium transition-colors',
                 filterType === type
                   ? 'bg-brand-soft font-semibold text-ink'
                   : 'border border-border bg-surface text-ink-muted hover:bg-surface-muted',
@@ -255,7 +255,7 @@ export default function AutomationsListPage() {
       </div>
 
       {isLoading ? (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-40" />
           ))}
@@ -273,7 +273,7 @@ export default function AutomationsListPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {filteredWorkflows.map((wf) => (
             <Card key={wf.id} className="group transition-colors hover:border-border-strong">
               <CardBody className="flex h-full flex-col justify-between gap-4 px-5 py-4">
@@ -332,7 +332,7 @@ export default function AutomationsListPage() {
         description={`${pendingDelete?.name ?? ''} will be removed.`}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
               Cancel
             </Button>
             <Button
