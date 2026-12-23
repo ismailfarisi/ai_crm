@@ -261,7 +261,7 @@ describe('UaeVatService.seedStarterCodes', () => {
       'recurring_expenses',
       'expense_claims',
       'supplier_bills',
-      'credit_notes',
+      'credit_note_lines',
       'quotes',
       'invoices',
     ]) {

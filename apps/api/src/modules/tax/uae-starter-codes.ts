@@ -106,7 +106,7 @@ export async function retireUnusedSignupZeroCodes(
        AND NOT EXISTS (SELECT 1 FROM "recurring_expenses" re WHERE re."taxCodeId" = z."id")
        AND NOT EXISTS (SELECT 1 FROM "expense_claims" ec WHERE ec."taxCodeId" = z."id")
        AND NOT EXISTS (SELECT 1 FROM "supplier_bills" b WHERE b."tax_code_id" = z."id")
-       AND NOT EXISTS (SELECT 1 FROM "credit_notes" cn WHERE cn."tax_code_id" = z."id")
+       AND NOT EXISTS (SELECT 1 FROM "credit_note_lines" cn WHERE cn."tax_code_id" = z."id")
        AND NOT EXISTS (SELECT 1 FROM "quotes" q
                        WHERE q."tenant_id" = z."tenant_id"
                          AND q."items"::text LIKE '%' || z."id"::text || '%')
