@@ -8,12 +8,14 @@ import {
   AGING_BUCKETS,
   PERMISSIONS,
   type AgingBucket,
+  type BillQueryPayload,
   type BillStatus,
   type SupplierBillDto,
   todayInDubai,
 } from '@saas/shared';
 import { useBillAging, useBills } from '@/hooks/use-bills';
-import { useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { fetchAllPages, useClampPage, useServerPaging } from '@/hooks/use-server-paging';
+import { api } from '@/lib/api/endpoints';
 import { Badge, EmptyState, PageHeader } from '@/components/ui/primitives';
 import { DataTable } from '@/components/ui/data-table';
 import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-column-header';
@@ -59,11 +61,24 @@ const BUCKET_LABELS: Record<AgingBucket, string> = {
 
 const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/**
+ * The columns the API can sort bills by, by table column id. Outstanding is
+ * worked out per row, so it isn't sortable.
+ */
+const SORT_FIELDS: Record<string, BillQueryPayload['sortBy']> = {
+  billNumber: 'billNumber',
+  supplierName: 'supplierName',
+  status: 'status',
+  totalAmount: 'totalAmount',
+  dueDate: 'dueDate',
+};
+
 export function BillsView() {
   const [status, setStatus] = useState<BillStatus | ''>('');
   // Paged and searched by the API, so bill 101 onwards can be found.
-  const paging = useServerPaging();
-  const { data, isPending, isError, error } = useBills({ ...paging.params, ...(status ? { status } : {}) });
+  const paging = useServerPaging({ sortFields: SORT_FIELDS });
+  const listParams = { ...paging.params, ...(status ? { status } : {}) };
+  const { data, isPending, isError, error } = useBills(listParams);
   useClampPage(paging, data?.meta?.total);
   const filtered = paging.debouncedSearch !== '' || status !== '';
   // Empty means today. A past date shows what was owed on that day.
@@ -288,6 +303,8 @@ export function BillsView() {
           cardSubtitleKey="supplierName"
           serverPagination={paging.table(data?.meta?.total)}
           serverSearch={paging.searchProps}
+          serverSorting={paging.sortingProps}
+          serverExport={() => fetchAllPages(api.bills.list, listParams, { getId: (b) => b.id })}
           searchPlaceholder="Search bill, supplier or their ref…"
           emptyTitle={filtered ? 'No matching bills' : 'No bills yet'}
           emptyDescription={
