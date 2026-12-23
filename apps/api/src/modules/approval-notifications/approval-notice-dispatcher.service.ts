@@ -10,7 +10,10 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { DataSource, type EntityManager } from 'typeorm';
 import {
   CHANNEL_SKILLS,
+  PERMISSIONS,
+  calculateQuoteTotals,
   type ApprovalNoticeEvent,
+  type QuoteLineItem,
   type NotificationChannel,
 } from '@saas/shared';
 import type { AppConfig } from '@/config/configuration';
@@ -34,6 +37,7 @@ import {
   activeUserInTenant,
   approvalRecipients,
   itemStillPending,
+  userHoldsAll,
 } from './approval-recipients';
 import {
   channelsFor,
@@ -296,7 +300,12 @@ export class ApprovalNoticeDispatcherService
     event: ApprovalNoticeEvent,
     channel: NotificationChannel,
   ): Promise<SendResult> {
-    const text = noticeText(request, event);
+    const text = await this.withMargin(
+      request,
+      userId,
+      event,
+      noticeText(request, event),
+    );
     switch (channel) {
       case 'BELL':
         await this.dataSource.query(
@@ -331,6 +340,45 @@ export class ApprovalNoticeDispatcherService
       }
       case 'CHAT':
         return this.sendChat(request, userId, event, text);
+    }
+  }
+
+  /**
+   * A quote waiting for approval shows its margin to an approver who may see
+   * cost, so the decision is not made on the total alone. Left out for anyone
+   * without quote:view_cost, and when a line has no cost (the margin would be
+   * a guess). Never fails a notice: without it, the total still goes.
+   */
+  private async withMargin(
+    request: ApprovalRequest,
+    userId: string,
+    event: ApprovalNoticeEvent,
+    text: ReturnType<typeof noticeText>,
+  ): Promise<ReturnType<typeof noticeText>> {
+    if (request.itemType !== 'QUOTE') return text;
+    if (event !== 'REQUESTED' && event !== 'REMINDER') return text;
+    try {
+      const seesCost = await userHoldsAll(
+        this.dataSource,
+        request.tenantId,
+        userId,
+        [PERMISSIONS.QUOTE_VIEW_COST],
+      );
+      if (!seesCost) return text;
+      const rows: Array<{ items: QuoteLineItem[] | null }> =
+        await this.dataSource.query(
+          `SELECT "items" FROM "quotes" WHERE "id" = $1 AND "tenant_id" = $2`,
+          [request.itemId, request.tenantId],
+        );
+      const totals = calculateQuoteTotals(rows[0]?.items ?? []);
+      if (!totals.hasCompleteCost || !(totals.subtotalAmount > 0)) return text;
+      const margin = `margin ${(totals.marginPct * 100).toFixed(1)}%`;
+      return { ...text, body: text.body ? `${text.body} · ${margin}` : margin };
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Could not add the margin to an approval notice: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return text;
     }
   }
 
