@@ -104,6 +104,14 @@ export interface ContactDto {
   updatedAt: string;
 }
 
+/**
+ * A page of contacts, with how many of *all* the matching contacts (not just
+ * this page) sit in each status — what the board's column headers count.
+ */
+export interface ContactListDto extends PaginatedResult<ContactDto> {
+  statusCounts: Record<ContactStatus, number>;
+}
+
 export interface ContactStatsDto {
   total: number;
   byStatus: Record<ContactStatus, number>;

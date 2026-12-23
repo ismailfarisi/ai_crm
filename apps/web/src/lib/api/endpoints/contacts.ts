@@ -3,9 +3,9 @@
  * endpoints no longer edit the same two objects. */
 import type {
   ContactDto,
+  ContactListDto,
   ContactStatsDto,
   CreateContactPayload,
-  PaginatedResult,
   UpdateContactPayload,
 } from '@saas/shared';
 import { apiFetch } from '../client';
@@ -24,7 +24,7 @@ export interface ContactListParams {
 export const contactsEndpoints = {
   contacts: {
     list: (params: ContactListParams = {}) =>
-      apiFetch<PaginatedResult<ContactDto>>('/contacts', { query: params }),
+      apiFetch<ContactListDto>('/contacts', { query: params }),
     stats: () => apiFetch<ContactStatsDto>('/contacts/stats'),
     get: (id: string) => apiFetch<ContactDto>(`/contacts/${id}`),
     create: (input: CreateContactPayload) =>

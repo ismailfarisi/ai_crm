@@ -116,6 +116,26 @@ describe('ContactsView', () => {
     expect(screen.getByRole('region', { name: 'Archived column' })).toBeDefined();
   });
 
+  it('heads each board column with the count of all matching contacts, not the page', () => {
+    mockUseContacts.mockReturnValue({
+      data: {
+        items: sampleContacts,
+        meta: { total: 57, page: 1, limit: 2, totalPages: 29, hasNextPage: true, hasPreviousPage: false },
+        statusCounts: { lead: 40, qualified: 12, customer: 5, churned: 0, archived: 0 },
+      },
+      isPending: false,
+      isError: false,
+      error: null,
+    });
+
+    renderWithClient(<ContactsView />);
+    fireEvent.click(screen.getByText('Pipeline'));
+
+    const lead = screen.getByRole('region', { name: 'Lead column' });
+    expect(lead.textContent).toContain('40 contacts');
+    expect(screen.getByRole('region', { name: 'Qualified column' }).textContent).toContain('12 contacts');
+  });
+
   it('allows moving contact stage in Kanban via drop', async () => {
     mockUseContacts.mockReturnValue({
       data: { items: sampleContacts, total: 2 },
