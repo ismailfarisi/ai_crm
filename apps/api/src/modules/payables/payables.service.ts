@@ -474,10 +474,18 @@ export class PayablesService {
 
       const totals = billTotals(input.lines, input.taxAmount);
       // Reported as whatever the purchase rules say for this supplier's
-      // country, unless the person entering the bill chose a code.
+      // country, unless the person entering the bill chose a code. Goods
+      // from abroad default to an import rather than a reverse charge.
       const taxCode = input.taxCodeId
         ? await this.tax.findCode(tenantId, input.taxCodeId, 'PURCHASE')
-        : await this.tax.purchaseCodeForSupplier(tenantId, supplier.id);
+        : await this.tax.purchaseCodeForBill(tenantId, supplier.id, {
+            goods: await this.billsGoods(
+              manager,
+              tenantId,
+              input.purchaseOrderId,
+              orderLines,
+            ),
+          });
       const taxCodeId = taxCode?.id ?? null;
       const supplierVatError = selfAssessedBillTaxError(
         input.taxAmount,
@@ -561,6 +569,25 @@ export class PayablesService {
       }
       return created;
     });
+  }
+
+  /**
+   * Whether a bill is for goods: it bills purchase-order lines for materials,
+   * or it is against an order that has some. Decides whether a foreign
+   * supplier's bill defaults to an import of goods or a reverse charge.
+   */
+  private async billsGoods(
+    manager: EntityManager,
+    tenantId: string,
+    purchaseOrderId: string | null,
+    linkedLines: PurchaseOrderLine[],
+  ): Promise<boolean> {
+    if (linkedLines.some((l) => l.materialId)) return true;
+    if (!purchaseOrderId) return false;
+    const onOrder = await manager
+      .getRepository(PurchaseOrderLine)
+      .find({ where: { tenantId, purchaseOrderId } });
+    return onOrder.some((l) => l.materialId);
   }
 
   /** The current three-way match, for the approval screen to show before anyone clicks. */

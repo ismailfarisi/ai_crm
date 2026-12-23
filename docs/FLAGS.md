@@ -659,6 +659,23 @@ Outside UAE VAT mode a reverse-charge code must carry 0% (EU rule in
 `assertCodeShape`), so an EU purchase still self-assesses nothing. Supporting it
 would mean letting a purchase reverse-charge code carry the buyer's own rate.
 
+### Foreign goods default to import of goods, not reverse charge — resolved (2026-12-23)
+
+The purchase rules see only the supplier, so every bill from a supplier outside
+the UAE fell to the `*` rule, `RC`, and imported goods landed in VAT201 box 3
+(imported services). A new bill whose tax code is left to the rules now
+defaults to the tenant's active `IMPORT_GOODS` code (`IM`) when it is for goods:
+it bills purchase-order lines for materials, or is against an order that has
+material lines. A bill for services or unordered charges keeps `RC`, and a code
+chosen on the bill is never changed. Bills entered before keep their code.
+
+Still open: there is no customs declaration. Box 6 carries the bill's net (the
+supplier's price), not the customs value (CIF plus duty) the FTA assesses import
+VAT on, and import VAT paid to customs through a clearing agent has no proper
+place: enter the agent's bill as a service (`RC` or `SR`), not `IM`, or its
+duty and fees land in box 6. Customs duty itself is a cost of the goods, not
+VAT: see landed costs under Inventory.
+
 ### Blocked input VAT is a cost — resolved (2026-10-26)
 
 A bill on a `BLOCKED` code used to debit tax payable like any input tax, so the

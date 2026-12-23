@@ -231,7 +231,9 @@ export const UAE_STARTER_CODES: ReadonlyArray<{
 
 /**
  * Exports default to zero-rated and imported services to reverse charge; both
- * are only defaults. Goods imports are chosen as `IM` on the bill.
+ * are only defaults. A bill for goods on a purchase order from a supplier
+ * outside the UAE defaults to `IM` instead (`TaxService.purchaseCodeForBill`):
+ * the rules see only the supplier, not what was bought.
  */
 export const UAE_STARTER_RULES: ReadonlyArray<{ kind: TaxKind; country: string; code: string }> = [
   { kind: 'SALES', country: 'AE', code: 'SR' },

@@ -316,6 +316,36 @@ export class TaxService {
   }
 
   /**
+   * The purchase code a new bill defaults to.
+   *
+   * The purchase rules see only the supplier: in UAE VAT mode a supplier
+   * outside the UAE falls to the `*` rule, reverse charge, which the VAT201
+   * reports in Box 3 as imported *services*. Goods bought from abroad are
+   * imports (Box 6), so when the bill is for goods — it bills purchase-order
+   * lines for materials, or is against an order for them — a reverse-charge
+   * default becomes the tenant's import-of-goods code. A bill for services or
+   * unordered charges keeps reverse charge. Only the default changes: a code
+   * chosen on the bill is never second-guessed.
+   */
+  async purchaseCodeForBill(
+    tenantId: string,
+    supplierId: string,
+    bill: { goods: boolean },
+  ): Promise<TaxCode | null> {
+    const code = await this.purchaseCodeForSupplier(tenantId, supplierId);
+    if (!bill.goods || code?.treatment !== 'REVERSE_CHARGE') return code;
+    const imports = await this.codes.find({
+      where: {
+        tenantId,
+        kind: 'PURCHASE',
+        treatment: 'IMPORT_GOODS',
+        isActive: true,
+      },
+    });
+    return imports.find((c) => c.code === 'IM') ?? imports[0] ?? code;
+  }
+
+  /**
    * The purchase code a document carries — the one chosen, else the supplier's
    * from the purchase rules — and the percentage it adds to a net amount.
    * Reverse-charge codes add nothing (the buyer self-accounts); exempt and

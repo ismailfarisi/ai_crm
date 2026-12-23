@@ -3,8 +3,16 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { PERMISSIONS, billQuerySchema } from '@saas/shared';
+import {
+  PERMISSIONS,
+  UAE_STARTER_CODES,
+  UAE_STARTER_RULES,
+  billQuerySchema,
+  buildVat201,
+  treatmentIsReverseCharge,
+} from '@saas/shared';
 import { PayablesService } from './payables.service';
+import { TaxService } from '../tax/tax.service';
 
 const tenantId = '11111111-1111-1111-1111-111111111111';
 const APPROVER = [PERMISSIONS.BILL_APPROVE];
@@ -23,6 +31,8 @@ interface Seed {
   savedSchedules?: any[];
   fxRate?: number;
   taxCode?: any;
+  /** A real TaxService in place of the stub, for the defaulting tests. */
+  tax?: any;
 }
 
 function draftBill(overrides: any = {}) {
@@ -187,12 +197,14 @@ function makeService(seed: Seed = {}) {
     repo('BillPayment') as any,
     ledger as any,
     { manager, transaction: jest.fn(async (cb: any) => cb(manager)) } as any,
-    {
-      findCode: jest.fn(async (_t: string, id: string) =>
-        seed.taxCode?.id === id ? seed.taxCode : { id },
-      ),
-      purchaseCodeForSupplier: jest.fn(async () => null),
-    } as any,
+    seed.tax ??
+      ({
+        findCode: jest.fn(async (_t: string, id: string) =>
+          seed.taxCode?.id === id ? seed.taxCode : { id },
+        ),
+        purchaseCodeForSupplier: jest.fn(async () => null),
+        purchaseCodeForBill: jest.fn(async () => null),
+      } as any),
     {
       notifyHolders: jest.fn(async () => 0),
       resolve: jest.fn(async () => undefined),
@@ -730,5 +742,229 @@ describe('PayablesService.list sorting', () => {
   it('refuses a sort that is not on the list', () => {
     expect(() => billQuerySchema.parse({ sortBy: 'notes' })).toThrow();
     expect(() => billQuerySchema.parse({ sortOrder: 'sideways' })).toThrow();
+  });
+});
+
+/*
+ * A UAE VAT-registered business buying from a supplier in China. Goods it
+ * ordered are imports (VAT201 Box 6); a service with no order is a reverse
+ * charge (Box 3). The purchase rules alone see only the supplier's country.
+ */
+describe('default tax code on a foreign supplier bill (UAE)', () => {
+  const codes = UAE_STARTER_CODES.map((c) => ({
+    id: `${c.kind.toLowerCase()}-${c.code.toLowerCase()}`,
+    tenantId,
+    ...c,
+    isReverseCharge: treatmentIsReverseCharge(c.treatment),
+    isActive: true,
+    ledgerAccountId: null,
+  }));
+  const rules = UAE_STARTER_RULES.map((r, i) => ({
+    id: `rule-${i}`,
+    tenantId,
+    kind: r.kind,
+    country: r.country,
+    requiresTaxId: false,
+    taxCodeId: `${r.kind.toLowerCase()}-${r.code.toLowerCase()}`,
+    priority: 0,
+  }));
+  const filtered = (rows: any[]) => ({
+    find: jest.fn(async ({ where }: any = {}) =>
+      rows.filter((row) =>
+        Object.entries(where ?? {}).every(([k, v]) => row[k] === v),
+      ),
+    ),
+    findOne: jest.fn(
+      async ({ where }: any) =>
+        rows.find((row) =>
+          Object.entries(where ?? {}).every(([k, v]) => row[k] === v),
+        ) ?? null,
+    ),
+  });
+  const uaeTax = () =>
+    new TaxService(
+      filtered(codes) as any,
+      filtered(rules) as any,
+      filtered([]) as any,
+      filtered([
+        {
+          id: 'sup-1',
+          tenantId,
+          companyName: 'Shenzhen Foil Co',
+          country: 'CN',
+          taxId: null,
+          vatStatus: 'OUTSIDE_UAE',
+        },
+      ]) as any,
+      filtered([]) as any,
+      filtered([]) as any,
+      filtered([]) as any,
+      filtered([]) as any,
+      filtered([
+        { id: tenantId, country: 'AE', taxId: '100123456700003', baseCurrency: 'AED' },
+      ]) as any,
+      filtered([]) as any,
+    );
+
+  const bill = (over: any) => ({
+    supplierId: 'sup-1',
+    purchaseOrderId: null,
+    supplierInvoiceNumber: 'CN-1',
+    billDate: new Date('2026-09-01T00:00:00Z'),
+    dueDate: null,
+    taxAmount: 0,
+    taxCodeId: null,
+    notes: null,
+    salesOrderId: null,
+    ...over,
+  });
+
+  it('defaults a bill for ordered materials to IM, import of goods', async () => {
+    const { service } = makeService({
+      tax: uaeTax(),
+      orderLine: {
+        id: 'pol-1',
+        tenantId,
+        purchaseOrderId: 'po-1',
+        materialId: 'mat-foil',
+        description: 'Gold foil',
+        unitCost: 0.5,
+        qtyReceived: 1000,
+        qtyOrdered: 1000,
+      },
+    });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        purchaseOrderId: 'po-1',
+        lines: [
+          {
+            purchaseOrderLineId: 'pol-1',
+            description: 'Gold foil',
+            qty: 1000,
+            unitCost: 0.5,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    expect(created.taxCodeId).toBe('purchase-im');
+  });
+
+  it('keeps reverse charge for a service with no order', async () => {
+    const { service } = makeService({ tax: uaeTax() });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        supplierInvoiceNumber: 'CN-2',
+        lines: [
+          {
+            purchaseOrderLineId: null,
+            description: 'Artwork design service',
+            qty: 1,
+            unitCost: 400,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    expect(created.taxCodeId).toBe('purchase-rc');
+  });
+
+  it('never overrides a code chosen on the bill', async () => {
+    const { service } = makeService({
+      tax: uaeTax(),
+      orderLine: {
+        id: 'pol-1',
+        tenantId,
+        purchaseOrderId: 'po-1',
+        materialId: 'mat-foil',
+        description: 'Gold foil',
+        unitCost: 0.5,
+        qtyReceived: 1000,
+        qtyOrdered: 1000,
+      },
+    });
+    const created = await service.create(
+      tenantId,
+      'u',
+      bill({
+        supplierInvoiceNumber: 'CN-3',
+        purchaseOrderId: 'po-1',
+        taxCodeId: 'purchase-rc',
+        lines: [
+          {
+            purchaseOrderLineId: 'pol-1',
+            description: 'Gold foil',
+            qty: 1000,
+            unitCost: 0.5,
+            category: null,
+            servicePeriodStart: null,
+            servicePeriodEnd: null,
+          },
+        ],
+      }) as any,
+    );
+    expect(created.taxCodeId).toBe('purchase-rc');
+  });
+
+  it('self-assesses an IM bill on approval, and the VAT201 puts it in Box 6 with the input in Box 10', async () => {
+    const im = codes.find((c) => c.id === 'purchase-im');
+    const { service, bill: draft, saved } = makeService({
+      taxCode: im,
+      bill: draftBill({
+        currency: 'AED',
+        purchaseOrderId: 'po-1',
+        taxCodeId: 'purchase-im',
+        subtotalAmount: 500,
+        totalAmount: 500,
+        lines: [
+          {
+            purchaseOrderLineId: 'pol-1',
+            description: 'Board',
+            qty: 500,
+            unitCost: 0.42,
+            orderUnitCost: 0.42,
+          },
+        ],
+      }),
+    });
+    draft.subtotalAmount = 210;
+    draft.totalAmount = 210;
+    await service.approve(tenantId, 'bill-1', { userId: 'u', permissions: ALL });
+    expect(draft.reverseChargeTax).toBe(10.5);
+    const names = saved.journal[0].lines.map((l: any) => l.accountName);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'Input tax (reverse charge)',
+        'Output tax (reverse charge)',
+      ]),
+    );
+
+    const vat = buildVat201({
+      from: '2026-07-01',
+      to: '2026-09-30',
+      emirate: 'DXB',
+      sales: [],
+      purchases: [
+        {
+          treatment: 'IMPORT_GOODS',
+          rate: 5,
+          net: 210,
+          tax: 0,
+          selfAssessed: draft.reverseChargeTax,
+        },
+      ],
+    });
+    const row = (box: string) => vat.rows.find((r: any) => r.box === box);
+    expect(row('6')).toMatchObject({ amount: 210, vat: 10.5 });
+    expect(row('3')).toMatchObject({ amount: 0, vat: 0 });
+    expect(row('10')).toMatchObject({ amount: 210, vat: 10.5 });
   });
 });

@@ -704,3 +704,32 @@ describe('TaxService: voided invoices in the tax report and the VAT201', () => {
     expect((await s.report(tenantId, ...october)).outputTax).toBe(0);
   });
 });
+
+describe('TaxService.purchaseCodeForBill', () => {
+  const rc = { id: 'rc', code: 'RC', kind: 'PURCHASE', treatment: 'REVERSE_CHARGE', isReverseCharge: true, rate: 5, isActive: true };
+  const im = { id: 'im', code: 'IM', kind: 'PURCHASE', treatment: 'IMPORT_GOODS', isReverseCharge: true, rate: 5, isActive: true };
+  const service = (rows: any[], ruleCode: any) => {
+    const svc = new TaxService(
+      { find: jest.fn(async ({ where }: any) => rows.filter((r) => Object.entries(where).every(([k, v]) => k === 'tenantId' || r[k] === v))) } as any,
+      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+    );
+    jest.spyOn(svc, 'purchaseCodeForSupplier').mockResolvedValue(ruleCode);
+    return svc;
+  };
+
+  it('turns a reverse-charge default into the import code for goods', async () => {
+    await expect(service([rc, im], rc).purchaseCodeForBill(tenantId, 's', { goods: true })).resolves.toBe(im);
+  });
+
+  it('keeps reverse charge for services, and when the tenant has no active import code', async () => {
+    await expect(service([rc, im], rc).purchaseCodeForBill(tenantId, 's', { goods: false })).resolves.toBe(rc);
+    await expect(
+      service([rc, { ...im, isActive: false }], rc).purchaseCodeForBill(tenantId, 's', { goods: true }),
+    ).resolves.toBe(rc);
+  });
+
+  it('leaves a code without a UAE treatment alone (EU reverse charge)', async () => {
+    const eu = { id: 'eu', code: 'RC', treatment: null, isReverseCharge: true, rate: 0 };
+    await expect(service([im], eu).purchaseCodeForBill(tenantId, 's', { goods: true })).resolves.toBe(eu);
+  });
+});
