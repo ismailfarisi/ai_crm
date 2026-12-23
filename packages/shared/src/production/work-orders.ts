@@ -62,6 +62,71 @@ export function elapsedMinutes(from: Date | string, to: Date | string): number {
 export const MAX_SESSION_MINUTES = 12 * 60;
 
 /* ------------------------------------------------------------------ *
+ * Material on completion
+ * ------------------------------------------------------------------ */
+
+export interface MaterialShortfall {
+  /** The work order material row. */
+  id: string;
+  materialId: string;
+  materialName: string;
+  uom: string;
+  /** What the good pieces should have drawn: the plan, scaled to them. */
+  required: number;
+  /** Issued less returned. */
+  issued: number;
+  /** required − issued, always positive. */
+  short: number;
+}
+
+/**
+ * Planned material the job has not drawn, for the pieces it made.
+ *
+ * Completing a job moves what was issued to cost of sales. A job completed
+ * with its board never issued costs nothing for the board, leaves the board
+ * on the shelf it no longer sits on, and makes the job look far cheaper than
+ * it was. So completion compares what was issued with the plan, scaled to the
+ * good pieces (a short run needs less), and never above the plan: making more
+ * than ordered is not a reason to demand more board than was planned.
+ */
+export function materialShortfall(
+  materials: Pick<
+    WorkOrderMaterialDto,
+    'id' | 'materialId' | 'materialName' | 'uom' | 'qtyPlanned' | 'qtyIssued' | 'qtyReturned'
+  >[],
+  qtyOrdered: number,
+  qtyCompleted: number,
+): MaterialShortfall[] {
+  if (!(qtyOrdered > 0) || !(qtyCompleted > 0)) return [];
+  const share = Math.min(qtyCompleted, qtyOrdered) / qtyOrdered;
+  const out: MaterialShortfall[] = [];
+  for (const m of materials) {
+    const required = round4(Number(m.qtyPlanned) * share);
+    const issued = round4(Number(m.qtyIssued) - Number(m.qtyReturned));
+    const short = round4(required - issued);
+    if (short > 0.0001) {
+      out.push({
+        id: m.id,
+        materialId: m.materialId,
+        materialName: m.materialName,
+        uom: m.uom,
+        required,
+        issued,
+        short,
+      });
+    }
+  }
+  return out;
+}
+
+/** "Greyboard: 0 of 573 sheet issued" for each, joined. */
+export function describeShortfall(rows: MaterialShortfall[]): string {
+  return rows
+    .map((r) => `${r.materialName}: ${r.issued} of ${r.required} ${r.uom.toLowerCase()} issued`)
+    .join('; ');
+}
+
+/* ------------------------------------------------------------------ *
  * Cost
  * ------------------------------------------------------------------ */
 
@@ -304,5 +369,27 @@ export interface WorkOrderDto {
   labour: WorkOrderLabourDto | null;
   operations: WorkOrderOperationDto[];
   materials: WorkOrderMaterialDto[];
+  /**
+   * Material the job was completed without, when someone chose to complete
+   * it anyway. Null when everything planned was issued.
+   */
+  shortIssue?: WorkOrderShortIssue | null;
+  /** Only on the response to completing it: what completing did on the way. */
+  completion?: WorkOrderCompletionDto;
   createdAt: string;
+}
+
+export interface WorkOrderShortIssue {
+  acceptedById: string;
+  acceptedAt: string;
+  materials: MaterialShortfall[];
+}
+
+export interface WorkOrderCompletionDto {
+  /** Operations nobody started, marked skipped. */
+  skippedOperations: string[];
+  /** Material issued from stock by completing (backflush). */
+  backflushed: MaterialShortfall[];
+  /** Material the job was completed without. */
+  shortIssue: MaterialShortfall[];
 }

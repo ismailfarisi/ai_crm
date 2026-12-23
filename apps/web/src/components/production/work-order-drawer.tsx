@@ -31,6 +31,7 @@ import { EmptyState } from '@/components/ui/primitives';
 import { COLUMN_COLOR_MAP } from './column-modal';
 import { WO_STATUS_LABELS } from './production-board';
 import { WorkOrderLabourPanel } from './work-order-labour-panel';
+import { CompleteButtons, MaterialShortfallNotice, shortfallFor } from './complete-actions';
 import { formatDate } from '@/lib/utils';
 
 export interface WorkOrderDrawerProps {
@@ -95,6 +96,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
   if (!workOrderId) return null;
 
   const onFloor = wo ? isOnTheFloor(wo.status) : false;
+  const shortfall = wo && completing ? shortfallFor(wo, goodQty) : [];
   const busy = act.isPending;
 
   const liveMinutes = (op: WorkOrderOperationDto) =>
@@ -509,13 +511,13 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
               <Button variant="ghost" size="sm" onClick={() => setCompleting(false)}>
                 Cancel
               </Button>
-              <Button
-                size="sm"
+              <CompleteButtons
+                rows={shortfall}
                 loading={busy}
                 disabled={!(Number(goodQty) >= 0) || goodQty === ''}
-                onClick={() =>
+                onComplete={(options) =>
                   act.mutate(
-                    { kind: 'complete', qtyCompleted: Number(goodQty) },
+                    { kind: 'complete', qtyCompleted: Number(goodQty), ...options },
                     {
                       onSuccess: () => {
                         setCompleting(false);
@@ -524,10 +526,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
                     },
                   )
                 }
-              >
-                <CheckCircle2 className="size-4" />
-                Complete
-              </Button>
+              />
             </>
           }
         >
@@ -540,6 +539,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
             hint={`Ordered: ${wo.qty}. Unfinished operations will be marked skipped.`}
             autoFocus
           />
+          <MaterialShortfallNotice rows={shortfall} />
         </Dialog>
       )}
     </div>

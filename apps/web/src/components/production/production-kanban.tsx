@@ -25,6 +25,13 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
 import { ColumnModal, COLUMN_COLOR_MAP } from './column-modal';
 import { WorkOrderCard } from './work-order-card';
+import {
+  CompleteButtons,
+  describeCompletion,
+  MaterialShortfallNotice,
+  shortfallFor,
+  type CompleteOptions,
+} from './complete-actions';
 
 export interface ProductionKanbanProps {
   workOrders: WorkOrderDto[];
@@ -162,17 +169,19 @@ export function ProductionKanban({
     }
   };
 
-  const handleConfirmComplete = async () => {
+  const handleConfirmComplete = async (options: CompleteOptions = {}) => {
     if (!completingWo) return;
     try {
       setIsSubmitting(true);
-      await api.workOrders.complete(
+      const done = await api.workOrders.complete(
         completingWo.id,
         Number(goodQty) || 0,
         completingTargetColId ?? undefined,
+        options,
       );
 
-      toast.success(`${completingWo.woNumber} completed`);
+      const detail = describeCompletion(done);
+      toast.success(`${completingWo.woNumber} completed`, detail ? { description: detail } : undefined);
       await invalidate();
       onActionSuccess?.();
       setCompletingWo(null);
@@ -441,16 +450,13 @@ export function ProductionKanban({
               >
                 Cancel
               </Button>
-              <Button
-                size="sm"
+              <CompleteButtons
+                rows={shortfallFor(completingWo, goodQty)}
                 loading={isSubmitting}
                 disabled={!(Number(goodQty) >= 0) || goodQty === ''}
-                onClick={handleConfirmComplete}
-                className="gap-1.5"
-              >
-                <CheckCircle2 className="size-4" />
-                Confirm Complete
-              </Button>
+                label="Confirm Complete"
+                onComplete={(options) => void handleConfirmComplete(options)}
+              />
             </>
           }
         >
@@ -463,6 +469,7 @@ export function ProductionKanban({
             hint={`Ordered: ${completingWo.qty}. Unfinished operations will be marked skipped.`}
             autoFocus
           />
+          <MaterialShortfallNotice rows={shortfallFor(completingWo, goodQty)} />
         </Dialog>
       )}
     </>

@@ -144,3 +144,30 @@ describe('canTransitionWorkOrder', () => {
     expect(r).toEqual({ material: 100, machine: 60, labor: 40, tooling: 0, overhead: 20, total: 220, unit: 220 });
   });
 });
+
+describe('materialShortfall', () => {
+  const board = {
+    id: 'm1',
+    materialId: 'board',
+    materialName: 'Greyboard',
+    uom: 'SHEET',
+    qtyPlanned: 573,
+    qtyIssued: 0,
+    qtyReturned: 0,
+  };
+
+  it('names planned material never issued', async () => {
+    const { materialShortfall, describeShortfall } = await import('./work-orders');
+    const rows = materialShortfall([board], 2000, 2000);
+    expect(rows).toEqual([expect.objectContaining({ required: 573, issued: 0, short: 573 })]);
+    expect(describeShortfall(rows)).toBe('Greyboard: 0 of 573 sheet issued');
+  });
+
+  it('scales to the good pieces, never above the plan, and ignores fully issued material', async () => {
+    const { materialShortfall } = await import('./work-orders');
+    expect(materialShortfall([board], 2000, 1000)[0].required).toBe(286.5);
+    expect(materialShortfall([board], 2000, 3000)[0].required).toBe(573);
+    expect(materialShortfall([{ ...board, qtyIssued: 600, qtyReturned: 27 }], 2000, 2000)).toEqual([]);
+    expect(materialShortfall([board], 2000, 0)).toEqual([]);
+  });
+});
