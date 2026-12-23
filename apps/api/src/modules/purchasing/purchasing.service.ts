@@ -26,6 +26,7 @@ import {
   allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
+import { likeContains } from '@/database/like.util';
 import { Material } from '../catalog/entities/material.entity';
 import { PurchaseOrder } from './entities/purchase-order.entity';
 import { PurchaseOrderLine } from './entities/purchase-order-line.entity';
@@ -132,7 +133,7 @@ export class PurchasingService {
       .where('s.tenant_id = :tenantId', { tenantId })
       .andWhere('s.deletedAt IS NULL')
       .andWhere('s.is_active = true')
-      .andWhere('s.company_name ILIKE :q', { q: `%${trimmed}%` })
+      .andWhere('s.company_name ILIKE :q', { q: likeContains(trimmed) })
       .orderBy('length(s.company_name)', 'ASC')
       .limit(5)
       .getMany();
@@ -167,10 +168,10 @@ export class PurchasingService {
       .andWhere('m.is_active = true')
       .andWhere(
         new Brackets((w) => {
-          w.where('m.name ILIKE :q', { q: `%${trimmed}%` }).orWhere(
+          w.where('m.name ILIKE :q', { q: likeContains(trimmed) }).orWhere(
             'm.sku ILIKE :q',
             {
-              q: `%${trimmed}%`,
+              q: likeContains(trimmed),
             },
           );
         }),
@@ -253,9 +254,9 @@ export class PurchasingService {
     if (query.search) {
       qb.andWhere(
         new Brackets((w) => {
-          w.where('s.company_name ILIKE :q', { q: `%${query.search}%` })
-            .orWhere('s.contact_name ILIKE :q', { q: `%${query.search}%` })
-            .orWhere('s.email ILIKE :q', { q: `%${query.search}%` });
+          w.where('s.company_name ILIKE :q', { q: likeContains(query.search) })
+            .orWhere('s.contact_name ILIKE :q', { q: likeContains(query.search) })
+            .orWhere('s.email ILIKE :q', { q: likeContains(query.search) });
         }),
       );
     }
@@ -459,9 +460,9 @@ export class PurchasingService {
     if (query.search) {
       qb.andWhere(
         new Brackets((w) => {
-          w.where('po.po_number ILIKE :q', { q: `%${query.search}%` }).orWhere(
+          w.where('po.po_number ILIKE :q', { q: likeContains(query.search) }).orWhere(
             'po.supplier_name ILIKE :q',
-            { q: `%${query.search}%` },
+            { q: likeContains(query.search) },
           );
         }),
       );

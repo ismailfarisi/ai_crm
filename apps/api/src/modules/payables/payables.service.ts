@@ -50,6 +50,7 @@ import {
   allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
+import { escapeLike } from '@/database/like.util';
 import { LedgerService } from '../finance/ledger.service';
 import { resolveJobOrder } from '../orders/job-link';
 import { ExpenseClaim } from '../finance/entities/expense-claim.entity';
@@ -144,9 +145,6 @@ const POSTED_BILL_STATUSES: BillStatus[] = [
   'PARTIALLY_PAID',
   'PAID',
 ];
-
-/** A search term taken literally: `%` and `_` in it are not wildcards. */
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 @Injectable()
 export class PayablesService {

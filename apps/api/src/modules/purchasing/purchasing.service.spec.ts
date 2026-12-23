@@ -525,3 +525,82 @@ describe('PurchasingService — suggestFromQuote', () => {
     expect(board.note).toBeUndefined();
   });
 });
+
+describe('PurchasingService — list search is literal', () => {
+  function capturingRepo() {
+    const params: unknown[] = [];
+    const w: any = {
+      where: (_c: string, p?: Record<string, unknown>) => {
+        if (p) params.push(...Object.values(p));
+        return w;
+      },
+      orWhere: (_c: string, p?: Record<string, unknown>) => {
+        if (p) params.push(...Object.values(p));
+        return w;
+      },
+    };
+    const qb: any = new Proxy(
+      {},
+      {
+        get: (_t, prop: string) => {
+          if (prop === 'getManyAndCount') return async () => [[], 0];
+          if (prop === 'andWhere') {
+            return (cond: any, p?: Record<string, unknown>) => {
+              if (cond && typeof cond.whereFactory === 'function') {
+                cond.whereFactory(w);
+              } else if (p) params.push(...Object.values(p));
+              return qb;
+            };
+          }
+          return () => qb;
+        },
+      },
+    );
+    return { repo: { createQueryBuilder: () => qb }, params };
+  }
+
+  it('escapes % and _ in a supplier search', async () => {
+    const { repo, params } = capturingRepo();
+    const service = new PurchasingService(
+      repo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    await service.listSuppliers(tenantId, {
+      page: 1,
+      limit: 20,
+      search: '100%_co',
+      sortBy: 'companyName',
+      sortOrder: 'ASC',
+    } as any);
+    expect(params).toContain('%100\\%\\_co%');
+    expect(params).not.toContain('%100%_co%');
+  });
+
+  it('escapes % and _ in a purchase order search', async () => {
+    const { repo, params } = capturingRepo();
+    const service = new PurchasingService(
+      {} as any,
+      {} as any,
+      repo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    await service.listPurchaseOrders(tenantId, {
+      page: 1,
+      limit: 20,
+      search: 'PO_2026',
+      sortBy: 'createdAt',
+      sortOrder: 'DESC',
+    } as any);
+    expect(params).toContain('%PO\\_2026%');
+  });
+});
