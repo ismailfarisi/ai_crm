@@ -947,6 +947,98 @@ describe('QuotesService', () => {
     });
   });
 
+  /**
+   * An approval covers the terms that were approved. Changing them on an
+   * approved quote used to leave it APPROVED, so it could be sent at prices
+   * nobody signed off.
+   */
+  describe('changing an approved quote', () => {
+    const line = (unitPrice: number): QuoteLineItem => ({
+      id: 'line-1',
+      type: 'product',
+      description: 'Printed carton',
+      quantity: 100,
+      unitPrice,
+      discount: 0,
+      taxRate: 0,
+    });
+    const approved = () =>
+      ({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0007',
+        customerName: 'Example Trading',
+        currency: 'AED',
+        status: QuoteStatus.APPROVED,
+        items: [line(10)],
+        totalAmount: 1000,
+        acceptedAt: null,
+        supersededAt: null,
+        acceptanceTokenHash: 'hash',
+      }) as unknown as Quote;
+    let approvalNotifier: { requested: jest.Mock; decided: jest.Mock };
+
+    beforeEach(() => {
+      approvalNotifier = {
+        requested: jest.fn().mockResolvedValue(undefined),
+        decided: jest.fn().mockResolvedValue(undefined),
+      };
+      (service as any).approvalNotifier = approvalNotifier;
+      quoteRepo.findOne = jest.fn().mockResolvedValue(approved());
+    });
+
+    it('goes back to draft when the editor can approve it themselves', async () => {
+      const saved = await service.updateQuote(
+        tenantId,
+        quoteId,
+        { items: [line(6)], status: QuoteStatus.APPROVED } as any,
+        'manager-1',
+      );
+
+      expect(saved.status).toBe(QuoteStatus.DRAFT);
+      expect(saved.acceptanceTokenHash).toBeNull();
+      expect(approvalNotifier.requested).not.toHaveBeenCalled();
+    });
+
+    it('goes to the approvers when the editor cannot approve', async () => {
+      (rbacService.resolveAccess as jest.Mock).mockResolvedValue({
+        permissions: [PERMISSIONS.QUOTE_UPDATE],
+      });
+
+      const saved = await service.updateQuote(
+        tenantId,
+        quoteId,
+        { items: [line(6)] },
+        'member-1',
+      );
+
+      expect(saved.status).toBe(QuoteStatus.AWAITING_APPROVAL);
+      expect(approvalNotifier.requested).toHaveBeenCalledWith(
+        expect.objectContaining({ itemType: 'QUOTE', itemId: quoteId }),
+        expect.anything(),
+      );
+    });
+
+    it('goes to the approvers when no person made the change', async () => {
+      const saved = await service.updateQuote(tenantId, quoteId, {
+        currency: 'USD',
+      });
+      expect(saved.status).toBe(QuoteStatus.AWAITING_APPROVAL);
+      expect(approvalNotifier.requested).toHaveBeenCalled();
+    });
+
+    it('stays approved when the save changes nothing commercial', async () => {
+      const saved = await service.updateQuote(
+        tenantId,
+        quoteId,
+        { title: 'Cartons, run 2', items: [line(10)] },
+        'manager-1',
+      );
+      expect(saved.status).toBe(QuoteStatus.APPROVED);
+      expect(approvalNotifier.requested).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findQuoteById', () => {
     it('returns quote when found', async () => {
       const existing = { id: quoteId, tenantId, title: 'Found Quote' } as Quote;

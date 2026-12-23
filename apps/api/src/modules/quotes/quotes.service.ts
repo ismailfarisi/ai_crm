@@ -26,6 +26,7 @@ import {
   type BillingStage,
   UpdateQuotePayload,
   type GuardrailViolation,
+  blockingQuoteViolations,
   keepStoredQuickCosts,
   type Permission,
   quoteTermsText,
@@ -218,7 +219,7 @@ export class QuotesService {
         quote.items || [],
         quote.customerId,
       );
-      if (violations.length) {
+      if (blockingQuoteViolations(violations).length) {
         permissions.push(PERMISSIONS.QUOTE_APPROVE_BELOW_MARGIN);
       }
     } catch {
@@ -299,6 +300,8 @@ export class QuotesService {
     violations: GuardrailViolation[],
     automated = false,
   ): Promise<void> {
+    // Warnings (a policy that is not enforced) are shown, never blocking.
+    violations = blockingQuoteViolations(violations);
     if (!violations.length) return;
 
     // No actor, or an automation acting as its owner, is an automated path.
@@ -553,7 +556,9 @@ export class QuotesService {
               `Use approve or reject to mark ${quote.quoteNumber ?? 'a quote'} ${nextStatus.toLowerCase()}`,
             );
           }
-          if (quote.status === QuoteStatus.APPROVED) {
+          // A status change on its own cannot undo an approval; changing
+          // what was approved can, and is handled below.
+          if (quote.status === QuoteStatus.APPROVED && !commercialChange) {
             throw new BadRequestException(
               `${quote.quoteNumber ?? 'This quote'} is approved. Create a revision to change it.`,
             );
@@ -563,6 +568,23 @@ export class QuotesService {
         if (commercialChange) {
           quote.acceptanceTokenHash = null;
           quote.acceptanceExpiresAt = null;
+        }
+
+        // The approval covered the terms as they were. Changed terms need a
+        // new one, so the quote cannot be sent at prices nobody signed off:
+        // back to draft for someone who can approve it themselves, or to the
+        // approvers for anyone else (an automated edit included).
+        let reopened: QuoteStatus | undefined;
+        if (commercialChange && quote.status === QuoteStatus.APPROVED) {
+          const mayApprove =
+            nextStatus !== QuoteStatus.AWAITING_APPROVAL &&
+            actorUserId !== null &&
+            (
+              await this.rbacService.resolveAccess(actorUserId, tenantId)
+            ).permissions.includes(PERMISSIONS.QUOTE_APPROVE);
+          reopened = mayApprove
+            ? QuoteStatus.DRAFT
+            : QuoteStatus.AWAITING_APPROVAL;
         }
 
         if (payload.billingSchedule !== undefined) {
@@ -608,11 +630,12 @@ export class QuotesService {
         if (payload.prompt !== undefined) {
           quote.prompt = payload.prompt;
         }
+        const targetStatus = reopened ?? nextStatus;
         const submittedForApproval =
-          nextStatus === QuoteStatus.AWAITING_APPROVAL &&
+          targetStatus === QuoteStatus.AWAITING_APPROVAL &&
           quote.status !== QuoteStatus.AWAITING_APPROVAL;
-        if (nextStatus !== undefined) {
-          quote.status = nextStatus;
+        if (targetStatus !== undefined) {
+          quote.status = targetStatus;
         }
         // A new customer can mean a new tax treatment, so the lines are re-taxed
         // even when the items themselves were not sent.

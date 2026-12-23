@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_COSTING_POLICY, evaluateGuardrails, isWithinPolicy } from './guardrails';
+import { blockingQuoteViolations, DEFAULT_COSTING_POLICY, evaluateGuardrails, isWithinPolicy } from './guardrails';
 import { calculateQuoteTotals } from './types';
 import type { QuoteLineItem } from './types';
 
@@ -30,10 +30,18 @@ describe('evaluateGuardrails', () => {
     expect(isWithinPolicy(violations)).toBe(true);
   });
 
-  it('does nothing at all while enforcement is off', () => {
+  it('warns without blocking while enforcement is off', () => {
     const thin = [line({ unitPrice: 2.5, discount: 90 })];
-    expect(check(thin, { ...policy, enforce: false })).toEqual([]);
-    expect(check(thin).length).toBeGreaterThan(0);
+    const warnings = check(thin, { ...policy, enforce: false });
+    expect(warnings.map((v) => v.code).sort()).toEqual(['DISCOUNT_ABOVE_CAP', 'MARGIN_BELOW_FLOOR']);
+    expect(warnings.every((v) => v.blocking === false)).toBe(true);
+    expect(blockingQuoteViolations(warnings)).toEqual([]);
+    expect(isWithinPolicy(warnings)).toBe(true);
+
+    const enforced = check(thin);
+    expect(enforced.length).toBeGreaterThan(0);
+    expect(enforced.every((v) => v.blocking === true)).toBe(true);
+    expect(isWithinPolicy(enforced)).toBe(false);
   });
 
   it('flags a margin below the floor', () => {
