@@ -58,6 +58,7 @@ export * from './schemas/bill';
 export * from './schemas/inventory';
 export * from './purchasing/types';
 export * from './purchasing/guardrails';
+export * from './purchasing/minimum-order';
 export * from './channels/skills';
 export * from './orders/billing';
 export * from './orders/job-cost';

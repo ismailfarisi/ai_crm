@@ -18,6 +18,7 @@ import type {
   UpdateSupplierPayload,
 } from '@saas/shared';
 import {
+  applyMinimumOrder,
   assertUaeTrn,
   resolveVatStatus,
 } from '@saas/shared';
@@ -56,6 +57,12 @@ export interface SuggestedPurchaseOrderLine {
   uom: string;
   unitCost: number;
   lineTotal: number;
+  /** What the quote's demand called for, before any minimum order. */
+  qtyNeeded: number;
+  /** True when `qtyOrdered` was raised to the supplier's minimum order. */
+  roundedUpToMoq: boolean;
+  /** Ordered beyond the need because of the minimum. */
+  surplusQty: number;
   /** Set when the quantity was changed for the user, e.g. a minimum order. */
   note?: string;
 }
@@ -651,13 +658,13 @@ ${from}`,
         } satisfies SuggestedPurchaseOrder);
 
       // Round up to the supplier's minimum, and say so — a silent bump would
-      // make the total disagree with the quantity the user asked for.
-      let qty = item.purchaseUnits;
-      let note: string | undefined;
-      if (price.minOrderQty != null && qty < price.minOrderQty) {
-        note = `Raised to ${supplier.companyName}'s minimum order of ${price.minOrderQty}`;
-        qty = price.minOrderQty;
-      }
+      // make the total disagree with the quantity the user asked for, and
+      // leave the surplus on the shelf unexplained.
+      const rounded = applyMinimumOrder(item.purchaseUnits, price.minOrderQty, {
+        supplierName: supplier.companyName,
+        uom: item.uom,
+      });
+      const qty = rounded.qty;
 
       group.lines.push({
         materialId: item.materialId,
@@ -666,7 +673,10 @@ ${from}`,
         uom: item.uom,
         unitCost: price.unitCost,
         lineTotal: money(qty * price.unitCost),
-        note,
+        qtyNeeded: rounded.qtyNeeded,
+        roundedUpToMoq: rounded.roundedUpToMoq,
+        surplusQty: rounded.surplusQty,
+        ...(rounded.note ? { note: rounded.note } : {}),
       });
       group.totalAmount = money(
         group.lines.reduce((sum, l) => sum + l.lineTotal, 0),

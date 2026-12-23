@@ -50,6 +50,10 @@ export interface PurchaseSuggestionDto {
       uom: string;
       unitCost: number;
       lineTotal: number;
+      /** What the quote needed, before the supplier's minimum order. */
+      qtyNeeded?: number;
+      roundedUpToMoq?: boolean;
+      surplusQty?: number;
       note?: string;
     }[];
   }[];
