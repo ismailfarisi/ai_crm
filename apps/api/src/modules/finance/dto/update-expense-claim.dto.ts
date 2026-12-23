@@ -1,16 +1,15 @@
-import { ExpenseItemDto, ExpenseStatus } from '@saas/shared';
+import type { ExpenseItemDto } from '@saas/shared';
 
+/** Validated by `updateExpenseClaimSchema`. */
 export class UpdateExpenseClaimDto {
-  employeeId?: string;
   employeeName?: string;
   category?: string;
   amount?: number;
   currency?: string;
   merchantName?: string | null;
-  expenseDate?: string | Date;
+  expenseDate?: string | Date | null;
   receiptUrl?: string | null;
   notes?: string | null;
-  rejectionReason?: string | null;
   items?: ExpenseItemDto[];
   /** A purchase tax code; null or left out means no VAT. */
   taxCodeId?: string | null;
@@ -20,5 +19,6 @@ export class UpdateExpenseClaimDto {
   supplierTaxId?: string | null;
   /** The customer order this expense was for; null unlinks it. Allowed after posting: it is management costing. */
   salesOrderId?: string | null;
-  status?: ExpenseStatus;
+  /** Sends a draft for approval. No other status change is made by an edit. */
+  status?: 'SUBMITTED';
 }

@@ -1,10 +1,12 @@
-import { ExpenseItemDto, ExpenseStatus } from '@saas/shared';
+import type { ClaimantExpenseStatus, ExpenseItemDto } from '@saas/shared';
 
+/**
+ * Validated by `createExpenseClaimSchema`. The claimant is the signed-in user;
+ * only their display name can be given.
+ */
 export class CreateExpenseClaimDto {
-  claimNumber?: string;
-  employeeId?: string;
   employeeName?: string;
-  category: string;
+  category?: string;
   amount: number;
   currency?: string;
   merchantName?: string | null;
@@ -20,5 +22,6 @@ export class CreateExpenseClaimDto {
   supplierTaxId?: string | null;
   /** The customer order this expense was for; its cost then counts against that job. */
   salesOrderId?: string | null;
-  status?: ExpenseStatus;
+  /** Draft or submitted; nothing further can be chosen when creating. */
+  status?: ClaimantExpenseStatus;
 }

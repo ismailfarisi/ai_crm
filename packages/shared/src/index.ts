@@ -92,6 +92,7 @@ export * from './rbac/permissions/custom-objects';
 export * from './assistant';
 
 export * from './schemas/recurring-expense';
+export * from './schemas/expense-claim';
 
 export * from './payroll/calc';
 export * from './payroll/labour';
