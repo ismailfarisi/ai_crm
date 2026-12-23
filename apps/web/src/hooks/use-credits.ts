@@ -111,6 +111,12 @@ export function useDeliveryNoteAction(salesOrderId: string) {
           invoice: `${note.invoiceNumber ?? 'Invoice'} raised for ${note.deliveryNoteNumber}`,
         }[action.kind],
       );
+      // The delivery that completed the order: its balance was raised, or
+      // is ready for someone to raise.
+      if (action.kind === 'dispatch' && note.billing?.message) {
+        if (note.billing.balanceInvoiceId) toast.success(note.billing.message);
+        else toast.info(note.billing.message);
+      }
     },
     onError: (error) => toast.error(describe(error, 'That did not go through')),
   });

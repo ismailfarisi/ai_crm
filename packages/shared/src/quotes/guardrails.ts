@@ -30,6 +30,11 @@ export interface CostingPolicy {
    * overhead (quick costing of hand-typed lines). 0 until the owner sets it.
    */
   defaultOverheadPct: number;
+  /**
+   * The billing schedule a new quote starts with, as a `BILLING_PRESETS` key.
+   * 'full' (the default) invoices everything when the customer accepts.
+   */
+  defaultBillingPreset?: string;
   /** Where the shop rate came from; absent for callers that only need the floors. */
   defaultOverhead?: ShopOverheadRateInfo;
 }
@@ -52,6 +57,7 @@ export const DEFAULT_COSTING_POLICY: CostingPolicy = {
   enforce: false,
   overBudgetAlertPct: 0.1,
   defaultOverheadPct: 0,
+  defaultBillingPreset: 'full',
 };
 
 export type GuardrailCode = 'MARGIN_BELOW_FLOOR' | 'DISCOUNT_ABOVE_CAP' | 'COST_UNKNOWN';

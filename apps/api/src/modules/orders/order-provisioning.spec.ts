@@ -60,6 +60,7 @@ function makeWorld(quoteOverrides: Record<string, unknown> = {}) {
     BillingScheduleLine: [],
     Invoice: [],
     JournalEntry: [],
+    DeliveryNote: [],
   };
   const sequences: Record<string, number> = {};
   let nextId = 1;
@@ -176,7 +177,7 @@ describe('provisionOrderForQuote', () => {
     expect(isBalanced(entry.lines)).toBe(true);
   });
 
-  it('raises only the deposit on approval, as a single descriptive line', async () => {
+  it('raises only the deposit on approval, listing the goods with its share, due on issue (F7, F15)', async () => {
     const schedule: BillingStage[] = [
       {
         kind: 'DEPOSIT',
@@ -200,17 +201,43 @@ describe('provisionOrderForQuote', () => {
     expect(deposit.amount).toBe(360);
     expect(deposit.taxAmount).toBe(60);
     expect(deposit.stageLabel).toBe('30% deposit');
+    // The goods as ordered, with the deposit's share as the amount, so the
+    // customer's accounts can match it to the order.
     expect(deposit.items).toEqual([
       expect.objectContaining({
-        description: '30% deposit (30% of QT-2026-0007)',
-        unitPrice: 300,
+        description: 'Printed boxes — 30% deposit (30%)',
+        quantity: 1000,
+        unitPrice: 1,
         taxRate: 20,
         subtotal: 300,
       }),
     ]);
+    // A deposit is paid up front, not on the customer's net 30.
+    expect(deposit.paymentTerms).toBe('immediate');
+    expect(
+      Math.abs(
+        new Date(deposit.dueDate).getTime() -
+          new Date(deposit.issuedAt).getTime(),
+      ),
+    ).toBeLessThan(1000);
     const [, balance] = w.tables.BillingScheduleLine;
     expect(balance.totalAmount).toBe(840);
     expect(balance.invoiceId).toBeNull();
+  });
+
+  it('makes any part billed on acceptance due on issue, but keeps the terms for an order billed in full (F7)', async () => {
+    const w = makeWorld({
+      billingSchedule: [
+        { kind: 'MILESTONE', label: 'Tooling', percent: 20, trigger: 'ON_APPROVAL' },
+        { kind: 'FINAL', label: 'Balance', percent: 80, trigger: 'MANUAL' },
+      ],
+    });
+    await provisionOrderForQuote(w.dataSource, w.ledger, tenantId, 'q1');
+    expect(w.tables.Invoice[0].paymentTerms).toBe('immediate');
+
+    const full = makeWorld();
+    await provisionOrderForQuote(full.dataSource, full.ledger, tenantId, 'q1');
+    expect(full.tables.Invoice[0].paymentTerms).toBe('net_30');
   });
 
   it('takes a fixed deposit as a tax invoice for that amount, and bills the rest net of it', async () => {
@@ -314,7 +341,7 @@ describe('provisionOrderForQuote', () => {
       deposit.amount,
     ]).toEqual([4000, 1000, 200, 4200]);
     expect(deposit.items[0]).toEqual(
-      expect.objectContaining({ unitPrice: 4000, subtotal: 4000, taxRate: 5 }),
+      expect.objectContaining({ quantity: 10, unitPrice: 1000, discount: 20, subtotal: 4000, taxRate: 5 }),
     );
     expectInvoiceAgrees(w, deposit);
 
@@ -382,7 +409,7 @@ describe('provisionOrderForQuote', () => {
 
     expect(invoice.subtotalAmount).toBe(4000);
     expect(invoice.items[0]).toEqual(
-      expect.objectContaining({ unitPrice: 4000, subtotal: 4000 }),
+      expect.objectContaining({ quantity: 10, unitPrice: 1000, subtotal: 4000 }),
     );
     expect(balance.subtotalAmount).toBe(4000);
     expectInvoiceAgrees(w, invoice);
@@ -581,6 +608,86 @@ describe('raiseStageInvoice', () => {
     const total =
       w.tables.Invoice.reduce((sum, i) => sum + i.amount * 100, 0) / 100;
     expect(total).toBe(1200);
+  });
+
+  describe('after a short delivery (F15)', () => {
+    const shipped = (w: ReturnType<typeof staged>, qty: number) => {
+      const [line] = w.tables.SalesOrderLine;
+      line.qtyFulfilled = qty;
+      w.tables.DeliveryNote.push({
+        id: 'dn1',
+        salesOrderId: line.salesOrderId,
+        status: 'DISPATCHED',
+      });
+    };
+
+    it('bills the balance for what was delivered, and says what was left out', async () => {
+      const w = staged();
+      await provisionOrderForQuote(w.dataSource, w.ledger, tenantId, 'q1');
+      shipped(w, 975);
+      const balance = w.tables.BillingScheduleLine[1];
+
+      const { invoice } = await raiseStageInvoice(
+        w.dataSource,
+        w.ledger,
+        tenantId,
+        balance.id,
+      );
+
+      // 25 boxes at 1.00 + 20% never went out: 30.00 less than 840.
+      expect([invoice.subtotalAmount, invoice.taxAmount, invoice.amount]).toEqual([
+        675, 135, 810,
+      ]);
+      expect(invoice.items).toEqual([
+        expect.objectContaining({ quantity: 975, unitPrice: 1, subtotal: 675 }),
+      ]);
+      expect(invoice.notes).toMatch(
+        /Printed boxes: 975 of 1000.*GBP 30\.00 incl\. tax for goods not delivered is not billed/,
+      );
+      // With the deposit, exactly the 975 delivered: 975 × 1.20.
+      const total =
+        w.tables.Invoice.reduce((sum, i) => sum + i.amount * 100, 0) / 100;
+      expect(total).toBe(1170);
+      expect(balance.totalAmount).toBe(810);
+      const je = w.tables.JournalEntry.find(
+        (e) => e.referenceId === invoice.id,
+      );
+      expect(isBalanced(je.lines)).toBe(true);
+    });
+
+    it('refuses when the deposit already covers what was delivered', async () => {
+      const w = staged();
+      await provisionOrderForQuote(w.dataSource, w.ledger, tenantId, 'q1');
+      shipped(w, 100);
+      await expect(
+        raiseStageInvoice(
+          w.dataSource,
+          w.ledger,
+          tenantId,
+          w.tables.BillingScheduleLine[1].id,
+        ),
+      ).rejects.toThrow(/Deliver the rest, or credit the undelivered goods/);
+      expect(w.tables.Invoice).toHaveLength(1);
+    });
+
+    it('bills a balance raised on the last delivery like any other stage when raised by hand', async () => {
+      const w = makeWorld({
+        billingSchedule: [
+          { kind: 'DEPOSIT', label: '50% deposit', percent: 50, trigger: 'ON_APPROVAL' },
+          { kind: 'FINAL', label: 'Balance on delivery', percent: 50, trigger: 'ON_FINAL_DELIVERY' },
+        ],
+      });
+      await provisionOrderForQuote(w.dataSource, w.ledger, tenantId, 'q1');
+      expect(w.tables.Invoice).toHaveLength(1);
+      const { invoice } = await raiseStageInvoice(
+        w.dataSource,
+        w.ledger,
+        tenantId,
+        w.tables.BillingScheduleLine[1].id,
+      );
+      expect(invoice.amount).toBe(600);
+      expect(invoice.paymentTerms).toBe('net_30');
+    });
   });
 
   it('returns the existing invoice for a stage already billed, and allocates no number', async () => {

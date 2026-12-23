@@ -95,6 +95,24 @@ describe('OrderDetail', () => {
     await waitFor(() => expect(setStatus).toHaveBeenCalledWith({ id: 'so-1', status: 'FULFILLED' }));
   });
 
+  it('shows what is still to invoice, not only what is owed now (F7)', () => {
+    order = { ...order, invoicedAmount: 525, paidAmount: 525, outstandingAmount: 0, unbilledAmount: 525 };
+    render(<OrderDetail id="so-1" />);
+    const tile = screen.getByText('Not invoiced yet').closest('div')!;
+    expect(within(tile).getByText('AED 525.00')).toBeDefined();
+  });
+
+  it('offers closing a short-shipped order the server says can close, saying it accepts the short delivery (F15)', async () => {
+    order = { ...order, status: 'IN_PRODUCTION', canClose: true, invoicedAmount: 900, paidAmount: 900 };
+    render(<OrderDetail id="so-1" />);
+    const card = screen.getByRole('region', { name: 'Close the order' });
+    fireEvent.click(within(card).getByRole('button', { name: 'Close order' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Closing the order accepts the short delivery/)).toBeDefined();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close order' }));
+    await waitFor(() => expect(setStatus).toHaveBeenCalledWith({ id: 'so-1', status: 'CLOSED' }));
+  });
+
   it('asks before starting production or planning work orders', async () => {
     render(<OrderDetail id="so-1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Plan production' }));

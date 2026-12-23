@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { PERMISSIONS } from '@saas/shared';
+import { BILLING_PRESETS, PERMISSIONS, type BillingPresetKey } from '@saas/shared';
 import { useCostingPolicy, useUpdateCostingPolicy } from '@/hooks/use-catalog';
 import { useCan } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/primitives';
 
 /** Shown as whole percentages; the API stores fractions for margins and the alert. */
@@ -18,6 +18,7 @@ interface Draft {
   overBudget?: string;
   requireKnownCost?: boolean;
   enforce?: boolean;
+  billingPreset?: BillingPresetKey;
 }
 
 /**
@@ -45,6 +46,8 @@ export function CostingRulesView() {
   const setOverBudget = edit('overBudget');
   const setRequireKnownCost = edit('requireKnownCost');
   const setEnforce = edit('enforce');
+  const billingPreset = draft.billingPreset ?? ((policy?.defaultBillingPreset ?? 'full') as BillingPresetKey);
+  const setBillingPreset = edit('billingPreset');
 
   const overBudgetN = Number(overBudget);
   const overBudgetBad = overBudget === '' || !(overBudgetN >= 0 && overBudgetN <= 500);
@@ -73,6 +76,7 @@ export function CostingRulesView() {
               requireKnownCost,
               enforce,
               overBudgetAlertPct: overBudgetN / 100,
+              defaultBillingPreset: billingPreset,
             });
           }}
         >
@@ -134,6 +138,19 @@ export function CostingRulesView() {
                 </span>
               </span>
             </label>
+          </section>
+
+          <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-2xs">
+            <h2 className="text-base font-semibold text-ink">Billing</h2>
+            <Select
+              label="New quotes are billed"
+              containerClassName="max-w-sm"
+              disabled={!canEdit}
+              value={billingPreset}
+              options={BILLING_PRESETS.map((preset) => ({ value: preset.key, label: preset.label }))}
+              hint="The schedule a new quote starts with. Each quote can still be changed. For made-to-order work, a deposit with the balance on delivery avoids invoicing everything before anything is made."
+              onChange={(e) => setBillingPreset(e.target.value as BillingPresetKey)}
+            />
           </section>
 
           <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-2xs">
