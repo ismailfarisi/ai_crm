@@ -60,6 +60,10 @@ import { TaxService } from '../tax/tax.service';
 import { fxRateFor } from '../finance/fx';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DocumentTemplatesService } from '../document-templates/document-templates.service';
+import {
+  documentLineCode,
+  playbookTermsForQuote,
+} from '../document-templates/customer-document';
 import { DocumentLocalizationService } from '../document-templates/document-localization.service';
 import { DocumentPdfRendererService } from '../document-templates/document-pdf-renderer.service';
 import {
@@ -1286,6 +1290,11 @@ export class QuotesService {
         ? `data:${organization.logoContentType};base64,${organization.logoData.toString('base64')}`
         : undefined;
 
+    // A quote with no terms of its own prints the playbook's, once set.
+    const terms =
+      quote.termsAndConditions?.trim() ||
+      (await playbookTermsForQuote(this.quoteRepository.manager, tenantId));
+
     const docData: UniversalDocumentData = {
       type: 'QUOTE',
       number: quote.quoteNumber || quote.id,
@@ -1301,6 +1310,7 @@ export class QuotesService {
         email: organization?.email || undefined,
         website: organization?.website || undefined,
         logoUrl,
+        country: organization?.country || undefined,
       },
       party: {
         name: quote.customerName || 'Customer',
@@ -1310,7 +1320,7 @@ export class QuotesService {
         taxId: customer?.taxId || undefined,
       },
       items: (quote.items || []).map((item) => ({
-        code: (item as any).sku || (item as any).code || undefined,
+        code: documentLineCode(item),
         description: item.description || '',
         descriptionAr: item.descriptionAr || undefined,
         quantity: item.quantity != null ? Number(item.quantity) : undefined,
@@ -1330,9 +1340,7 @@ export class QuotesService {
         taxes: quoteDocumentTaxes(quote.items, Number(quote.taxAmount || 0)),
         total: Number(quote.totalAmount || 0),
       },
-      notes:
-        [quote.notes, quote.termsAndConditions].filter(Boolean).join('\n\n') ||
-        undefined,
+      notes: [quote.notes, terms].filter(Boolean).join('\n\n') || undefined,
       paymentTerms: quote.paymentTerms || undefined,
     };
 

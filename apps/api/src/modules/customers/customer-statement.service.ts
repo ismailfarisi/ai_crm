@@ -15,6 +15,9 @@ import { DocumentPdfRendererService } from '../document-templates/document-pdf-r
 import { DocumentTemplatesService } from '../document-templates/document-templates.service';
 import {
   agingBucket,
+  documentDayKey,
+  DOCUMENT_TIME_ZONE,
+  formatDisplayDate,
   invoiceBalanceAsOf,
   type AgingBucket,
   type UniversalDocumentData,
@@ -163,20 +166,29 @@ export class CustomerStatementService {
       date: Date;
       kind: Kind;
       amount: number;
-      code: string;
-      description: string;
-      descriptionAr: string;
+      document: string;
+      documentAr: string;
+      reference: string;
     }
     const events: StatementEvent[] = [];
     const liveSet = new Set(liveIds);
+    const numberOf = new Map(live.map((inv) => [inv.id, inv.invoiceNumber]));
+    const against = (invoiceId: string) => numberOf.get(invoiceId) ?? '';
     for (const inv of live) {
       events.push({
         date: getInvoiceDate(inv),
         kind: 'invoice',
         amount: Number(inv.amount || 0),
-        code: inv.invoiceNumber,
-        description: `Invoice ${inv.invoiceNumber}`,
-        descriptionAr: `فاتورة ${inv.invoiceNumber}`,
+        document: `Invoice ${inv.invoiceNumber}`,
+        documentAr: `فاتورة ${inv.invoiceNumber}`,
+        reference: [
+          inv.stageLabel,
+          inv.dueDate
+            ? `Due ${formatDisplayDate(inv.dueDate, { timeZone: DOCUMENT_TIME_ZONE })}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
       });
       // Invoices paid before payments were kept as rows carry a total and no rows.
       const rows = payments.filter((p) => p.invoiceId === inv.id);
@@ -189,35 +201,34 @@ export class CustomerStatementService {
           date: inv.paidAt ? new Date(inv.paidAt) : getInvoiceDate(inv),
           kind: 'payment',
           amount: -unexplained,
-          code: 'PAYMENT',
-          description: 'Payment Received',
-          descriptionAr: 'دفعة مستلمة',
+          document: 'Payment received',
+          documentAr: 'دفعة مستلمة',
+          reference: inv.invoiceNumber,
         });
       }
     }
     for (const pay of payments) {
       if (!liveSet.has(pay.invoiceId)) continue;
-      const ref = (pay as any).reference || pay.notes || 'Payment';
-      const code = (pay as any).reference || pay.notes || 'PAYMENT';
+      const ref: string | null = (pay as any).reference || pay.notes || null;
       events.push({
         date: getPaymentDate(pay),
         kind: 'payment',
         amount: -Number(pay.amount || 0),
-        code,
-        description: `Payment ${ref !== 'Payment' ? `(${ref})` : 'Received'}`,
-        descriptionAr: ref !== 'Payment' ? `دفعة (${ref})` : 'دفعة مستلمة',
+        document: 'Payment received',
+        documentAr: 'دفعة مستلمة',
+        reference: [ref, against(pay.invoiceId)].filter(Boolean).join(' · '),
       });
     }
     for (const note of creditNotes) {
       if (!note.issuedAt) continue;
-      const number = note.creditNoteNumber ?? 'Credit note';
+      const number = note.creditNoteNumber ?? '';
       events.push({
         date: new Date(note.issuedAt),
         kind: 'credit',
         amount: -Number(note.totalAmount || 0),
-        code: number,
-        description: `Credit note ${number}`,
-        descriptionAr: `إشعار دائن ${number}`,
+        document: `Credit note ${number}`.trim(),
+        documentAr: `إشعار دائن ${number}`.trim(),
+        reference: against(note.invoiceId),
       });
     }
     for (const refund of refunds) {
@@ -225,9 +236,9 @@ export class CustomerStatementService {
         date: new Date(refund.refundedAt),
         kind: 'refund',
         amount: Number(refund.amount || 0),
-        code: 'REFUND',
-        description: 'Refund paid to you',
-        descriptionAr: 'مبلغ مسترد',
+        document: 'Refund paid to you',
+        documentAr: 'مبلغ مسترد',
+        reference: against(refund.invoiceId),
       });
     }
 
@@ -250,26 +261,37 @@ export class CustomerStatementService {
     const periodPaidAmount = -sum(period.filter((e) => e.kind === 'payment'));
     const closingBalance = round2(openingBalance + sum(period));
 
-    // 3. Ledger items, invoices first on a day
+    // 3. The ledger by the day it prints, and on one day the documents before
+    // the payments against them, whatever hour each was keyed in.
     const order: Record<Kind, number> = {
       invoice: 0,
       credit: 1,
       payment: 2,
       refund: 3,
     };
-    const items = [...period]
-      .sort((a, b) => {
-        const diff = a.date.getTime() - b.date.getTime();
-        return diff !== 0 ? diff : order[a.kind] - order[b.kind];
-      })
-      .map((e) => ({
-        code: e.code,
-        description: e.description,
-        descriptionAr: e.descriptionAr,
-        quantity: 1,
-        unitPrice: round2(e.amount),
-        amount: round2(e.amount),
-      }));
+    let running = openingBalance;
+    const statementLines = [...period]
+      .map((e) => ({ e, day: documentDayKey(e.date) }))
+      .sort((a, b) =>
+        a.day !== b.day
+          ? a.day < b.day
+            ? -1
+            : 1
+          : order[a.e.kind] - order[b.e.kind] ||
+            a.e.date.getTime() - b.e.date.getTime(),
+      )
+      .map(({ e }) => {
+        running = round2(running + e.amount);
+        return {
+          date: e.date,
+          document: e.document,
+          documentAr: e.documentAr,
+          reference: e.reference || undefined,
+          debit: e.amount > 0 ? round2(e.amount) : undefined,
+          credit: e.amount < 0 ? round2(-e.amount) : undefined,
+          balance: running,
+        };
+      });
 
     // 4. Ageing of what was owed at the 'to' date, worked out exactly as the
     // receivables ageing does. Money owed back to the customer is in the
@@ -344,7 +366,11 @@ export class CustomerStatementService {
       number: docNumber,
       status: 'ISSUED',
       issuedAt: statementDisplayDate(toDate),
-      currency: customer.currency || invoices[0]?.currency || 'USD',
+      currency:
+        customer.currency ||
+        invoices[0]?.currency ||
+        organization?.baseCurrency ||
+        'USD',
       organization: {
         name: organization?.name || 'Kerf',
         address: orgAddress,
@@ -352,6 +378,7 @@ export class CustomerStatementService {
         phone: organization?.phone || undefined,
         email: organization?.email || undefined,
         website: organization?.website || undefined,
+        country: organization?.country || undefined,
       },
       party: {
         name: customerName,
@@ -361,7 +388,8 @@ export class CustomerStatementService {
         phone: customer.phone || undefined,
         taxId: customer.taxId || undefined,
       },
-      items,
+      items: [],
+      statementLines,
       totals: {
         subtotal: periodInvoicedAmount,
         total: closingBalance,
@@ -375,7 +403,7 @@ export class CustomerStatementService {
         periodTo: statementDisplayDate(toDate),
         aging,
       },
-      notes: customer.notes || undefined,
+      // The customer record's notes are the shop's own, never the customer's.
     };
   }
 

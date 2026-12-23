@@ -108,9 +108,28 @@ describe('CustomerStatementService', () => {
       expect(data.statementSummary).toBeDefined();
       expect(data.statementSummary?.openingBalance).toBe(0);
       expect(data.statementSummary?.closingBalance).toBe(600); // 1000 invoice - 400 payment
-      expect(data.items.length).toBe(2); // 1 invoice + 1 payment row
-      expect(data.items[1].code).toBe('WIRE-9921');
-      expect(data.items[1].description).toBe('Payment (WIRE-9921)');
+      // A ledger of its own, not the quote's item table.
+      expect(data.items).toEqual([]);
+      expect(data.statementLines).toEqual([
+        {
+          date: new Date('2026-09-10'),
+          document: 'Invoice INV-2026-0001',
+          documentAr: 'فاتورة INV-2026-0001',
+          reference: 'Due 10 Oct 2026',
+          debit: 1000,
+          credit: undefined,
+          balance: 1000,
+        },
+        {
+          date: new Date('2026-09-15'),
+          document: 'Payment received',
+          documentAr: 'دفعة مستلمة',
+          reference: 'WIRE-9921 · INV-2026-0001',
+          debit: undefined,
+          credit: 400,
+          balance: 600,
+        },
+      ]);
       expect(data.totals.total).toBe(600);
       expect(data.totals.balanceDue).toBe(600);
 
@@ -166,7 +185,8 @@ describe('CustomerStatementService', () => {
 
       expect(data.statementSummary?.openingBalance).toBe(300); // 500 - 200
       expect(data.statementSummary?.closingBalance).toBe(900); // 300 + 1000 - 400
-      expect(data.items.length).toBe(2); // Only current period transactions
+      // Only current period transactions, running on from the opening balance
+      expect(data.statementLines?.map((l) => l.balance)).toEqual([1300, 900]);
     });
 
     it('should calculate aging breakdown for open balances as of the statement end date', async () => {
@@ -321,13 +341,20 @@ describe('CustomerStatementService', () => {
       expect(data.statementSummary?.openingBalance).toBe(9820);
       expect(data.statementSummary?.closingBalance).toBe(9765);
       expect(data.statementSummary?.aging?.days30).toBe(9765);
-      expect(data.items.map((l) => [l.code, l.amount])).toEqual([
-        ['CN-2026-0001', -105],
-        ['REFUND', 50],
+      expect(
+        data.statementLines?.map((l) => [
+          l.document,
+          l.reference,
+          l.debit ?? -l.credit!,
+          l.balance,
+        ]),
+      ).toEqual([
+        ['Credit note CN-2026-0001', 'INV-2026-0001', -105, 9715],
+        ['Refund paid to you', 'INV-2026-0001', 50, 9765],
       ]);
     });
 
-    it('should support payment without notes or reference (defaults to PAYMENT / Payment Received)', async () => {
+    it('names a payment without notes or reference by the invoice it paid', async () => {
       mockInvoiceRepo.find = jest.fn().mockResolvedValue([
         {
           id: 'inv-1',
@@ -355,8 +382,52 @@ describe('CustomerStatementService', () => {
         new Date('2026-09-30'),
       );
 
-      expect(data.items[1].code).toBe('PAYMENT');
-      expect(data.items[1].description).toBe('Payment Received');
+      expect(data.statementLines?.[1]).toMatchObject({
+        document: 'Payment received',
+        reference: 'INV-1',
+        credit: 250,
+        balance: 250,
+      });
+    });
+
+    it('lists an invoice before the payment against it on the same day, even when the payment was keyed earlier', async () => {
+      mockInvoiceRepo.find = jest.fn().mockResolvedValue([
+        {
+          id: 'inv-1',
+          invoiceNumber: 'INV-2026-0007',
+          amount: 1050,
+          currency: 'AED',
+          stageLabel: 'Deposit',
+          // Issued in the afternoon; the deposit was recorded that morning.
+          issuedAt: new Date('2026-09-10T11:00:00Z'),
+          dueDate: new Date('2026-09-10T11:00:00Z'),
+        },
+      ]);
+      mockPaymentRepo.find = jest.fn().mockResolvedValue([
+        {
+          id: 'pay-1',
+          invoiceId: 'inv-1',
+          amount: 1050,
+          paidAt: new Date('2026-09-10T05:00:00Z'),
+          notes: 'TT-1',
+        },
+      ]);
+
+      const data = await service.generateStatementData(
+        'org-1',
+        'cust-1',
+        '2026-09-01',
+        '2026-09-30',
+      );
+
+      expect(data.statementLines?.map((l) => [l.document, l.balance])).toEqual([
+        ['Invoice INV-2026-0007', 1050],
+        ['Payment received', 0],
+      ]);
+      expect(data.statementLines?.[0].reference).toBe(
+        'Deposit · Due 10 Sept 2026',
+      );
+      expect(data.notes).toBeUndefined();
     });
 
     it('should throw BadRequestException if dates are invalid or from > to', async () => {

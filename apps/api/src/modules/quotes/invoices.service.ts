@@ -46,6 +46,7 @@ import {
   provisionOrderForQuoteInTransaction,
 } from '../orders/order-provisioning';
 import { DocumentTemplatesService } from '../document-templates/document-templates.service';
+import { documentLineCode } from '../document-templates/customer-document';
 import { DocumentLocalizationService } from '../document-templates/document-localization.service';
 import { DocumentPdfRendererService } from '../document-templates/document-pdf-renderer.service';
 import { ShopEventsService } from '@/common/events';
@@ -599,6 +600,7 @@ export class InvoicesService {
         email: organization?.email || undefined,
         website: organization?.website || undefined,
         logoUrl,
+        country: organization?.country || undefined,
       },
       party: {
         name: invoice.customerName || 'Customer',
@@ -608,7 +610,7 @@ export class InvoicesService {
         taxId: customer?.taxId || undefined,
       },
       items: (invoice.items || []).map((item) => ({
-        code: (item as any).sku || (item as any).code || undefined,
+        code: documentLineCode(item),
         description: item.description || '',
         descriptionAr: item.descriptionAr || undefined,
         quantity: item.quantity != null ? Number(item.quantity) : undefined,

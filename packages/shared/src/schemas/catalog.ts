@@ -164,6 +164,7 @@ export const templateParameterSchema = z.object({
   max: z.number().optional(),
   options: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
   help: optionalTemplateText(300),
+  internal: z.boolean().optional(),
 });
 
 export const derivedVariableSchema = z.object({

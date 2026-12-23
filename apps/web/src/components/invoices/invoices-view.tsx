@@ -9,6 +9,7 @@ import {
   invoiceBalanceDue,
   quoteDocumentTaxes,
   type InvoiceDto,
+  documentLineCode,
 } from '@saas/shared';
 import {
   useDownloadInvoicePdf,
@@ -245,6 +246,7 @@ export function InvoicesView() {
               email: orgProfile?.email || undefined,
               phone: orgProfile?.phone || undefined,
               taxId: orgProfile?.taxId || undefined,
+              country: orgProfile?.country || undefined,
               website: orgProfile?.website || undefined,
               logoUrl: orgProfile?.logoUrl || undefined,
             },
@@ -253,7 +255,7 @@ export function InvoicesView() {
               email: printingInvoice.customerEmail || undefined,
             },
             items: (printingInvoice.items || []).map((it) => ({
-              code: (it as any).sku || (it as any).code || undefined,
+              code: documentLineCode(it),
               description: it.description || '',
               quantity: Number(it.quantity) || 1,
               unitPrice: Number(it.unitPrice) || 0,

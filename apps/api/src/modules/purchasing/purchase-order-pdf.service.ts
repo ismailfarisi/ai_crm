@@ -97,6 +97,7 @@ export class PurchaseOrderPdfService {
           phone: org?.phone || undefined,
           email: org?.email || undefined,
           website: org?.website || undefined,
+          country: org?.country || undefined,
         },
         party: {
           name: supplier?.companyName || order.supplierName || 'Supplier',
