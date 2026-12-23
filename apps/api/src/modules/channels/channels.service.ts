@@ -710,6 +710,7 @@ export class ChannelsService {
       parsed.senderIdentifier,
       provider,
       parsed.senderName,
+      parsed.senderNameParts,
     );
 
     const externalMessageId = parsed.externalMessageId

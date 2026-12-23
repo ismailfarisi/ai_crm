@@ -265,6 +265,54 @@ describe('ContactsService', () => {
       expect(created).toMatchObject({ firstName: '@sara_a', phone: '77001' });
     });
 
+    it('fills first and last name when the channel gives them apart', async () => {
+      const { repo } = makeChannelRepo();
+      const svc = new ContactsService(repo, mockEventBus);
+
+      const created = await svc.findOrCreateForChannel(
+        'tenant-1',
+        '77003',
+        'telegram',
+        'Omar Haddad',
+        { firstName: 'Omar', lastName: 'Haddad' },
+      );
+
+      expect(created).toMatchObject({
+        firstName: 'Omar',
+        lastName: 'Haddad',
+        phone: '77003',
+      });
+    });
+
+    it('names a WhatsApp contact by their profile name and keeps the number as the phone', async () => {
+      const { repo } = makeChannelRepo();
+      const svc = new ContactsService(repo, mockEventBus);
+
+      const created = await svc.findOrCreateForChannel(
+        'tenant-1',
+        '971500000001',
+        'whatsapp',
+        'Lina Haddad',
+      );
+
+      expect(created).toMatchObject({
+        firstName: 'Lina Haddad',
+        phone: '971500000001',
+      });
+    });
+
+    it('keeps a name within the 80 characters the column holds', async () => {
+      const { repo } = makeChannelRepo();
+      const svc = new ContactsService(repo, mockEventBus);
+      const created = await svc.findOrCreateForChannel(
+        'tenant-1',
+        '77004',
+        'telegram',
+        'x'.repeat(120),
+      );
+      expect(created.firstName).toHaveLength(80);
+    });
+
     it('renames a contact still called by its id, but never one somebody named', async () => {
       const { repo, rows } = makeChannelRepo();
       rows.push(
