@@ -51,6 +51,20 @@ export function useCustomerOverview(id: string) {
   });
 }
 
+/**
+ * The reusable tooling a customer already owns. Off without a customer or
+ * without `customer:read`; a refusal reads as owning nothing, so the quote
+ * editor still works and staff tick a die by hand.
+ */
+export function useCustomerTooling(id: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.customerTooling(id ?? ''),
+    queryFn: () => api.customers.tooling(id as string),
+    enabled: Boolean(id) && enabled,
+    retry: false,
+  });
+}
+
 /** Invalidating the `customers` prefix covers every filter/page combination. */
 function useInvalidateCustomers() {
   const queryClient = useQueryClient();

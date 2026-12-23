@@ -9,6 +9,7 @@ import { UsersModule } from '../users/users.module';
 import { QuotesModule } from '../quotes/quotes.module';
 import { AiModule } from '../ai/ai.module';
 import { CatalogModule } from '../catalog/catalog.module';
+import { CustomersModule } from '../customers/customers.module';
 import { ChannelConfig } from './entities/channel-config.entity';
 import { ChannelMessage } from './entities/channel-message.entity';
 import { StaffChannelIdentity } from './entities/staff-channel-identity.entity';
@@ -98,6 +99,8 @@ import { DeliveryNote } from '../credits/entities/credit-note.entity';
     QuotesModule,
     // RfqCostingService prices packaging lines in the quote skill.
     CatalogModule,
+    // The quote skill links a quote to the customer record it names.
+    CustomersModule,
     AiModule,
     PurchasingModule,
     ProductionModule,

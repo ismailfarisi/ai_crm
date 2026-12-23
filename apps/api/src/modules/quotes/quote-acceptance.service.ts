@@ -44,6 +44,7 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { Quote, QuoteStatus } from './entities/quote.entity';
 import { QuoteProofsService } from './quote-proofs.service';
 import { QuotesService } from './quotes.service';
+import { CostingService } from '../catalog/costing.service';
 import { ShopEventsService } from '@/common/events';
 
 function acceptanceTimes() {
@@ -103,6 +104,7 @@ export class QuoteAcceptanceService {
     private readonly documentLocalization?: DocumentLocalizationService,
     @Optional()
     private readonly shopEvents?: ShopEventsService,
+    @Optional() private readonly costing?: CostingService,
   ) {}
 
   /**
@@ -546,7 +548,37 @@ export class QuoteAcceptanceService {
     }
   }
 
+  /**
+   * The reusable tooling this quote charged becomes the customer's, so their
+   * next quote is costed without it. Never fails the acceptance: a missing
+   * row only means staff tick the die by hand next time.
+   */
+  async recordCustomerTooling(quote: Quote): Promise<string[]> {
+    if (!quote.customerId || !this.costing) return [];
+    try {
+      const toolingIds = await this.costing.reusableToolingCharged(
+        quote.tenantId,
+        quote.items ?? [],
+      );
+      if (!toolingIds.length) return [];
+      await this.quotes.manager.query(
+        `INSERT INTO "customer_tooling" ("tenant_id", "customer_id", "tooling_id", "quote_id")
+         SELECT $1, $2, tooling_id, $4 FROM unnest($3::uuid[]) AS tooling_id
+         ON CONFLICT ("tenant_id", "customer_id", "tooling_id") DO NOTHING`,
+        [quote.tenantId, quote.customerId, toolingIds, quote.id],
+      );
+      return toolingIds;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(
+        `Could not record the tooling charged on ${quote.id}: ${msg}`,
+      );
+      return [];
+    }
+  }
+
   private async afterAcceptance(quote: Quote, name: string): Promise<void> {
+    await this.recordCustomerTooling(quote);
     try {
       await this.events.handleCrmEvent({
         tenantId: quote.tenantId,

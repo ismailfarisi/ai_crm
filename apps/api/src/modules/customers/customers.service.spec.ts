@@ -331,6 +331,87 @@ describe('CustomersService', () => {
   });
 });
 
+describe('CustomersService tooling and name lookup', () => {
+  it('lists the tooling a customer owns, after checking the customer is in the tenant', async () => {
+    const query = jest.fn().mockResolvedValue([
+      {
+        tooling_id: 'tool-1',
+        name: 'Foil block',
+        quote_id: 'q1',
+        quote_number: 'QT-2026-0001',
+        created_at: new Date('2026-11-01T00:00:00Z'),
+      },
+    ]);
+    const getOne = jest.fn().mockResolvedValue(customer);
+    const repo = {
+      manager: { query },
+      createQueryBuilder: jest.fn(() => ({
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getOne,
+      })),
+    };
+    const { service } = makeService({ repo });
+
+    await expect(service.tooling(actor, customer.id)).resolves.toEqual([
+      {
+        toolingId: 'tool-1',
+        name: 'Foil block',
+        quoteId: 'q1',
+        quoteNumber: 'QT-2026-0001',
+        createdAt: '2026-11-01T00:00:00.000Z',
+      },
+    ]);
+    expect(query.mock.calls[0][1]).toEqual([actor.organizationId, customer.id]);
+
+    getOne.mockResolvedValue(null);
+    await expect(service.tooling(actor, 'other')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('matches a name exactly first, then by part of it with wildcards escaped', async () => {
+    const calls: { sql: string; params: any }[] = [];
+    const results = [[], [customer]];
+    const repo = {
+      createQueryBuilder: jest.fn(() => {
+        const qb: any = {
+          where: jest.fn((sql: string, params: any) => {
+            calls.push({ sql, params });
+            return qb;
+          }),
+          andWhere: jest.fn((sql: any, params: any) => {
+            if (sql?.whereFactory) {
+              const w: any = {
+                where: (inner: string, p: any) => (calls.push({ sql: inner, params: p }), w),
+                orWhere: (inner: string, p: any) => (calls.push({ sql: inner, params: p }), w),
+              };
+              sql.whereFactory(w);
+            } else {
+              calls.push({ sql: String(sql), params });
+            }
+            return qb;
+          }),
+          orderBy: jest.fn(() => qb),
+          take: jest.fn(() => qb),
+          getMany: jest.fn(async () => results.shift()),
+        };
+        return qb;
+      }),
+    };
+    const { service } = makeService({ repo });
+
+    await expect(service.matchByName(actor.organizationId, '100%_Acme')).resolves.toEqual([
+      customer,
+    ]);
+    expect(calls[0].params).toEqual({ tenantId: actor.organizationId });
+    expect(calls[1].params).toEqual({ term: '100%_Acme' });
+    // The part match runs only because the exact one found nothing, and a
+    // typed % or _ is matched literally.
+    expect(calls.find((c) => c.params?.like)?.params.like).toBe('%100\\%\\_Acme%');
+  });
+});
+
 /*
  * The web list sorts on the server now, so every column it lets you sort must
  * map to a real column here, and nothing from the query string may reach SQL.

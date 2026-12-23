@@ -2,18 +2,22 @@
 
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
-import type { ProductTemplateDto, QuoteLineItem } from '@saas/shared';
+import { PERMISSIONS, type ProductTemplateDto, type QuoteLineItem } from '@saas/shared';
 import { api } from '@/lib/api/endpoints';
 import { useLineResolver } from '@/hooks/use-catalog';
+import { useCustomerTooling } from '@/hooks/use-customers';
+import { useCan } from '@/lib/session-context';
 import { ModalShell } from '@/components/ui/modal-shell';
 import { CatalogPicker, type PickerChoice } from './catalog-picker';
-import { TemplateConfigurator } from './template-configurator';
+import { TemplateConfigurator, type ConfiguredLine } from './template-configurator';
 
 interface AddLineFlowProps {
   open: boolean;
   onClose: () => void;
   onAddLines: (lines: QuoteLineItem[]) => void;
   currency?: string;
+  /** The quote's customer: tooling they already own starts ticked. */
+  customerId?: string | null;
 }
 
 /**
@@ -23,8 +27,10 @@ interface AddLineFlowProps {
  * configurator first. Either way the finished line comes back from
  * `/catalog/resolve-lines`, so the browser never invents a price or a cost.
  */
-export function AddLineFlow({ open, onClose, onAddLines, currency }: AddLineFlowProps) {
+export function AddLineFlow({ open, onClose, onAddLines, currency, customerId }: AddLineFlowProps) {
   const [template, setTemplate] = useState<ProductTemplateDto | null>(null);
+  const canReadCustomer = useCan({ permission: PERMISSIONS.CUSTOMER_READ });
+  const { data: ownedTooling } = useCustomerTooling(customerId, open && canReadCustomer);
   const [isLoadingTemplate, setIsLoadingTemplate] = useState(false);
   const { resolve, isResolving } = useLineResolver();
 
@@ -71,7 +77,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency }: AddLineFlow
   );
 
   const handleAddConfigured = useCallback(
-    async (input: { quantity: number; parameters: Record<string, string | number | boolean> }) => {
+    async (input: ConfiguredLine) => {
       if (!template) return;
 
       const resolved = await resolve({
@@ -81,7 +87,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency }: AddLineFlow
             templateId: template.id,
             quantity: input.quantity,
             parameters: input.parameters,
-            toolingAlreadyOwned: [],
+            toolingAlreadyOwned: input.toolingAlreadyOwned,
             discount: 0,
           },
         ],
@@ -105,6 +111,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency }: AddLineFlow
         <TemplateConfigurator
           template={template}
           currency={currency}
+          ownedTooling={ownedTooling ?? []}
           onBack={() => setTemplate(null)}
           onAdd={handleAddConfigured}
           isAdding={isResolving}

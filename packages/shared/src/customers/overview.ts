@@ -52,3 +52,17 @@ export interface CustomerOverviewDto {
     lastOrderedAt: string | null;
   };
 }
+
+/**
+ * A reusable tool (die, foil block, plate) the customer has already paid for.
+ * The quote editor ticks these as owned, so a repeat order is not charged
+ * for them again.
+ */
+export interface CustomerToolingDto {
+  toolingId: string;
+  name: string;
+  /** The accepted quote that charged it, when that quote still exists. */
+  quoteId: string | null;
+  quoteNumber: string | null;
+  createdAt: string;
+}

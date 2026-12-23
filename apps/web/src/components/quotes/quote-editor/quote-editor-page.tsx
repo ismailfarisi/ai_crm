@@ -1274,6 +1274,7 @@ export function QuoteEditorPage({
         onClose={() => setIsAddLineOpen(false)}
         onAddLines={handleAddLines}
         currency={currency}
+        customerId={headerData.customerId}
       />
 
       {/* What a typed, one-off line costs, without building a template */}

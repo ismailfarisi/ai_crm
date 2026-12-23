@@ -281,6 +281,46 @@ describe('QuoteAcceptanceService', () => {
     );
   });
 
+  // A repeat order charged the same die again: nothing remembered it (F28).
+  it('records the reusable tooling an accepted quote charged as the customer’s', async () => {
+    const { service, quotes } = makeService({ customerId: 'cust-1' });
+    const costing = {
+      reusableToolingCharged: jest.fn(async () => ['tool-1']),
+    };
+    (service as any).costing = costing;
+    quotes.manager.query = jest.fn(async () => []);
+    const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);
+
+    await service.accept(token, { name: 'Jo Bloggs' }, undefined);
+
+    expect(costing.reusableToolingCharged).toHaveBeenCalledWith(
+      tenantId,
+      expect.any(Array),
+    );
+    expect(quotes.manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO "customer_tooling"'),
+      [tenantId, 'cust-1', ['tool-1'], 'q1'],
+    );
+  });
+
+  it('records no tooling for a quote with no customer record, and never fails the acceptance', async () => {
+    const free = makeService({ customerId: null });
+    const costing = { reusableToolingCharged: jest.fn() };
+    (free.service as any).costing = costing;
+    await free.service.markAccepted(tenantId, 'q1', 'Jo Bloggs');
+    expect(costing.reusableToolingCharged).not.toHaveBeenCalled();
+
+    const broken = makeService({ customerId: 'cust-1' });
+    (broken.service as any).costing = {
+      reusableToolingCharged: jest.fn(async () => {
+        throw new Error('template gone');
+      }),
+    };
+    await expect(
+      broken.service.markAccepted(tenantId, 'q1', 'Jo Bloggs'),
+    ).resolves.toMatchObject({ acceptedByName: 'Jo Bloggs' });
+  });
+
   it('refuses an expired link', async () => {
     const { service, quote } = makeService();
     const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);

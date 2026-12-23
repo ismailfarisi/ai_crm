@@ -400,7 +400,7 @@ export class QuotesService {
     // What the caller left out comes from the customer record, then the
     // organisation: an API or chat quote with only a customer id used to go
     // out as "General Customer", in USD, due on receipt, with no email.
-    const defaults = await this.defaultsFor(tenantId, payload.customerId);
+    const defaults = await this.newQuoteDefaults(tenantId, payload.customerId);
 
     const fields = {
       tenantId,
@@ -523,7 +523,7 @@ export class QuotesService {
    * caller did not send: the linked customer's record first, then the
    * organisation's base currency. Never a hard-coded currency.
    */
-  private async defaultsFor(
+  async newQuoteDefaults(
     tenantId: string,
     customerId: string | null | undefined,
   ): Promise<{

@@ -26,6 +26,12 @@ describe('QuoteCreateSkill', () => {
   beforeEach(() => {
     quotesService = {
       createQuote: jest.fn(),
+      newQuoteDefaults: jest.fn().mockResolvedValue({
+        customerName: null,
+        customerEmail: null,
+        paymentTerms: null,
+        currency: 'AED',
+      }),
     };
     contactsService = {
       findOrCreateForChannel: jest.fn(),
@@ -177,6 +183,146 @@ describe('QuoteCreateSkill', () => {
     expect(outcome.resultType).toBe('QUOTE');
     expect(outcome.resultId).toBe('quote-uuid-99');
     expect(outcome.reply).toContain('QT-2026-0042');
+  });
+
+  // Chat quotes never linked the customer record, and fell back to USD.
+  describe('the customer record', () => {
+    const lookup = {
+      matchByName: jest.fn(),
+      ownedToolingIds: jest.fn().mockResolvedValue([]),
+    };
+    const linked = (rfq?: unknown) =>
+      new QuoteCreateSkill(
+        quotesService as unknown as QuotesService,
+        contactsService as unknown as ContactsService,
+        rfq as any,
+        lookup,
+      );
+    const slots = {
+      customerQuery: 'example gifts',
+      lines: [{ itemQuery: 'Design', qty: 1, unitPrice: 100 }],
+    };
+
+    beforeEach(() => {
+      lookup.matchByName.mockReset();
+      lookup.ownedToolingIds.mockReset().mockResolvedValue([]);
+    });
+
+    it('links the one customer the name matches', async () => {
+      lookup.matchByName.mockResolvedValue([
+        { id: 'cust-1', companyName: 'Example Gifts LLC', email: 'buyer@example.test' },
+      ]);
+      const res = await linked().resolve(slots, ctx);
+      expect(res).toMatchObject({
+        kind: 'resolved',
+        value: {
+          customerId: 'cust-1',
+          customerName: 'Example Gifts LLC',
+          customerEmail: 'buyer@example.test',
+        },
+      });
+      expect(quotesService.newQuoteDefaults).toHaveBeenCalledWith('org-uuid-1', 'cust-1');
+
+      quotesService.createQuote = jest.fn().mockResolvedValue({
+        id: 'q1',
+        quoteNumber: 'QT-1',
+        customerName: 'Example Gifts LLC',
+        totalAmount: 100,
+        currency: 'AED',
+      } as any);
+      if (res.kind === 'resolved') await linked().execute(res.value, ctx);
+      expect(quotesService.createQuote).toHaveBeenCalledWith(
+        'org-uuid-1',
+        expect.objectContaining({ customerId: 'cust-1', customerEmail: 'buyer@example.test' }),
+      );
+    });
+
+    it('asks which customer when the name matches several', async () => {
+      lookup.matchByName.mockResolvedValue([
+        { id: 'c1', companyName: 'Example Gifts LLC', email: null },
+        { id: 'c2', companyName: 'Example Gifts Trading', email: null },
+      ]);
+      const res = await linked().resolve(slots, ctx);
+      expect(res).toMatchObject({
+        kind: 'question',
+        question: expect.stringContaining('Example Gifts Trading'),
+      });
+    });
+
+    it('keeps the free name, in the organisation currency, when nothing matches', async () => {
+      lookup.matchByName.mockResolvedValue([]);
+      const res = await linked().resolve(slots, ctx);
+      expect(res).toMatchObject({
+        kind: 'resolved',
+        value: { customerName: 'example gifts', currency: 'AED' },
+      });
+      if (res.kind === 'resolved') expect(res.value.customerId).toBeUndefined();
+    });
+
+    it('costs a repeat order with the tooling the customer already owns', async () => {
+      lookup.matchByName.mockResolvedValue([
+        { id: 'cust-1', companyName: 'Example Gifts LLC', email: null },
+      ]);
+      lookup.ownedToolingIds.mockResolvedValue(['11111111-1111-4111-8111-111111111111']);
+      const rfq = {
+        context: jest.fn().mockResolvedValue({
+          playbook: DEFAULT_QUOTING_PLAYBOOK,
+          benchmarks: [],
+        }),
+        costItem: jest.fn().mockResolvedValue({
+          spec: { description: 'Rigid box' },
+          status: 'priced',
+          currency: 'AED',
+          questions: [],
+          assumptions: [],
+          warnings: [],
+          ruleFlags: [],
+          extras: [],
+          item: {
+            id: 'line_1',
+            type: 'product',
+            description: 'Rigid box',
+            quantity: 500,
+            unitPrice: 10,
+            subtotal: 5000,
+            templateId: 'tmpl-1',
+            toolingAlreadyOwned: ['11111111-1111-4111-8111-111111111111'],
+          },
+        }),
+      };
+      const res = await linked(rfq).resolve(
+        {
+          customerQuery: 'Example Gifts',
+          lines: [
+            {
+              itemQuery: 'Rigid box',
+              qty: 500,
+              packaging: {
+                kind: 'rigid_box',
+                description: 'Rigid box',
+                quantity: 500,
+                length_mm: 200,
+                width_mm: 150,
+                height_mm: 50,
+              },
+            },
+          ],
+        },
+        ctx,
+      );
+      expect(rfq.costItem).toHaveBeenCalledWith(
+        'org-uuid-1',
+        expect.anything(),
+        expect.anything(),
+        { toolingAlreadyOwned: ['11111111-1111-4111-8111-111111111111'] },
+      );
+      expect(res).toMatchObject({
+        kind: 'resolved',
+        value: {
+          lines: [{ toolingAlreadyOwned: ['11111111-1111-4111-8111-111111111111'] }],
+        },
+      });
+    });
   });
 
   describe('without a stated price', () => {
