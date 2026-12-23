@@ -252,11 +252,12 @@ export class PurchasingService {
       qb.andWhere('s.is_active = true');
     }
     if (query.search) {
+      const term = likeContains(query.search);
       qb.andWhere(
         new Brackets((w) => {
-          w.where('s.company_name ILIKE :q', { q: likeContains(query.search) })
-            .orWhere('s.contact_name ILIKE :q', { q: likeContains(query.search) })
-            .orWhere('s.email ILIKE :q', { q: likeContains(query.search) });
+          w.where('s.company_name ILIKE :q', { q: term })
+            .orWhere('s.contact_name ILIKE :q', { q: term })
+            .orWhere('s.email ILIKE :q', { q: term });
         }),
       );
     }
@@ -458,11 +459,12 @@ export class PurchasingService {
       });
     }
     if (query.search) {
+      const term = likeContains(query.search);
       qb.andWhere(
         new Brackets((w) => {
-          w.where('po.po_number ILIKE :q', { q: likeContains(query.search) }).orWhere(
+          w.where('po.po_number ILIKE :q', { q: term }).orWhere(
             'po.supplier_name ILIKE :q',
-            { q: likeContains(query.search) },
+            { q: term },
           );
         }),
       );
