@@ -6,6 +6,7 @@ import { In, IsNull, LessThan, MoreThan, Not, Repository } from 'typeorm';
 import {
   PERMISSIONS,
   CHANNEL_CONVERSATION_TTL_MS,
+  CHANNEL_SKILLS,
   type ChannelSkillName,
 } from '@saas/shared';
 import { StaffChannelIdentity } from '../entities/staff-channel-identity.entity';
@@ -37,6 +38,7 @@ import { AiService } from '../../ai/ai.service';
 import { ChannelAgentRunner } from '../agents/channel-agent-runner';
 import type { ChannelAgent } from '../entities/channel-agent.entity';
 import { ChannelAgentService } from './channel-agent.service';
+import { NotificationPreferencesService } from '../../approval-notifications/notification-preferences.service';
 
 export interface ChannelCommandResult {
   handled: boolean;
@@ -87,6 +89,40 @@ const NEGATIVE_REPLIES = new Set([
 
 /** Reserved slot key holding a skill's resolved value between preview and execution. */
 const RESOLVED_KEY = '_resolved';
+
+/** What a plain "approve <number>" or "reject <number>: reason" asks for. */
+export interface PlainQuoteCommand {
+  action: 'APPROVE' | 'REJECT';
+  quoteNumber: string;
+  reason?: string;
+}
+
+/**
+ * Reads the two commands that need no AI: "approve <quote number>" and
+ * "reject <quote number>", the latter optionally followed by a reason
+ * ("reject QT-0001: price too low"). Anything more ("approve the Acme quote
+ * and send it") is left to the AI router. The number is any word with a
+ * digit in it, so an organisation's own numbering works too.
+ */
+export function parsePlainQuoteCommand(
+  message: string,
+): PlainQuoteCommand | null {
+  const match =
+    /^(approve|reject|decline)\s+(?:the\s+)?(?:quote\s+)?(?:no\.?\s*|#\s*)?([A-Za-z0-9][\w/-]*\d[\w/-]*)[.!]?(?:\s*(?:[:,–—-]|\bbecause\b)\s*(.*))?$/i.exec(
+      message.trim(),
+    );
+  if (!match) return null;
+  const action = match[1].toLowerCase() === 'approve' ? 'APPROVE' : 'REJECT';
+  const reason = match[3]?.trim();
+  // Words after an approval may ask for more (sending the invoice), which
+  // only the AI router reads, so that is not a plain command.
+  if (action === 'APPROVE' && reason) return null;
+  return {
+    action,
+    quoteNumber: match[2],
+    ...(reason ? { reason: reason.slice(0, 500) } : {}),
+  };
+}
 
 /**
  * Lets internal staff drive Kerf by texting the org's Telegram/WhatsApp/Email
@@ -272,7 +308,12 @@ export class ChannelCommandService {
     if (live && approval && this.approvalReplies) {
       // An approval notice waits a day, so it must not swallow the person's
       // other commands: anything that is not a YES or NO is a new command.
-      if (parseApprovalReply(message).kind === 'unclear') {
+      // "reject <number>" names a quote of its own; read as a reply it would
+      // reject the notice's item with the number as the reason.
+      if (
+        parseApprovalReply(message).kind === 'unclear' ||
+        parsePlainQuoteCommand(message)
+      ) {
         await this.close(live, 'EXPIRED');
         return this.startFresh(ctx);
       }
@@ -486,13 +527,50 @@ export class ChannelCommandService {
     );
     if (!linked) return null;
 
+    const alerts = await this.turnOnChatAlerts(
+      organizationId,
+      candidate.userId,
+    );
     return {
       handled: true,
       userId: candidate.userId,
       reply: {
-        body: 'This channel is now linked to your Kerf account. Try "approve QT-2026-0004" or "order 500 sheets of 350gsm board from Papertree".',
+        body: `This channel is now linked to your Kerf account. ${alerts}Try "approve <quote number>" or "order 500 sheets of 350gsm board from Papertree".`,
       },
     };
+  }
+
+  /**
+   * Linking a chat is how people ask for approval requests on their phone,
+   * so it turns chat alerts on unless they already chose their own channels.
+   * Returns the sentence that tells them, or nothing when it cannot be done.
+   */
+  private async turnOnChatAlerts(
+    organizationId: string,
+    userId: string,
+  ): Promise<string> {
+    let prefs: NotificationPreferencesService | undefined;
+    try {
+      // The preferences module imports this one, so it is looked up on use.
+      prefs = this.moduleRef?.get(NotificationPreferencesService, {
+        strict: false,
+      });
+    } catch {
+      prefs = undefined;
+    }
+    if (!prefs) return '';
+    try {
+      const result = await prefs.turnOnChatForNewLink(organizationId, userId);
+      if (result === 'OWN_CHOICE') {
+        return 'Approval alerts still go where you chose in your notification settings; add Chat there to get them here. ';
+      }
+      return 'Approval requests and their outcomes will now come here too: reply YES or NO to decide. ';
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Could not turn on chat alerts after linking: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return '';
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -669,7 +747,14 @@ export class ChannelCommandService {
         model = extracted.model;
       } catch (err) {
         if (!(err instanceof AiUnavailableError)) throw err;
-        return this.reply(ctx, this.degradedMessage());
+        // "Which quote?" answered with a bare number needs no model either.
+        const number = /^\S*\d\S*$/.test(ctx.message.trim())
+          ? ctx.message.trim().replace(/[.!]$/, '')
+          : null;
+        if (skill.name !== CHANNEL_SKILLS.QUOTE_APPROVE || !number) {
+          return this.reply(ctx, this.degradedMessage(ctx));
+        }
+        merged = this.mergeSlots(prior, { quoteNumber: number });
       }
     }
 
@@ -680,6 +765,12 @@ export class ChannelCommandService {
     if (!ctx.message) return this.reply(ctx, this.helpMessage(ctx));
     const report = await this.business?.channel(ctx);
     if (report) return { ...this.reply(ctx, report), privateReply: true };
+
+    // "approve <number>" and "reject <number>" need no model: they go
+    // straight to the quote approval skill's own lookup, preview and YES,
+    // so they work when the AI is not set up, down or out of budget.
+    const plain = await this.startPlainQuoteCommand(ctx);
+    if (plain) return plain;
 
     // A skill that needs a file has nothing to do with text alone; offering
     // it would only give the router another way to be wrong. It still shows
@@ -706,7 +797,7 @@ export class ChannelCommandService {
       );
     } catch (err) {
       if (!(err instanceof AiUnavailableError)) throw err;
-      return this.reply(ctx, this.degradedMessage());
+      return this.reply(ctx, this.degradedMessage(ctx));
     }
 
     if (!route.skill) return this.reply(ctx, this.helpMessage(ctx));
@@ -728,7 +819,7 @@ export class ChannelCommandService {
       extracted = await this.router.extract(ctx.message, skill, {}, ctx, agent);
     } catch (err) {
       if (!(err instanceof AiUnavailableError)) throw err;
-      return this.reply(ctx, this.degradedMessage());
+      return this.reply(ctx, this.degradedMessage(ctx));
     }
 
     return this.advance(
@@ -739,6 +830,23 @@ export class ChannelCommandService {
       extracted.model,
       route.confidence,
     );
+  }
+
+  /**
+   * Runs a plain approve/reject command through the quote approval skill,
+   * exactly as if the router had picked it, when this person may use it.
+   * Null when the message is not one, so the caller routes it as usual.
+   */
+  private async startPlainQuoteCommand(
+    ctx: SkillContext,
+  ): Promise<ChannelCommandResult | null> {
+    const command = parsePlainQuoteCommand(ctx.message);
+    if (!command) return null;
+    const skill = this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .find((s) => s.name === CHANNEL_SKILLS.QUOTE_APPROVE);
+    if (!skill) return null;
+    return this.advance(skill, { ...command }, ctx, null, null, 1);
   }
 
   /**
@@ -783,7 +891,7 @@ export class ChannelCommandService {
         }
       } catch (err) {
         if (!(err instanceof AiUnavailableError)) throw err;
-        return this.reply(ctx, this.degradedMessage());
+        return this.reply(ctx, this.degradedMessage(ctx));
       }
       const routed = route.skill
         ? this.registry.byName(route.skill)
@@ -812,7 +920,7 @@ export class ChannelCommandService {
         model = extracted.model;
       } catch (err) {
         if (!(err instanceof AiUnavailableError)) throw err;
-        return this.reply(ctx, this.degradedMessage());
+        return this.reply(ctx, this.degradedMessage(ctx));
       }
     }
     return this.advance(skill, slots, ctx, null, model, confidence);
@@ -1071,8 +1179,19 @@ export class ChannelCommandService {
     return merged;
   }
 
-  private degradedMessage(): string {
-    return 'AI parsing isn\'t available right now — please send the exact instruction, e.g. "approve QT-2026-0004".';
+  /** Lists only what still works with the AI unavailable, for this person. */
+  private degradedMessage(ctx: SkillContext): string {
+    const canDecideQuotes = this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .some((s) => s.name === CHANNEL_SKILLS.QUOTE_APPROVE);
+    const lines = [
+      'The AI isn’t available right now, so I can only take these exact commands:',
+      ...(canDecideQuotes
+        ? ['• approve <quote number>', '• reject <quote number>: reason']
+        : []),
+      '• YES or NO in reply to an approval request',
+    ];
+    return lines.join('\n');
   }
 
   /** Only ever lists capabilities this user actually holds. */

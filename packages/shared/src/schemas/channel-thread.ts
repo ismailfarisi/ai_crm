@@ -18,6 +18,7 @@ export const ChannelHandoverReasonEnum = z.enum([
   'NO_AGENT',
   'LOW_CONFIDENCE',
   'ERROR',
+  'AI_UNAVAILABLE',
   'STAFF_REPLIED',
   'STAFF_TOOK_OVER',
 ]);
@@ -30,6 +31,7 @@ export const CHANNEL_HANDOVER_REASON_LABELS: Record<ChannelHandoverReason, strin
   NO_AGENT: 'No AI rule covers this request',
   LOW_CONFIDENCE: 'The AI was not sure what the customer wants',
   ERROR: 'The AI failed on this message',
+  AI_UNAVAILABLE: 'The AI is not available (not set up, out of budget or not responding)',
   STAFF_REPLIED: 'A member of staff replied',
   STAFF_TOOK_OVER: 'A member of staff took over',
 };

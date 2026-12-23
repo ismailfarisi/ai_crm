@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
   Get,
   Param,
@@ -16,8 +17,11 @@ import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ATTACHMENT_MAX_BYTES,
   BILL_CAPTURE_MAX_BYTES,
+  createExpenseClaimSchema,
   isBillCaptureContentType,
   PERMISSIONS,
+  signalExpenseClaimSchema,
+  updateExpenseClaimSchema,
   type ExpenseTaxOptionsDto,
 } from '@saas/shared';
 import type { UploadedFileLike } from '../storage/storage.types';
@@ -27,6 +31,7 @@ import {
   RequirePermissions,
 } from '@/common/decorators';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
+import { zodBody } from '@/common/pipes/zod-validation.pipe';
 import { JwtAuthGuard } from '@/modules/auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '@/modules/rbac/guards/permissions.guard';
 import { ExpensesService } from './expenses.service';
@@ -71,7 +76,7 @@ export class ExpensesController {
   })
   async create(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreateExpenseClaimDto,
+    @Body(zodBody(createExpenseClaimSchema)) dto: CreateExpenseClaimDto,
   ): Promise<ExpenseClaim> {
     // A new claim has no attachments yet; its receipt is uploaded after.
     await this.receipts.assertReceiptUrl(
@@ -154,8 +159,19 @@ export class ExpensesController {
   async update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateExpenseClaimDto,
+    @Body(zodBody(updateExpenseClaimSchema)) dto: UpdateExpenseClaimDto,
   ): Promise<ExpenseClaim> {
+    // A claimant edits their own claims; someone who approves claims can
+    // correct anyone's.
+    const claim = await this.expensesService.findById(user.organizationId, id);
+    if (
+      claim.employeeId !== user.id &&
+      !user.permissions.includes(PERMISSIONS.EXPENSE_APPROVE)
+    ) {
+      throw new ForbiddenException(
+        'You can only edit your own expense claims.',
+      );
+    }
     await this.receipts.assertReceiptUrl(
       user.organizationId,
       id,
@@ -196,8 +212,9 @@ export class ExpensesController {
   async signal(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: SignalExpenseDto,
+    @Body(zodBody(signalExpenseClaimSchema)) dto: SignalExpenseDto,
   ): Promise<ExpenseClaim> {
-    return this.expensesService.sendSignal(user.organizationId, id, dto);
+    // The approver is the person signed in, never a name in the body.
+    return this.expensesService.sendSignal(user.organizationId, id, dto, user);
   }
 }

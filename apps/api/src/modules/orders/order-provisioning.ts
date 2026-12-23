@@ -3,6 +3,8 @@ import { In, type DataSource, type EntityManager } from 'typeorm';
 import {
   allocateStageAmounts,
   calculateInvoiceDueDate,
+  calculateQuoteTotals,
+  stageGoodsItems,
   DEFAULT_BILLING_SCHEDULE,
   LEDGER_ROLES,
   quoteLineSubtotal,
@@ -26,6 +28,7 @@ import { TaxCode } from '../tax/entities/tax.entity';
 import { fxRateFor } from '../finance/fx';
 import { Quote } from '../quotes/entities/quote.entity';
 import { Invoice, InvoiceStatus } from '../quotes/entities/invoice.entity';
+import { DeliveryNote } from '../credits/entities/credit-note.entity';
 import {
   BillingScheduleLine,
   SalesOrder,
@@ -237,7 +240,11 @@ export async function raiseStageInvoice(
   );
 }
 
-async function raiseStageInvoiceInTransaction(
+/**
+ * The same, inside a transaction the caller holds — a dispatch that completes
+ * the order raises its balance in the dispatch's own transaction.
+ */
+export async function raiseStageInvoiceInTransaction(
   manager: EntityManager,
   ledger: LedgerLines,
   tenantId: string,
@@ -308,28 +315,74 @@ async function raiseStageInvoiceInTransaction(
   // the journal credits to sales. New stages are stored that way; one stored
   // by an older split can be out (by the discount on a fixed deposit, or by a
   // cent), and is put right here rather than printed as it was stored.
-  const net = round2(Number(stage.totalAmount) - Number(stage.taxAmount));
+  let total = Number(stage.totalAmount);
+  let tax = Number(stage.taxAmount);
+  let discount = Number(stage.discountAmount);
+  let goods = stripLineCosts(
+    (quote.items ?? []).filter((i) => (i.type ?? 'product') === 'product'),
+  );
+  let shortNote: string | null = null;
+
+  // The balance bills what was delivered. Once goods have gone out on
+  // delivery notes and some of the order never did, billing the schedule's
+  // balance as agreed would charge for goods the customer never received.
+  // (Nothing has shipped when a stage raised on acceptance is.)
+  if (stage.kind === 'FINAL' && stage.trigger !== 'ON_APPROVAL') {
+    const short = await undeliveredGoods(manager, order.id, goods);
+    if (short) {
+      const less = calculateQuoteTotals(short.undelivered);
+      const lessNet = round2(less.subtotalAmount);
+      const lessTax = round2(less.taxAmount);
+      const lessTotal = round2(lessNet + lessTax);
+      total = round2(total - lessTotal);
+      tax = round2(tax - lessTax);
+      if (!(total > 0) || tax < 0 || tax > total) {
+        throw new BadRequestException(
+          `Only part of ${order.orderNumber} has been delivered, and what was billed before already covers it. Deliver the rest, or credit the undelivered goods, before raising "${stage.label}".`,
+        );
+      }
+      discount = Math.max(0, round2(discount - round2(less.discountAmount)));
+      goods = short.delivered;
+      shortNote = `Billed for the goods delivered (${short.summary}). ${order.currency} ${lessTotal.toFixed(2)} incl. tax for goods not delivered is not billed.`;
+    }
+  }
+  const net = round2(total - tax);
+
+  const listed =
+    stageCount > 1 || shortNote
+      ? (stageGoodsItems(goods, net, stage) ??
+        stageInvoiceItems(stage, net, tax, order.quoteNumber))
+      : withLineSubtotals(stripLineCosts(quote.items ?? []));
 
   const invoice = await issueInvoice(manager, ledger, tenantId, {
     order,
-    items:
-      stageCount > 1
-        ? stageInvoiceItems(stage, net, order.quoteNumber)
-        : withLineSubtotals(stripLineCosts(quote.items ?? [])),
+    items: listed,
     subtotalAmount: net,
-    discountAmount: stage.discountAmount,
-    taxAmount: stage.taxAmount,
-    totalAmount: stage.totalAmount,
-    taxBreakdown: scaleBreakdown(breakdownForItems(quote.items ?? []), {
-      net,
-      tax: stage.taxAmount,
-    }),
+    discountAmount: discount,
+    taxAmount: tax,
+    totalAmount: total,
+    taxBreakdown: scaleBreakdown(
+      breakdownForItems(shortNote ? goods : (quote.items ?? [])),
+      { net, tax },
+    ),
     billingScheduleLineId: stage.id,
     deliveryNoteId: null,
     stageLabel: stageCount > 1 ? stage.label : null,
-    notes: quote.notes,
+    notes: [quote.notes, shortNote].filter(Boolean).join('\n\n') || null,
+    // A deposit (or any part billed on acceptance, ahead of the rest) is
+    // paid before the work starts, not on the customer's usual terms for
+    // goods already received. An order billed in full on acceptance keeps
+    // the customer's terms, as before.
+    paymentTerms:
+      stage.kind === 'DEPOSIT' ||
+      (stageCount > 1 && stage.trigger === 'ON_APPROVAL')
+        ? 'immediate'
+        : undefined,
   });
 
+  stage.totalAmount = total;
+  stage.taxAmount = tax;
+  stage.discountAmount = discount;
   stage.subtotalAmount = net;
   stage.invoiceId = invoice.id;
   stage.invoicedAt = invoice.issuedAt ?? new Date();
@@ -373,6 +426,8 @@ export async function issueInvoice(
     deliveryNoteId: string | null;
     stageLabel: string | null;
     notes: string | null;
+    /** Terms for this invoice when they differ from the order's (a deposit is due on issue). */
+    paymentTerms?: string;
   },
 ): Promise<Invoice> {
   const invoices = manager.getRepository(Invoice);
@@ -416,8 +471,11 @@ export async function issueInvoice(
       taxBreakdown: p.taxBreakdown,
       fxRate,
       status: InvoiceStatus.ISSUED,
-      paymentTerms: p.order.paymentTerms,
-      dueDate: calculateInvoiceDueDate(issuedAt, p.order.paymentTerms),
+      paymentTerms: p.paymentTerms ?? p.order.paymentTerms,
+      dueDate: calculateInvoiceDueDate(
+        issuedAt,
+        p.paymentTerms ?? p.order.paymentTerms,
+      ),
       notes,
     }),
   );
@@ -564,13 +622,63 @@ export async function invoicesForOrder(
     .find({ where: { salesOrderId }, order: { issuedAt: 'ASC' } });
 }
 
-/** A part invoice bills a share of the job, not a share of every line. */
+/**
+ * Goods the order has delivered and not delivered, once anything has gone out
+ * on a delivery note; null when nothing has shipped yet (a balance can be
+ * billed before delivery if that is what was agreed) or everything has.
+ */
+async function undeliveredGoods(
+  manager: EntityManager,
+  salesOrderId: string,
+  goods: QuoteLineItem[],
+): Promise<{
+  delivered: QuoteLineItem[];
+  undelivered: QuoteLineItem[];
+  summary: string;
+} | null> {
+  const shipped = await manager
+    .getRepository(DeliveryNote)
+    .count({ where: { salesOrderId, status: 'DISPATCHED' } });
+  if (!shipped) return null;
+  const lines = await manager
+    .getRepository(SalesOrderLine)
+    .find({ where: { salesOrderId }, order: { sequence: 'ASC' } });
+  const delivered: QuoteLineItem[] = [];
+  const undelivered: QuoteLineItem[] = [];
+  const summary: string[] = [];
+  goods.forEach((item, index) => {
+    const line =
+      (item.id && lines.find((l) => l.quoteLineId === item.id)) ||
+      lines.find((l) => l.sequence === index + 1);
+    const ordered = Number(item.quantity) || 0;
+    const got = line
+      ? Math.min(ordered, Number(line.qtyFulfilled) || 0)
+      : ordered;
+    const missing = round4(ordered - got);
+    delivered.push({ ...item, quantity: got });
+    if (missing > 0) {
+      undelivered.push({ ...item, quantity: missing });
+      summary.push(`${item.description || 'Item'}: ${got} of ${ordered}`);
+    }
+  });
+  if (!undelivered.length) return null;
+  return {
+    delivered: withLineSubtotals(delivered),
+    undelivered,
+    summary: summary.join('; '),
+  };
+}
+
+/**
+ * One line for the stage, when there are no priced goods to show it as a
+ * share of.
+ */
 function stageInvoiceItems(
   stage: BillingScheduleLine,
   subtotal: number,
+  tax: number,
   quoteNumber: string | null,
 ): QuoteLineItem[] {
-  const tax = Number(stage.taxAmount);
   return [
     {
       id: `stage-${stage.sequence}`,
@@ -586,6 +694,7 @@ function stageInvoiceItems(
 }
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 
 const isUuid = (v: unknown): v is string =>
   typeof v === 'string' &&

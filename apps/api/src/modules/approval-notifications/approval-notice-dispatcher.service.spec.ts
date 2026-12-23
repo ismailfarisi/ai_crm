@@ -11,6 +11,10 @@ function harness(opts: {
   holders?: string[];
   itemPending?: boolean;
   deferred?: Array<Record<string, unknown>>;
+  /** Users who hold quote:view_cost. */
+  costViewers?: string[];
+  /** The quote's lines, for its margin. */
+  quoteItems?: unknown[];
 }) {
   const request = {
     id: 'req-1',
@@ -32,6 +36,7 @@ function harness(opts: {
   } as ApprovalRequest;
   const claimed = new Set<string>();
   const bell: string[] = [];
+  const bellBodies: Record<string, string> = {};
   const mail = { sendMail: jest.fn().mockResolvedValue(undefined) };
   const query = jest.fn(async (sql: string, params: unknown[] = []) => {
     if (sql.includes('WHERE "status" = \'DEFERRED\''))
@@ -42,6 +47,14 @@ function harness(opts: {
       claimed.add(key);
       return [{ id: key }];
     }
+    if (sql.includes('AND u."id" = $3')) {
+      return (opts.costViewers ?? []).includes(params[2] as string)
+        ? [{ id: params[2] }]
+        : [];
+    }
+    if (sql.includes('SELECT "items" FROM "quotes"')) {
+      return [{ items: opts.quoteItems ?? [] }];
+    }
     if (sql.includes('FROM "users" u')) {
       return (opts.holders ?? []).map((id) => ({ id }));
     }
@@ -50,6 +63,7 @@ function harness(opts: {
       return [{ email: `${String(params[0])}@x.test` }];
     if (sql.includes('INSERT INTO "notifications"')) {
       bell.push(params[1] as string);
+      bellBodies[params[1] as string] = params[4] as string;
       return [];
     }
     if (/"quotes"|assistant_turns|automation_approvals/.test(sql))
@@ -93,10 +107,44 @@ function harness(opts: {
       eventType,
       payload: { requestId: 'req-1' },
     }) as never;
-  return { service, mail, bell, manager, notifications, message };
+  return { service, mail, bell, bellBodies, manager, notifications, message };
 }
 
 describe('ApprovalNoticeDispatcherService', () => {
+  const costedLine = {
+    id: 'l1',
+    description: 'Rigid boxes',
+    quantity: 100,
+    unitPrice: 1,
+    discount: 0,
+    taxRate: 0,
+    subtotal: 100,
+    cost: { totalCost: 75 },
+  };
+
+  it('shows the margin only to an approver who may see cost', async () => {
+    const h = harness({
+      request: {},
+      holders: ['a1', 'a2'],
+      costViewers: ['a1'],
+      quoteItems: [costedLine],
+    });
+    await h.service.handle(h.message('approval.requested'));
+    expect(h.bellBodies.a1).toBe('100.00 AED · margin 25.0%');
+    expect(h.bellBodies.a2).toBe('100.00 AED');
+  });
+
+  it('leaves the margin out when a line has no cost', async () => {
+    const h = harness({
+      request: {},
+      holders: ['a1'],
+      costViewers: ['a1'],
+      quoteItems: [costedLine, { ...costedLine, id: 'l2', cost: undefined }],
+    });
+    await h.service.handle(h.message('approval.requested'));
+    expect(h.bellBodies.a1).toBe('100.00 AED');
+  });
+
   it('tells every approver by bell and email, never the requester', async () => {
     const h = harness({ request: {}, holders: ['requester', 'a1', 'a2'] });
     await h.service.handle(h.message('approval.requested'));

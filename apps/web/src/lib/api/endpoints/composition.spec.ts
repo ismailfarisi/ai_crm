@@ -77,7 +77,7 @@ const API_SECTIONS = [
 ];
 
 const QUERY_KEYS = [
-  'session', 'contacts', 'contact', 'contactStats', 'customers', 'customer', 'customerOverview', 'imports',
+  'session', 'contacts', 'contact', 'contactStats', 'customers', 'customer', 'customerOverview', 'customerTooling', 'imports',
   'roles', 'role', 'permissionCatalog', 'users', 'teams', 'invitations',
   'quotes', 'quote', 'invoices', 'invoice', 'invoicePayments', 'catalogItems',
   'catalogItemsAll', 'catalogMaterials',

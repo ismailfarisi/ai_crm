@@ -53,6 +53,7 @@ const SOURCE_PARAMETERS: TemplateParameter[] = [
     type: 'ENUM',
     options: ['make in-house', 'buy from factory'],
     defaultValue: 'make in-house',
+    internal: true,
     help: 'Buying from a factory replaces the in-house materials and routing with the supplier price.',
   },
   {
@@ -64,6 +65,7 @@ const SOURCE_PARAMETERS: TemplateParameter[] = [
     min: 0,
     max: 100000,
     help: 'What the factory charges you for one piece, landed at their door.',
+    internal: true,
   },
   {
     key: 'freight_per_order',
@@ -74,6 +76,7 @@ const SOURCE_PARAMETERS: TemplateParameter[] = [
     min: 0,
     max: 10000000,
     help: 'Shipping, customs and clearing for the whole order, not per piece.',
+    internal: true,
   },
 ];
 

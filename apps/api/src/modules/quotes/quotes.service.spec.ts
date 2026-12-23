@@ -93,7 +93,7 @@ describe('QuotesService', () => {
         }),
         where: jest.fn(() => qb),
         andWhere: jest.fn(() => qb),
-        getOne: jest.fn(() => quoteRepo.findOne!({} as any)),
+        getOne: jest.fn(() => quoteRepo.findOne!({})),
       };
       return qb;
     }) as any;
@@ -145,6 +145,9 @@ describe('QuotesService', () => {
     // Default: lines pass through unchanged and nothing breaches policy, so
     // the existing expectations still describe the same behaviour.
     costingService = {
+      getPolicy: jest
+        .fn()
+        .mockResolvedValue({ defaultBillingPreset: 'full' } as any),
       recostLines: jest.fn().mockImplementation(async (_tenantId, items) => ({
         items,
         totals: calculateQuoteTotals(items),
@@ -218,7 +221,7 @@ describe('QuotesService', () => {
       orgRepo as unknown as Repository<Organization>,
       documentTemplatesService as unknown as DocumentTemplatesService,
       pdfRenderer as unknown as DocumentPdfRendererService,
-      eventBus as any,
+      eventBus,
     );
   });
 
@@ -302,6 +305,82 @@ describe('QuotesService', () => {
       );
 
       expect(result.workflowId).toBe(`quote-${quoteId}`);
+    });
+
+    // An API or chat quote with only a customer id used to go out as
+    // "General Customer", in USD, due on receipt, with no email to send to.
+    it('fills what the caller left out from the customer record and the organisation', async () => {
+      const customer = {
+        id: '33333333-3333-3333-3333-333333333333',
+        tenantId,
+        companyName: 'Example Gifts LLC',
+        email: 'buyer@example-gifts.test',
+        paymentTermsDays: 45,
+        currency: null,
+      };
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'Customer'
+          ? { findOne: jest.fn().mockResolvedValue(customer) }
+          : quoteRepo,
+      );
+      (orgRepo.findOne as jest.Mock).mockResolvedValue({
+        id: tenantId,
+        baseCurrency: 'AED',
+      });
+
+      await service.createQuote(tenantId, {
+        title: 'Repeat order',
+        customerId: customer.id,
+        items: sampleItems,
+      });
+
+      expect(quoteRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: customer.id,
+          customerName: 'Example Gifts LLC',
+          customerEmail: 'buyer@example-gifts.test',
+          paymentTerms: 'net_45',
+          currency: 'AED',
+        }),
+      );
+    });
+
+    it("prefers the customer's own currency, and never defaults to USD", async () => {
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'Customer'
+          ? {
+              findOne: jest.fn().mockResolvedValue({
+                id: 'c1',
+                companyName: 'Example Euro GmbH',
+                currency: 'EUR',
+                paymentTermsDays: null,
+              }),
+            }
+          : quoteRepo,
+      );
+      await service.createQuote(tenantId, {
+        title: 'Euro job',
+        customerId: 'c1',
+        items: sampleItems,
+      });
+      expect(quoteRepo.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currency: 'EUR', paymentTerms: 'immediate' }),
+      );
+
+      (orgRepo.findOne as jest.Mock).mockResolvedValue({
+        id: tenantId,
+        baseCurrency: 'SAR',
+      });
+      await service.createQuote(tenantId, {
+        title: 'No customer',
+        items: sampleItems,
+      });
+      expect(quoteRepo.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          currency: 'SAR',
+          customerName: 'General Customer',
+        }),
+      );
     });
 
     // The editor sends each line's subtotal; a chat skill, an agent or a
@@ -488,7 +567,7 @@ describe('QuotesService', () => {
           orgRepo as unknown as Repository<Organization>,
           documentTemplatesService as unknown as DocumentTemplatesService,
           pdfRenderer as unknown as DocumentPdfRendererService,
-          eventBus as any,
+          eventBus,
           undefined,
           undefined,
           { draftFromText } as any,
@@ -653,6 +732,50 @@ describe('QuotesService', () => {
         expect(saved.currency).toBe('AED');
         expect(saved.items).toHaveLength(1);
         expect(saved.reviewNotes).toContain('"Tray" is costed in USD');
+      });
+    });
+
+    describe("the organisation's default billing schedule (F22)", () => {
+      it('starts a quote sent without a schedule with the default', async () => {
+        costingService.getPolicy.mockResolvedValue({
+          defaultBillingPreset: 'deposit-50-delivery',
+        });
+        await service.createQuote(tenantId, {
+          title: 'Chat quote',
+          items: sampleItems,
+        });
+        const saved = quoteRepo.create.mock.calls.at(-1)[0];
+        expect(
+          saved.billingSchedule.map((s: any) => [s.kind, s.percent, s.trigger]),
+        ).toEqual([
+          ['DEPOSIT', 50, 'ON_APPROVAL'],
+          ['FINAL', 50, 'ON_FINAL_DELIVERY'],
+        ]);
+      });
+
+      it('keeps a schedule the caller chose, "in full" (null) included, and changes nothing for "full"', async () => {
+        costingService.getPolicy.mockResolvedValue({
+          defaultBillingPreset: 'deposit-50-delivery',
+        });
+        await service.createQuote(tenantId, {
+          title: 'Editor quote',
+          items: sampleItems,
+          billingSchedule: null,
+        });
+        expect(
+          quoteRepo.create.mock.calls.at(-1)[0].billingSchedule,
+        ).toBeNull();
+
+        costingService.getPolicy.mockResolvedValue({
+          defaultBillingPreset: 'full',
+        });
+        await service.createQuote(tenantId, {
+          title: 'API quote',
+          items: sampleItems,
+        });
+        expect(
+          quoteRepo.create.mock.calls.at(-1)[0].billingSchedule,
+        ).toBeNull();
       });
     });
   });
@@ -925,7 +1048,7 @@ describe('QuotesService', () => {
         });
 
         await expect(
-          service.updateQuote(tenantId, quoteId, { status } as any),
+          service.updateQuote(tenantId, quoteId, { status }),
         ).rejects.toBeInstanceOf(BadRequestException);
         expect(quoteRepo.save).not.toHaveBeenCalled();
       },
@@ -942,8 +1065,150 @@ describe('QuotesService', () => {
       await expect(
         service.updateQuote(tenantId, quoteId, {
           status: QuoteStatus.DRAFT,
-        } as any),
+        }),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  /**
+   * An approval covers the terms that were approved. Changing them on an
+   * approved quote used to leave it APPROVED, so it could be sent at prices
+   * nobody signed off.
+   */
+  describe('changing an approved quote', () => {
+    const line = (unitPrice: number): QuoteLineItem => ({
+      id: 'line-1',
+      type: 'product',
+      description: 'Printed carton',
+      quantity: 100,
+      unitPrice,
+      discount: 0,
+      taxRate: 0,
+    });
+    const approved = () =>
+      ({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0007',
+        customerName: 'Example Trading',
+        currency: 'AED',
+        status: QuoteStatus.APPROVED,
+        items: [line(10)],
+        totalAmount: 1000,
+        acceptedAt: null,
+        supersededAt: null,
+        acceptanceTokenHash: 'hash',
+      }) as unknown as Quote;
+    let approvalNotifier: { requested: jest.Mock; decided: jest.Mock };
+
+    beforeEach(() => {
+      approvalNotifier = {
+        requested: jest.fn().mockResolvedValue(undefined),
+        decided: jest.fn().mockResolvedValue(undefined),
+      };
+      (service as any).approvalNotifier = approvalNotifier;
+      quoteRepo.findOne = jest.fn().mockResolvedValue(approved());
+    });
+
+    it('goes back to draft when the editor can approve it themselves', async () => {
+      const saved = await service.updateQuote(
+        tenantId,
+        quoteId,
+        { items: [line(6)], status: QuoteStatus.APPROVED },
+        'manager-1',
+      );
+
+      expect(saved.status).toBe(QuoteStatus.DRAFT);
+      expect(saved.acceptanceTokenHash).toBeNull();
+      expect(approvalNotifier.requested).not.toHaveBeenCalled();
+    });
+
+    it('goes to the approvers when the editor cannot approve', async () => {
+      (rbacService.resolveAccess as jest.Mock).mockResolvedValue({
+        permissions: [PERMISSIONS.QUOTE_UPDATE],
+      });
+
+      const saved = await service.updateQuote(
+        tenantId,
+        quoteId,
+        { items: [line(6)] },
+        'member-1',
+      );
+
+      expect(saved.status).toBe(QuoteStatus.AWAITING_APPROVAL);
+      expect(approvalNotifier.requested).toHaveBeenCalledWith(
+        expect.objectContaining({ itemType: 'QUOTE', itemId: quoteId }),
+        expect.anything(),
+      );
+    });
+
+    it('goes to the approvers when no person made the change', async () => {
+      const saved = await service.updateQuote(tenantId, quoteId, {
+        currency: 'USD',
+      });
+      expect(saved.status).toBe(QuoteStatus.AWAITING_APPROVAL);
+      expect(approvalNotifier.requested).toHaveBeenCalled();
+    });
+
+    it('stays approved when the save changes nothing commercial', async () => {
+      const saved = await service.updateQuote(
+        tenantId,
+        quoteId,
+        { title: 'Cartons, run 2', items: [line(10)] },
+        'manager-1',
+      );
+      expect(saved.status).toBe(QuoteStatus.APPROVED);
+      expect(approvalNotifier.requested).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reviseQuote', () => {
+    const original = () =>
+      ({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0009',
+        version: 1,
+        status: QuoteStatus.APPROVED,
+        validUntil: new Date('2026-01-15T00:00:00Z'),
+        items: [],
+        supersededAt: null,
+      }) as unknown as Quote;
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-23T08:00:00Z') });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('gives the revision a fresh validity from today, not the old date', async () => {
+      quoteRepo.findOne = jest.fn().mockResolvedValue(original());
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'CostingPolicy'
+          ? { findOne: jest.fn().mockResolvedValue(null) }
+          : quoteRepo,
+      );
+
+      const revision = await service.reviseQuote(tenantId, quoteId);
+
+      expect(revision.validUntil).toEqual(new Date('2027-01-22T00:00:00Z'));
+      expect(revision.status).toBe(QuoteStatus.DRAFT);
+    });
+
+    it("uses the shop's reply-terms validity when it has set one", async () => {
+      quoteRepo.findOne = jest.fn().mockResolvedValue(original());
+      (quoteRepo.manager as any).getRepository = jest.fn((entity: any) =>
+        entity?.name === 'CostingPolicy'
+          ? {
+              findOne: jest.fn().mockResolvedValue({
+                quotingPlaybook: { replyTerms: { validityDays: 15 } },
+              }),
+            }
+          : quoteRepo,
+      );
+
+      const revision = await service.reviseQuote(tenantId, quoteId);
+
+      expect(revision.validUntil).toEqual(new Date('2027-01-07T00:00:00Z'));
     });
   });
 
@@ -1242,9 +1507,7 @@ describe('QuotesService', () => {
             },
           ],
         ])('waits when the quote is %s', async (_label, overrides) => {
-          quoteRepo.findOne = jest
-            .fn()
-            .mockResolvedValue(pending(overrides as Partial<Quote>));
+          quoteRepo.findOne = jest.fn().mockResolvedValue(pending(overrides));
 
           await expect(
             service.provisionAcceptedQuote(tenantId, quoteId),
@@ -1292,6 +1555,50 @@ describe('QuotesService', () => {
             'APPROVE',
             undefined,
             actorId,
+          );
+          expect(res.status).toBe(QuoteStatus.APPROVED);
+        });
+
+        // With the policy not enforced the same problem is a warning: it is
+        // reported, and anyone with quote:approve may still approve.
+        it('reports a warning but does not block when the policy is not enforced', async () => {
+          (costingService.recostLines as jest.Mock).mockImplementation(
+            async (_t: string, items: QuoteLineItem[]) => ({
+              items,
+              totals: calculateQuoteTotals(items),
+              violations: [
+                {
+                  code: 'MARGIN_BELOW_FLOOR',
+                  message: 'Margin is 4.0%, below the 20.0% floor',
+                  actual: 0.04,
+                  limit: 0.2,
+                  blocking: false,
+                },
+              ],
+              staleLineIds: [],
+              movedLineIds: [],
+              templatePrices: {},
+            }),
+          );
+          (rbacService.resolveAccess as jest.Mock).mockResolvedValue({
+            permissions: [PERMISSIONS.QUOTE_APPROVE],
+          });
+
+          const preview = await service.evaluateQuote(tenantId, quoteId);
+          expect(preview.violations).toEqual([
+            expect.objectContaining({
+              code: 'MARGIN_BELOW_FLOOR',
+              blocking: false,
+            }),
+          ]);
+
+          const res = await service.sendSignal(
+            tenantId,
+            quoteId,
+            'APPROVE',
+            undefined,
+            actorId,
+            { automated: true },
           );
           expect(res.status).toBe(QuoteStatus.APPROVED);
         });
@@ -1446,6 +1753,125 @@ describe('QuotesService', () => {
       expect(result.filename).toBe('QT-2026-0001.pdf');
     });
 
+    it("prints a catalog SKU but never a template's internal key, and the playbook terms when the quote has none", async () => {
+      const playbookTerms = {
+        sampleLeadTime: '5 working days',
+        productionLeadTime: '15 working days',
+        payment: '50% advance, balance on delivery',
+        validityDays: 15,
+        taxNote: '',
+        deliveryNote: '',
+      };
+      (quoteRepo.manager as any).getRepository = jest.fn(() => ({
+        findOne: jest.fn().mockResolvedValue({
+          quotingPlaybook: { replyTerms: playbookTerms },
+        }),
+      }));
+      quoteRepo.findOne = jest.fn().mockResolvedValue({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0003',
+        customerName: 'Harbour Candles LLC',
+        status: QuoteStatus.APPROVED,
+        items: [
+          {
+            description: 'Rigid gift box (200 × 150 × 80mm, matt)',
+            sku: 'rigid-box',
+            templateId: 'tmpl-1',
+            quantity: 1000,
+            unitPrice: 9.5,
+          },
+          {
+            description: 'Tissue paper, printed',
+            sku: 'TIS-PRT-50',
+            catalogItemId: 'cat-1',
+            quantity: 1000,
+            unitPrice: 0.4,
+          },
+        ],
+        subtotalAmount: 9900,
+        discountAmount: 0,
+        taxAmount: 0,
+        totalAmount: 9900,
+        currency: 'AED',
+        notes: null,
+        termsAndConditions: null,
+        createdAt: new Date('2026-01-01'),
+      });
+
+      await service.getPdf(tenantId, quoteId);
+
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.items.map((i: { code?: string }) => i.code)).toEqual([
+        undefined,
+        'TIS-PRT-50',
+      ]);
+      expect(doc.notes).toContain('Payment: 50% advance, balance on delivery.');
+      expect(doc.notes).toContain('Production: 15 working days.');
+    });
+
+    it("keeps the quote's own terms over the playbook's", async () => {
+      (quoteRepo.manager as any).getRepository = jest.fn(() => ({
+        findOne: jest.fn().mockResolvedValue({
+          quotingPlaybook: {
+            replyTerms: {
+              sampleLeadTime: 'x',
+              productionLeadTime: 'y',
+              payment: 'z',
+              validityDays: 1,
+              taxNote: '',
+              deliveryNote: '',
+            },
+          },
+        }),
+      }));
+      quoteRepo.findOne = jest.fn().mockResolvedValue({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0004',
+        customerName: 'Harbour Candles LLC',
+        status: QuoteStatus.DRAFT,
+        items: [],
+        subtotalAmount: 0,
+        discountAmount: 0,
+        taxAmount: 0,
+        totalAmount: 0,
+        currency: 'AED',
+        termsAndConditions: 'Full payment in advance.',
+        createdAt: new Date('2026-01-01'),
+      });
+
+      await service.getPdf(tenantId, quoteId);
+
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.notes).toBe('Full payment in advance.');
+    });
+
+    it('prints no terms when the shop never set playbook terms', async () => {
+      (quoteRepo.manager as any).getRepository = jest.fn(() => ({
+        findOne: jest.fn().mockResolvedValue({ quotingPlaybook: null }),
+      }));
+      quoteRepo.findOne = jest.fn().mockResolvedValue({
+        id: quoteId,
+        tenantId,
+        quoteNumber: 'QT-2026-0005',
+        customerName: 'Harbour Candles LLC',
+        status: QuoteStatus.DRAFT,
+        items: [],
+        subtotalAmount: 0,
+        discountAmount: 0,
+        taxAmount: 0,
+        totalAmount: 0,
+        currency: 'AED',
+        createdAt: new Date('2026-01-01'),
+      });
+
+      await service.getPdf(tenantId, quoteId);
+
+      const doc = (pdfRenderer.render as jest.Mock).mock.calls.at(-1)[0];
+      expect(doc.notes).toBeUndefined();
+    });
+
     it('prints the emirate once when it is also the city', async () => {
       orgRepo.findOne = jest.fn().mockResolvedValue({
         id: tenantId,
@@ -1468,7 +1894,7 @@ describe('QuotesService', () => {
         totalAmount: 0,
         currency: 'AED',
         createdAt: new Date('2026-01-01'),
-      } as unknown as Quote);
+      });
 
       await service.getPdf(tenantId, quoteId);
 

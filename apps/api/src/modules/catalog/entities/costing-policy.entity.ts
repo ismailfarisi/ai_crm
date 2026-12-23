@@ -101,6 +101,18 @@ export class CostingPolicy extends BaseEntity {
   overheadSuggestionHidden: boolean;
 
   /**
+   * The billing schedule a new quote starts with, as a `BILLING_PRESETS` key.
+   * 'full' invoices everything when the customer accepts, as before.
+   */
+  @Column({
+    name: 'default_billing_preset',
+    type: 'varchar',
+    length: 30,
+    default: 'full',
+  })
+  defaultBillingPreset: string;
+
+  /**
    * House rules, past prices, reply terms, bought-in parts and inbox
    * addresses, as `QuotingPlaybook`. Null until set; read through
    * `resolveQuotingPlaybook`, which fills in the defaults.

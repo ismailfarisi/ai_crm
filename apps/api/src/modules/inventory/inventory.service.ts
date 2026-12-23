@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import {
   applyIssue,
+  applyMinimumOrder,
   applyReceipt,
   DEFAULT_PURCHASE_POLICY,
   isReceiptWithinTolerance,
@@ -33,6 +34,8 @@ import { JournalEntry } from '../finance/entities/journal-entry.entity';
 import { PurchaseOrder } from '../purchasing/entities/purchase-order.entity';
 import { PurchaseOrderLine } from '../purchasing/entities/purchase-order-line.entity';
 import { PurchasePolicyEntity } from '../purchasing/entities/purchase-policy.entity';
+import { Supplier } from '../purchasing/entities/supplier.entity';
+import { SupplierMaterial } from '../purchasing/entities/supplier-material.entity';
 import { lockPurchaseOrder } from '../purchasing/purchase-order-lock';
 import {
   GoodsReceipt,
@@ -226,25 +229,69 @@ export class InventoryService {
     return summary;
   }
 
-  async reorderSuggestions(
-    tenantId: string,
-  ): Promise<
-    { item: StockItemView; shortfall: number; suggestedQty: number }[]
+  async reorderSuggestions(tenantId: string): Promise<
+    {
+      item: StockItemView;
+      shortfall: number;
+      suggestedQty: number;
+      /** What the reorder level alone asked for, before a supplier minimum. */
+      qtyNeeded: number;
+      roundedUpToMoq: boolean;
+      surplusQty: number;
+      note?: string;
+    }[]
   > {
     // The view, not the raw row: a suggestion that cannot name the material is
     // not actionable.
-    const items = await this.listStockView(tenantId);
-    return items
-      .filter((item) => needsReorder(item))
-      .map((item) => {
-        const available = item.qtyOnHand - item.qtyReserved + item.qtyOnOrder;
-        const point = item.reorderPoint ?? 0;
-        return {
-          item,
-          shortfall: roundCost(point - available),
-          suggestedQty: item.reorderQty ?? roundCost(point - available),
-        };
-      });
+    const items = (await this.listStockView(tenantId)).filter((item) =>
+      needsReorder(item),
+    );
+    if (items.length === 0) return [];
+
+    // The preferred supplier's minimum order, so the list says when it will
+    // be raised to one instead of the purchase order doing it silently.
+    const preferred = await this.dataSource.manager
+      .getRepository(SupplierMaterial)
+      .find({ where: { tenantId, isPreferred: true } });
+    const wanted = new Set(items.map((i) => i.materialId));
+    const priceFor = new Map(
+      preferred
+        .filter((p) => wanted.has(p.materialId))
+        .map((p) => [p.materialId, p]),
+    );
+    const supplierIds = [
+      ...new Set([...priceFor.values()].map((p) => p.supplierId)),
+    ];
+    const suppliers = supplierIds.length
+      ? await this.dataSource.manager
+          .getRepository(Supplier)
+          .find({ where: { tenantId } })
+      : [];
+    const supplierName = new Map(suppliers.map((s) => [s.id, s.companyName]));
+
+    return items.map((item) => {
+      const available = item.qtyOnHand - item.qtyReserved + item.qtyOnOrder;
+      const point = item.reorderPoint ?? 0;
+      const shortfall = roundCost(point - available);
+      const price = priceFor.get(item.materialId);
+      const rounded = applyMinimumOrder(
+        item.reorderQty ?? shortfall,
+        price?.minOrderQty ?? null,
+        {
+          supplierName: price ? supplierName.get(price.supplierId) : null,
+          uom: item.uom,
+        },
+      );
+      return {
+        item,
+        shortfall,
+        suggestedQty: rounded.qty,
+        qtyNeeded: rounded.qtyNeeded,
+        roundedUpToMoq: rounded.roundedUpToMoq,
+        surplusQty: rounded.surplusQty,
+        ...(rounded.note ? { note: rounded.note } : {}),
+      };
+    });
   }
 
   /**

@@ -1,4 +1,11 @@
-import { createRecurringExpenseSchema } from '@saas/shared';
+import { BadRequestException } from '@nestjs/common';
+import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import {
+  createFinanceAccountSchema,
+  createRecurringExpenseSchema,
+  updateFinanceAccountSchema,
+} from '@saas/shared';
+import { ZodValidationPipe } from '@/common/pipes/zod-validation.pipe';
 import { Test, TestingModule } from '@nestjs/testing';
 import { FinanceController } from './finance.controller';
 import { FinanceService } from './finance.service';
@@ -140,5 +147,58 @@ describe('FinanceController', () => {
       { userId: mockUser.id, permissions: mockUser.permissions },
       subDto,
     );
+  });
+
+  describe('account validation', () => {
+    const pipesOf = (method: string) => {
+      const args = Reflect.getMetadata(
+        ROUTE_ARGS_METADATA,
+        FinanceController,
+        method,
+      );
+      return Object.values(args ?? {}).flatMap((arg: any) => arg.pipes ?? []);
+    };
+
+    it('validates account create and update bodies with the shared schemas', () => {
+      expect(pipesOf('createAccount').map((p: any) => p.schema)).toContain(
+        createFinanceAccountSchema,
+      );
+      expect(pipesOf('updateAccount').map((p: any) => p.schema)).toContain(
+        updateFinanceAccountSchema,
+      );
+    });
+
+    it('turns an unknown account type into a 400, not a database error', () => {
+      const pipe = new ZodValidationPipe(createFinanceAccountSchema);
+      expect(() =>
+        pipe.transform({ name: 'Main bank', accountType: 'SAVINGS' }),
+      ).toThrow(BadRequestException);
+      expect(() => pipe.transform({ accountType: 'BANK' })).toThrow(
+        BadRequestException,
+      );
+      expect(
+        pipe.transform({
+          name: ' Main bank ',
+          accountType: 'BANK',
+          currency: 'aed',
+          balance: '1500',
+        }),
+      ).toEqual({
+        name: 'Main bank',
+        accountType: 'BANK',
+        currency: 'AED',
+        balance: 1500,
+      });
+    });
+
+    it('leaves an omitted account number alone on update', () => {
+      const pipe = new ZodValidationPipe(updateFinanceAccountSchema);
+      expect(pipe.transform({ name: 'Petty cash' })).toEqual({
+        name: 'Petty cash',
+      });
+      expect(pipe.transform({ accountNumber: '' })).toEqual({
+        accountNumber: null,
+      });
+    });
   });
 });

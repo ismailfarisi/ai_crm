@@ -41,10 +41,15 @@ export const productionEndpoints = {
         body: input,
       }),
     release: (id: string) => apiFetch<WorkOrderDto>(`/work-orders/${id}/release`, { method: 'POST' }),
-    complete: (id: string, qtyCompleted: number | null, columnId?: string) =>
+    complete: (
+      id: string,
+      qtyCompleted: number | null,
+      columnId?: string,
+      options: { backflush?: boolean; acceptShortIssue?: boolean } = {},
+    ) =>
       apiFetch<WorkOrderDto>(`/work-orders/${id}/complete`, {
         method: 'POST',
-        body: { qtyCompleted, ...(columnId ? { columnId } : {}) },
+        body: { qtyCompleted, ...(columnId ? { columnId } : {}), ...options },
       }),
     cancel: (id: string, reason: string | null) =>
       apiFetch<WorkOrderDto>(`/work-orders/${id}/cancel`, { method: 'POST', body: { reason } }),

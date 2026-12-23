@@ -23,9 +23,10 @@ vi.mock('@/lib/session-context', () => ({
   useSession: () => ({ check: () => true }),
   useCan: () => true,
 }));
+const suggestions = vi.hoisted(() => ({ data: [] as unknown[] }));
 vi.mock('@/hooks/use-inventory', () => ({
   useStock: () => ({ data: [item], isPending: false, isError: false }),
-  useReorderSuggestions: () => ({ data: [] }),
+  useReorderSuggestions: () => suggestions,
 }));
 vi.mock('@/hooks/use-organization', () => ({
   useOrganization: () => ({ data: { baseCurrency: 'AED' } }),
@@ -40,5 +41,24 @@ describe('StockView', () => {
     expect(screen.getByText(/valued at AED 5,040\.00 at moving-average cost/)).toBeInTheDocument();
     expect(screen.getAllByText('AED 5,040.00').length).toBeGreaterThan(0);
     expect(screen.queryByText('5040.00')).not.toBeInTheDocument();
+  });
+
+  it('says when a reorder suggestion was raised to the supplier minimum', () => {
+    suggestions.data = [
+      {
+        item: { ...item, id: 'i2', materialName: 'Gold foil', uom: 'M' },
+        shortfall: 22,
+        suggestedQty: 1000,
+        qtyNeeded: 22,
+        roundedUpToMoq: true,
+        surplusQty: 978,
+        note: "Needed 22 m; raised to Foil Works's minimum order of 1,000 m (978 m more than needed)",
+      },
+    ];
+    render(<StockView />);
+    expect(screen.getByTestId('reorder-moq-note')).toHaveTextContent(
+      /Needed 22 m; raised to .* minimum order of 1,000 m \(978 m more than needed\)/,
+    );
+    suggestions.data = [];
   });
 });

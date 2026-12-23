@@ -20,7 +20,9 @@ describe('ExpensesController', () => {
   beforeEach(async () => {
     expensesService = {
       findAll: jest.fn().mockResolvedValue([]),
-      findById: jest.fn().mockResolvedValue({ id: 'exp-1' } as any),
+      findById: jest
+        .fn()
+        .mockResolvedValue({ id: 'exp-1', employeeId: 'user-123' } as any),
       create: jest.fn().mockResolvedValue({ id: 'exp-1' } as any),
       update: jest.fn().mockResolvedValue({ id: 'exp-1' } as any),
       sendSignal: jest
@@ -70,7 +72,7 @@ describe('ExpensesController', () => {
       'tenant-123',
       'exp-1',
     );
-    expect(result).toEqual({ id: 'exp-1' });
+    expect(result).toEqual({ id: 'exp-1', employeeId: 'user-123' });
   });
 
   it('should submit new expense claim', async () => {
@@ -167,14 +169,43 @@ describe('ExpensesController', () => {
     expect(expensesService.scanReceipt).not.toHaveBeenCalled();
   });
 
-  it('should send signal to expense claim', async () => {
-    const dto = { action: 'APPROVE' as const, approvedBy: 'user-123' };
+  it('records the signed-in user as the approver, not a name in the body', async () => {
+    const dto = { action: 'APPROVE' as const };
     const result = await controller.signal(mockUser, 'exp-1', dto);
     expect(expensesService.sendSignal).toHaveBeenCalledWith(
       'tenant-123',
       'exp-1',
       dto,
+      mockUser,
     );
     expect(result.status).toBe('APPROVED');
+  });
+
+  it('refuses an edit of someone else’s claim without expense:approve', async () => {
+    const submitter = {
+      ...mockUser,
+      permissions: ['expense:submit'],
+    } as AuthenticatedUser;
+    (expensesService.findById as jest.Mock).mockResolvedValueOnce({
+      id: 'exp-1',
+      employeeId: 'someone-else',
+    } as any);
+    await expect(
+      controller.update(submitter, 'exp-1', { amount: 1 }),
+    ).rejects.toThrow('your own');
+    expect(expensesService.update).not.toHaveBeenCalled();
+  });
+
+  it('lets a claimant edit their own claim', async () => {
+    const submitter = {
+      ...mockUser,
+      permissions: ['expense:submit'],
+    } as AuthenticatedUser;
+    (expensesService.findById as jest.Mock).mockResolvedValueOnce({
+      id: 'exp-1',
+      employeeId: 'user-123',
+    } as any);
+    await controller.update(submitter, 'exp-1', { amount: 1 });
+    expect(expensesService.update).toHaveBeenCalled();
   });
 });

@@ -112,6 +112,16 @@ export interface DeliveryNoteDto {
   invoiceNumber: string | null;
   dispatchedAt: string | null;
   createdAt: string;
+  /**
+   * Only on the response to dispatching: what the delivery did to billing.
+   * Set when it completed the order and the balance was raised by itself, or
+   * is now ready for someone to invoice.
+   */
+  billing?: {
+    balanceInvoiceId: string | null;
+    balanceInvoiceNumber: string | null;
+    message: string;
+  } | null;
 }
 
 /**

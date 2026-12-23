@@ -153,6 +153,36 @@ describe('billPostingLines', () => {
     expect(isBalanced(lines)).toBe(true);
   });
 
+  it('debits inventory for a landed-cost line, whatever its category says', () => {
+    const lines = billPostingLines(
+      [
+        { description: 'Customs duty', qty: 1, unitCost: 120, category: 'Travel', landedCost: true },
+        { description: 'Delivery order fee', qty: 1, unitCost: 30 },
+      ],
+      7.5,
+      ref,
+    );
+    expect(code(lines)).toEqual([
+      'INVENTORY:120/0',
+      'OPERATING_EXPENSE:30/0',
+      'TAX_PAYABLE:7.5/0',
+      'ACCOUNTS_PAYABLE:0/157.5',
+    ]);
+    expect(lines[0].accountName).toBe('Landed cost');
+    expect(isBalanced(lines)).toBe(true);
+  });
+
+  it('never puts blocked VAT into inventory beside a landed cost', () => {
+    const lines = billPostingLines(
+      [{ description: 'Clearing', qty: 1, unitCost: 200, landedCost: true }],
+      10,
+      ref,
+      { blocked: true },
+    );
+    expect(code(lines)).toEqual(['INVENTORY:200/0', 'COGS:10/0', 'ACCOUNTS_PAYABLE:0/210']);
+    expect(isBalanced(lines)).toBe(true);
+  });
+
   it('self-assesses reverse-charge VAT on both sides of tax payable', () => {
     const lines = billPostingLines([{ description: 'Cloud hosting', qty: 1, unitCost: 1000 }], 0, ref, {
       selfAssessed: 50,

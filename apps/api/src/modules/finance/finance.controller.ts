@@ -14,11 +14,15 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  createFinanceAccountSchema,
   createRecurringExpenseSchema,
   PERMISSIONS,
   TreasuryOverviewDto,
+  updateFinanceAccountSchema,
   updateRecurringExpenseSchema,
   type CashForecastDto,
+  type CreateFinanceAccountInput,
+  type UpdateFinanceAccountInput,
   type CreateRecurringExpensePayload,
   type RecurringExpenseDto,
   type RecurringOccurrenceDto,
@@ -33,12 +37,7 @@ import { PermissionsGuard } from '@/modules/rbac/guards/permissions.guard';
 import { FinanceService } from './finance.service';
 import { LedgerService } from './ledger.service';
 import { LedgerAccount } from './entities/ledger-account.entity';
-import {
-  CreateFinanceAccountDto,
-  UpdateFinanceAccountDto,
-  CreateCategoryBudgetDto,
-  TransferFundsDto,
-} from './dto';
+import { CreateCategoryBudgetDto, TransferFundsDto } from './dto';
 import { FinanceAccount } from './entities/finance-account.entity';
 import { CategoryBudget } from './entities/category-budget.entity';
 import { JournalEntry } from './entities/journal-entry.entity';
@@ -127,7 +126,7 @@ export class FinanceController {
   })
   async createAccount(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreateFinanceAccountDto,
+    @Body(zodBody(createFinanceAccountSchema)) dto: CreateFinanceAccountInput,
   ): Promise<FinanceAccount> {
     return this.financeService.createAccount(user.organizationId, dto);
   }
@@ -142,7 +141,7 @@ export class FinanceController {
   async updateAccount(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateFinanceAccountDto,
+    @Body(zodBody(updateFinanceAccountSchema)) dto: UpdateFinanceAccountInput,
   ): Promise<FinanceAccount> {
     return this.financeService.updateAccount(user.organizationId, id, dto);
   }

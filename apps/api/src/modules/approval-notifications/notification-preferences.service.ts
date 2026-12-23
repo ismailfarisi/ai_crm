@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import {
+  NOTIFICATION_CHANNELS,
   PERMISSIONS,
+  type NotificationChannel,
   type NotificationPreferencesView,
   type OrgNotificationPreferencesPayload,
   type Permission,
@@ -56,6 +58,48 @@ export class NotificationPreferencesService {
     const existing = await this.prefs.findOne({ where: { tenantId, userId } });
     await this.prefs.save({ ...(existing ?? {}), tenantId, userId, ...input });
     return this.view(tenantId, userId, permissions);
+  }
+
+  /**
+   * Called when the user links a chat (WhatsApp, Telegram) to their account.
+   * Someone who links a chat expects approval requests there, so when they
+   * have never chosen their own channels, their row is created from the
+   * organisation default with CHAT added (their other channels kept). A
+   * choice they made themselves is left alone.
+   *
+   * ENABLED: CHAT was just turned on. ALREADY: it was on already.
+   * OWN_CHOICE: they chose channels without CHAT; nothing changed.
+   */
+  async turnOnChatForNewLink(
+    tenantId: string,
+    userId: string,
+  ): Promise<'ENABLED' | 'ALREADY' | 'OWN_CHOICE'> {
+    const own = await this.prefs.findOne({ where: { tenantId, userId } });
+    if (own) {
+      return own.approvalChannels.includes('CHAT') ? 'ALREADY' : 'OWN_CHOICE';
+    }
+    const org = await this.prefs.findOne({
+      where: { tenantId, userId: IsNull() },
+    });
+    const base = effectivePreferences(null, org);
+    if (
+      base.approvalChannels.includes('CHAT') &&
+      base.outcomeChannels.includes('CHAT')
+    ) {
+      return 'ALREADY';
+    }
+    const withChat = (list: readonly NotificationChannel[]) =>
+      NOTIFICATION_CHANNELS.filter((c) => c === 'CHAT' || list.includes(c));
+    await this.prefs.save(
+      this.prefs.create({
+        tenantId,
+        userId,
+        ...base,
+        approvalChannels: withChat(base.approvalChannels),
+        outcomeChannels: withChat(base.outcomeChannels),
+      }),
+    );
+    return 'ENABLED';
   }
 
   /** Back to the organisation default. */

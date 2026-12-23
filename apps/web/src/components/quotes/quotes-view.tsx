@@ -10,6 +10,7 @@ import {
   quoteDisplayStatus,
   quoteDocumentTaxes,
   type QuoteDisplayStatus,
+  documentLineCode,
 } from '@saas/shared';
 import { useQuotes, type Quote } from '@/hooks/use-quotes';
 import { useCostingPolicy } from '@/hooks/use-catalog';
@@ -328,6 +329,7 @@ export function QuotesView() {
               email: orgProfile?.email || undefined,
               phone: orgProfile?.phone || undefined,
               taxId: orgProfile?.taxId || undefined,
+              country: orgProfile?.country || undefined,
               website: orgProfile?.website || undefined,
               logoUrl: orgProfile?.logoUrl || undefined,
             },
@@ -336,7 +338,7 @@ export function QuotesView() {
               email: printingQuote.customerEmail || undefined,
             },
             items: (printingQuote.items || []).map((it) => ({
-              code: (it as any).sku || (it as any).code || undefined,
+              code: documentLineCode(it),
               description: it.description || '',
               quantity: Number(it.quantity) || 1,
               unitPrice: Number(it.unitPrice) || 0,

@@ -714,6 +714,7 @@ describe('ChannelsService', () => {
         '998877',
         ChannelProviderType.TELEGRAM,
         'Telegram user',
+        undefined,
       );
 
       expect(messages).toHaveLength(1);
@@ -801,6 +802,7 @@ describe('ChannelsService', () => {
         '998877',
         ChannelProviderType.TELEGRAM,
         'Telegram user',
+        undefined,
       );
       // Both inbound command and outbound reply are stored and linked to contact
       expect(messages).toHaveLength(2);
@@ -856,6 +858,7 @@ describe('ChannelsService', () => {
         '998877',
         ChannelProviderType.TELEGRAM,
         'Telegram user',
+        undefined,
       );
       expect(messages).toHaveLength(1);
       expect(messages[0].direction).toBe(MessageDirection.INBOUND);

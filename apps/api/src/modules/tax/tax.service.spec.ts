@@ -704,3 +704,173 @@ describe('TaxService: voided invoices in the tax report and the VAT201', () => {
     expect((await s.report(tenantId, ...october)).outputTax).toBe(0);
   });
 });
+
+describe('TaxService.purchaseCodeForBill', () => {
+  const rc = {
+    id: 'rc',
+    code: 'RC',
+    kind: 'PURCHASE',
+    treatment: 'REVERSE_CHARGE',
+    isReverseCharge: true,
+    rate: 5,
+    isActive: true,
+  };
+  const im = {
+    id: 'im',
+    code: 'IM',
+    kind: 'PURCHASE',
+    treatment: 'IMPORT_GOODS',
+    isReverseCharge: true,
+    rate: 5,
+    isActive: true,
+  };
+  const service = (rows: any[], ruleCode: any) => {
+    const svc = new TaxService(
+      {
+        find: jest.fn(async ({ where }: any) =>
+          rows.filter((r) =>
+            Object.entries(where).every(
+              ([k, v]) => k === 'tenantId' || r[k] === v,
+            ),
+          ),
+        ),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    jest.spyOn(svc, 'purchaseCodeForSupplier').mockResolvedValue(ruleCode);
+    return svc;
+  };
+
+  it('turns a reverse-charge default into the import code for goods', async () => {
+    await expect(
+      service([rc, im], rc).purchaseCodeForBill(tenantId, 's', { goods: true }),
+    ).resolves.toBe(im);
+  });
+
+  it('keeps reverse charge for services, and when the tenant has no active import code', async () => {
+    await expect(
+      service([rc, im], rc).purchaseCodeForBill(tenantId, 's', {
+        goods: false,
+      }),
+    ).resolves.toBe(rc);
+    await expect(
+      service([rc, { ...im, isActive: false }], rc).purchaseCodeForBill(
+        tenantId,
+        's',
+        { goods: true },
+      ),
+    ).resolves.toBe(rc);
+  });
+
+  it('leaves a code without a UAE treatment alone (EU reverse charge)', async () => {
+    const eu = {
+      id: 'eu',
+      code: 'RC',
+      treatment: null,
+      isReverseCharge: true,
+      rate: 0,
+    };
+    await expect(
+      service([im], eu).purchaseCodeForBill(tenantId, 's', { goods: true }),
+    ).resolves.toBe(eu);
+  });
+});
+
+/*
+ * A UAE business buying from abroad: foil ordered from a supplier in China
+ * (import of goods, IM) and an artwork service from a designer abroad
+ * (reverse charge, RC), both billed in foreign currency.
+ */
+describe('TaxService.vat201: imported goods and imported services', () => {
+  const quarter = [
+    new Date('2026-07-01T00:00:00Z'),
+    new Date('2026-09-30T23:59:59Z'),
+  ] as const;
+  const codes = [
+    {
+      id: 'im',
+      tenantId,
+      kind: 'PURCHASE',
+      code: 'IM',
+      rate: 5,
+      isReverseCharge: true,
+      treatment: 'IMPORT_GOODS',
+    },
+    {
+      id: 'rc',
+      tenantId,
+      kind: 'PURCHASE',
+      code: 'RC',
+      rate: 5,
+      isReverseCharge: true,
+      treatment: 'REVERSE_CHARGE',
+    },
+  ];
+  const rows = (list: unknown[]) => ({
+    find: jest.fn(async () => list),
+    findOne: jest.fn(async () => null),
+  });
+  const service = (bills: unknown[]) =>
+    new TaxService(
+      rows(codes) as any,
+      rows([]) as any,
+      rows([]) as any,
+      rows([]) as any,
+      rows([]) as any,
+      rows([]) as any,
+      rows([]) as any,
+      rows(bills) as any,
+      {
+        findOne: jest.fn(async () => ({
+          id: tenantId,
+          country: 'AE',
+          taxId: '100123456700003',
+          baseCurrency: 'AED',
+        })),
+        manager: {
+          getRepository: () => ({
+            findOne: jest.fn(async () => ({ emirate: 'DUBAI' })),
+          }),
+        },
+      } as any,
+      rows([]) as any,
+    );
+  const box = (
+    v: { rows: Array<{ box: string; amount: number; vat: number }> },
+    n: string,
+  ) => v.rows.find((r) => r.box === n)!;
+
+  // CNY 2,000 of foil at 0.51: AED 1,020, self-assessed 5% = AED 51.
+  const goods = {
+    id: 'b1',
+    taxCodeId: 'im',
+    subtotalAmount: 2000,
+    taxAmount: 0,
+    reverseChargeTax: 100,
+    fxRate: 0.51,
+  };
+  // USD 400 of design work at 3.6725: AED 1,469, self-assessed AED 73.45.
+  const service201 = {
+    id: 'b2',
+    taxCodeId: 'rc',
+    subtotalAmount: 400,
+    taxAmount: 0,
+    reverseChargeTax: 20,
+    fxRate: 3.6725,
+  };
+
+  it('puts the goods in Box 6 in AED and the service in Box 3, both recovered in Box 10', async () => {
+    const v = await service([goods, service201]).vat201(tenantId, ...quarter);
+    expect(box(v, '6')).toMatchObject({ amount: 1020, vat: 51 });
+    expect(box(v, '3')).toMatchObject({ amount: 1469, vat: 73.45 });
+    expect(box(v, '10')).toMatchObject({ amount: 2489, vat: 124.45 });
+  });
+});

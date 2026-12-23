@@ -459,6 +459,7 @@ export class DocumentTemplatesService {
         phone: org?.phone || '+971 6 555 0142',
         email: org?.email || 'accounts@meridianpackaging.example',
         website: org?.website || 'https://meridianpackaging.example',
+        country: org?.country || (org?.addressLine1 ? undefined : 'AE'),
       },
       party:
         docType === 'PURCHASE_ORDER'
@@ -503,16 +504,39 @@ export class DocumentTemplatesService {
     };
 
     if (docType === 'STATEMENT') {
+      // A statement is a ledger, not an item table.
+      const invoiceDate = new Date(Date.now() - 20 * 86400000).toISOString();
+      const paymentDate = new Date(Date.now() - 6 * 86400000).toISOString();
+      const afterInvoice = round2(openingBalance + total);
+      docData.items = [];
+      docData.statementLines = [
+        {
+          date: invoiceDate,
+          document: 'Invoice INV-2026-0042',
+          documentAr: 'فاتورة INV-2026-0042',
+          reference: 'Deposit',
+          debit: total,
+          balance: afterInvoice,
+        },
+        {
+          date: paymentDate,
+          document: 'Payment received',
+          documentAr: 'دفعة مستلمة',
+          reference: 'INV-2026-0038',
+          credit: openingBalance,
+          balance: total,
+        },
+      ];
       docData.statementSummary = {
         openingBalance,
-        closingBalance: round2(openingBalance + total),
+        closingBalance: total,
         periodFrom: new Date(Date.now() - 30 * 86400000)
           .toISOString()
           .slice(0, 10),
         periodTo: new Date().toISOString().slice(0, 10),
         aging: {
           current: total,
-          days30: openingBalance,
+          days30: 0,
           days60: 0,
           days90Plus: 0,
         },

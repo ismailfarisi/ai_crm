@@ -392,6 +392,51 @@ describe('CostingService', () => {
     });
   });
 
+  // What becomes the customer's when the quote is accepted (F28).
+  describe('reusableToolingCharged', () => {
+    const quoteLine = (toolingAlreadyOwned: string[] = []) => ({
+      id: 'l1',
+      type: 'product' as const,
+      description: 'Rigid box',
+      quantity: 500,
+      unitPrice: 5,
+      templateId,
+      parameters: BOX_PARAMS,
+      toolingAlreadyOwned,
+    });
+
+    it('names the reusable die a first order charges', async () => {
+      await expect(
+        service.reusableToolingCharged(tenantId, [quoteLine()]),
+      ).resolves.toEqual([uuidFor('cutting-die')]);
+    });
+
+    it('names nothing when the customer already owned it', async () => {
+      await expect(
+        service.reusableToolingCharged(tenantId, [
+          quoteLine([uuidFor('cutting-die')]),
+        ]),
+      ).resolves.toEqual([]);
+    });
+
+    it('leaves out tooling the catalog does not mark reusable', async () => {
+      (tooling.find as jest.Mock).mockResolvedValue([
+        {
+          id: uuidFor('cutting-die'),
+          tenantId,
+          name: 'Cutting die',
+          cost: 180,
+          amortize: true,
+          reusable: false,
+          isActive: true,
+        },
+      ]);
+      await expect(
+        service.reusableToolingCharged(tenantId, [quoteLine()]),
+      ).resolves.toEqual([]);
+    });
+  });
+
   describe('template line totals', () => {
     const templateLine = (
       quantity: number,

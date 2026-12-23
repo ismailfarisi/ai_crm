@@ -6,6 +6,8 @@ import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/field';
 import type { CreateQuotePayload, QuoteItem } from '@/hooks/use-quotes';
+import { useOrganization } from '@/hooks/use-organization';
+import { formatCurrency } from '@/components/quotes/quote-editor/quote-lines-table';
 
 interface CreateQuoteModalProps {
   open: boolean;
@@ -24,6 +26,10 @@ interface LocalItem {
 
 export function CreateQuoteModal({ open, onClose, onSubmit }: CreateQuoteModalProps) {
   const [tab, setTab] = useState<TabType>('ai');
+  // A new quote is in the organisation's own currency; the API defaults to
+  // it too, so a quote sent before this loads is still not in USD.
+  const { data: organization } = useOrganization();
+  const currency = organization?.baseCurrency;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,6 +106,7 @@ export function CreateQuoteModal({ open, onClose, onSubmit }: CreateQuoteModalPr
           createdBy: 'AI',
           title: title.trim(),
           prompt: prompt.trim(),
+          ...(currency ? { currency } : {}),
         });
       } else {
         const formattedItems: QuoteItem[] = items.map((item) => ({
@@ -118,6 +125,7 @@ export function CreateQuoteModal({ open, onClose, onSubmit }: CreateQuoteModalPr
           title: title.trim(),
           items: formattedItems,
           totalAmount: calculatedTotal,
+          ...(currency ? { currency } : {}),
         });
       }
       handleClose();
@@ -241,7 +249,7 @@ export function CreateQuoteModal({ open, onClose, onSubmit }: CreateQuoteModalPr
                       />
                     </div>
                     <div className="w-full text-right text-sm font-medium text-ink sm:w-28">
-                      ${((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)).toFixed(2)}
+                      {formatCurrency((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), currency ?? 'AED')}
                     </div>
                     {items.length > 1 && (
                       <button
@@ -261,7 +269,7 @@ export function CreateQuoteModal({ open, onClose, onSubmit }: CreateQuoteModalPr
                 <div className="text-right">
                   <span className="text-sm text-ink-muted">Total Amount: </span>
                   <span className="text-lg font-semibold text-ink">
-                    ${calculatedTotal.toFixed(2)}
+                    {formatCurrency(calculatedTotal, currency ?? 'AED')}
                   </span>
                 </div>
               </div>

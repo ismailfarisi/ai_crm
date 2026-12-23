@@ -42,3 +42,26 @@ describe('QuoteBillingCard deposits', () => {
     expect(screen.getByLabelText('Deposit as')).toHaveValue('amount');
   });
 });
+
+describe('QuoteBillingCard balance on the last delivery (F6)', () => {
+  it('offers a deposit with the balance on delivery as a preset', () => {
+    const onChange = vi.fn();
+    render(<QuoteBillingCard schedule={null} onChange={onChange} totals={totals} currency="AED" />);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'deposit-50-delivery' } });
+    const stages: BillingStage[] = onChange.mock.calls[0][0];
+    expect(stages.map((s) => s.trigger)).toEqual(['ON_APPROVAL', 'ON_FINAL_DELIVERY']);
+  });
+
+  it('lets only the last custom stage wait for the last delivery', () => {
+    const schedule: BillingStage[] = [
+      { kind: 'DEPOSIT', label: 'Deposit', percent: 40, trigger: 'ON_APPROVAL' },
+      { kind: 'MILESTONE', label: 'Proofs approved', percent: 30, trigger: 'MANUAL' },
+      { kind: 'FINAL', label: 'On delivery', percent: 30, trigger: 'MANUAL' },
+    ];
+    render(<QuoteBillingCard schedule={schedule} onChange={vi.fn()} totals={totals} currency="AED" />);
+    const options = (label: string) =>
+      Array.from((screen.getByLabelText(label) as HTMLSelectElement).options).map((o) => o.value);
+    expect(options('Stage 1 timing')).not.toContain('ON_FINAL_DELIVERY');
+    expect(options('Stage 3 timing')).toContain('ON_FINAL_DELIVERY');
+  });
+});

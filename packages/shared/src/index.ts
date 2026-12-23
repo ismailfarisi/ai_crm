@@ -58,6 +58,7 @@ export * from './schemas/bill';
 export * from './schemas/inventory';
 export * from './purchasing/types';
 export * from './purchasing/guardrails';
+export * from './purchasing/minimum-order';
 export * from './channels/skills';
 export * from './orders/billing';
 export * from './orders/job-cost';
@@ -92,6 +93,8 @@ export * from './rbac/permissions/custom-objects';
 export * from './assistant';
 
 export * from './schemas/recurring-expense';
+export * from './schemas/expense-claim';
+export * from './schemas/finance-account';
 
 export * from './payroll/calc';
 export * from './payroll/labour';

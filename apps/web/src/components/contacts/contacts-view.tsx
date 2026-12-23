@@ -100,16 +100,21 @@ export function ContactsView() {
     return [];
   }, [canSeeAll, canSeeTeam, team, user.teamId]);
 
+  // The API counts every matching contact per status; the page alone would
+  // make a column of 40 read "3 contacts". Older responses without the
+  // counts fall back to the page.
+  const statusCounts = data?.statusCounts;
   const contactStages = useMemo<KanbanColumnDef[]>(() => {
     return CONTACT_STATUSES.map((statusKey) => {
-      const count = contacts.filter((c) => c.status === statusKey).length;
+      const count =
+        statusCounts?.[statusKey] ?? contacts.filter((c) => c.status === statusKey).length;
       return {
         key: statusKey,
         label: CONTACT_STATUS_LABELS[statusKey],
         summaryTotal: `${count} ${count === 1 ? 'contact' : 'contacts'}`,
       };
     });
-  }, [contacts]);
+  }, [contacts, statusCounts]);
 
   const handleMoveContactStage = async (contactId: string, nextStageKey: string) => {
     const contact = contacts.find((c) => c.id === contactId);

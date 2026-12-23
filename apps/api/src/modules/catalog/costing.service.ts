@@ -19,6 +19,7 @@ import {
   type QuickCostPreviewDto,
   type QuickCostPreviewPayload,
   costTemplate,
+  describeTemplateLine,
   CostingError,
   DEFAULT_COSTING_POLICY,
   estimateWorkingDays,
@@ -301,6 +302,51 @@ export class CostingService {
       // not three point zero after a float add.
       purchaseUnits: Math.round(demand.purchaseUnits * 1000) / 1000,
     }));
+  }
+
+  /**
+   * The reusable tooling a quote's template lines charge the customer for:
+   * each tool that is costed in (not one they already own, not one whose
+   * condition left it out) and that the catalog marks reusable. Once the
+   * quote is accepted these are the customer's, and a repeat order is
+   * costed without them.
+   *
+   * A line that no longer costs (template removed, bad parameters) is
+   * skipped: it cannot say what it charged, and the register must not guess.
+   */
+  async reusableToolingCharged(
+    tenantId: string,
+    items: QuoteLineItem[],
+  ): Promise<string[]> {
+    const templated = (items ?? []).filter(
+      (item) => item.type === 'product' && item.templateId,
+    );
+    if (!templated.length) return [];
+    const catalog = await this.loadCostingCatalog(tenantId);
+    const charged = new Set<string>();
+    for (const item of templated) {
+      const entity = await this.templates.findOne({
+        where: { id: item.templateId!, tenantId },
+      });
+      if (!entity) continue;
+      try {
+        const breakdown = this.runCosting(
+          entity,
+          catalog,
+          item.parameters ?? {},
+          Math.max(1, Math.round(Number(item.quantity) || 1)),
+          { toolingAlreadyOwned: ownedTooling(item.toolingAlreadyOwned) },
+        );
+        for (const line of breakdown.tooling) {
+          if (!line.reused && catalog.tooling[line.toolingId]?.reusable) {
+            charged.add(line.toolingId);
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+    return [...charged];
   }
 
   /**
@@ -820,25 +866,7 @@ export class CostingService {
 
   /** "Rigid gift box — base and lid (200 × 150 × 80mm, matt)". */
   private describe(entity: ProductTemplate, breakdown: CostBreakdown): string {
-    const p = breakdown.parameters;
-    const dimensions =
-      typeof p.length_mm === 'number' &&
-      typeof p.width_mm === 'number' &&
-      typeof p.height_mm === 'number'
-        ? `${p.length_mm} × ${p.width_mm} × ${p.height_mm}mm`
-        : null;
-
-    const extras = Object.entries(p)
-      .filter(
-        ([key, value]) =>
-          !key.endsWith('_mm') && value !== false && value !== 'none',
-      )
-      .map(([key, value]) =>
-        value === true ? key.replace(/_/g, ' ') : String(value),
-      );
-
-    const detail = [dimensions, ...extras].filter(Boolean).join(', ');
-    return detail ? `${entity.name} (${detail})` : entity.name;
+    return describeTemplateLine(entity, breakdown.parameters);
   }
 
   private toSpec(entity: ProductTemplate): TemplateSpec {
@@ -977,6 +1005,7 @@ function toPolicySpec(row: CostingPolicy | null): CostingPolicySpec {
     enforce: row.enforce,
     overBudgetAlertPct: row.overBudgetAlertPct,
     defaultOverheadPct: row.defaultOverheadPct,
+    defaultBillingPreset: row.defaultBillingPreset ?? 'full',
     defaultOverhead: {
       source: row.defaultOverheadSource,
       setAt: row.defaultOverheadSetAt?.toISOString() ?? null,

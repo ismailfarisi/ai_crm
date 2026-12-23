@@ -29,3 +29,23 @@ describe('billLineSchema service period', () => {
     expect(r.success).toBe(false);
   });
 });
+
+describe('billLineSchema landed cost', () => {
+  const po = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+  it('takes an order to carry the cost on an unordered line', () => {
+    expect(billLineSchema.parse({ ...base, landedCostPurchaseOrderId: po }).landedCostPurchaseOrderId).toBe(po);
+  });
+  it('refuses it on a line that bills ordered goods', () => {
+    const r = billLineSchema.safeParse({ ...base, purchaseOrderLineId: po, landedCostPurchaseOrderId: po });
+    expect(r.success).toBe(false);
+  });
+  it('refuses a spread landed cost', () => {
+    const r = billLineSchema.safeParse({
+      ...base,
+      landedCostPurchaseOrderId: po,
+      servicePeriodStart: '2026-01-01',
+      servicePeriodEnd: '2026-06-30',
+    });
+    expect(r.success).toBe(false);
+  });
+});

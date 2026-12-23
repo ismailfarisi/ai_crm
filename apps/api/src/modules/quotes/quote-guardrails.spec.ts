@@ -117,7 +117,9 @@ describe('QuotesService — margin guardrails', () => {
     };
     (quoteRepo as any).manager = manager;
 
-    costingService = {};
+    costingService = {
+      getPolicy: jest.fn().mockResolvedValue({ defaultBillingPreset: 'full' }),
+    };
     rbacService = {};
     withViolations([]);
     withPermissions([PERMISSIONS.QUOTE_APPROVE]);

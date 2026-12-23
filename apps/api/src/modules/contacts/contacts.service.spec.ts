@@ -265,6 +265,54 @@ describe('ContactsService', () => {
       expect(created).toMatchObject({ firstName: '@sara_a', phone: '77001' });
     });
 
+    it('fills first and last name when the channel gives them apart', async () => {
+      const { repo } = makeChannelRepo();
+      const svc = new ContactsService(repo, mockEventBus);
+
+      const created = await svc.findOrCreateForChannel(
+        'tenant-1',
+        '77003',
+        'telegram',
+        'Omar Haddad',
+        { firstName: 'Omar', lastName: 'Haddad' },
+      );
+
+      expect(created).toMatchObject({
+        firstName: 'Omar',
+        lastName: 'Haddad',
+        phone: '77003',
+      });
+    });
+
+    it('names a WhatsApp contact by their profile name and keeps the number as the phone', async () => {
+      const { repo } = makeChannelRepo();
+      const svc = new ContactsService(repo, mockEventBus);
+
+      const created = await svc.findOrCreateForChannel(
+        'tenant-1',
+        '971500000001',
+        'whatsapp',
+        'Lina Haddad',
+      );
+
+      expect(created).toMatchObject({
+        firstName: 'Lina Haddad',
+        phone: '971500000001',
+      });
+    });
+
+    it('keeps a name within the 80 characters the column holds', async () => {
+      const { repo } = makeChannelRepo();
+      const svc = new ContactsService(repo, mockEventBus);
+      const created = await svc.findOrCreateForChannel(
+        'tenant-1',
+        '77004',
+        'telegram',
+        'x'.repeat(120),
+      );
+      expect(created.firstName).toHaveLength(80);
+    });
+
     it('renames a contact still called by its id, but never one somebody named', async () => {
       const { repo, rows } = makeChannelRepo();
       rows.push(
@@ -324,7 +372,10 @@ describe('ContactsService.list sorting', () => {
       {},
       {
         get: (_t, prop: string) => {
+          // Not a promise: `await` on a builder must hand the builder back.
+          if (prop === 'then') return undefined;
           if (prop === 'getManyAndCount') return async () => [[], 0];
+          if (prop === 'getRawMany') return async () => [];
           if (prop === 'orderBy' || prop === 'addOrderBy') {
             return (...args: unknown[]) => {
               if (prop === 'orderBy') orderBys.length = 0;
@@ -373,5 +424,64 @@ describe('ContactsService.list sorting', () => {
       }
     }
     expect(() => contactQuerySchema.parse({ sortBy: 'owner.passwordHash' })).toThrow();
+  });
+});
+
+describe('ContactsService.list board counts', () => {
+  const actor: any = {
+    id: 'user-1',
+    organizationId: 'tenant-1',
+    permissions: [PERMISSIONS.CONTACT_READ_ALL],
+    teamId: null,
+  };
+
+  it('counts every matching contact per status, not just the page', async () => {
+    const calls: { method: string; args: unknown[] }[] = [];
+    const qb: any = new Proxy(
+      {},
+      {
+        get: (_t, prop: string) => {
+          if (prop === 'then') return undefined;
+          if (prop === 'getManyAndCount') {
+            // One page of two, out of 45 matching.
+            return async () => [
+              [
+                { id: 'c1', status: 'lead', firstName: 'A', lastName: 'B' },
+                { id: 'c2', status: 'lead', firstName: 'C', lastName: 'D' },
+              ],
+              45,
+            ];
+          }
+          if (prop === 'getRawMany') {
+            return async () => [
+              { status: 'lead', count: '30' },
+              { status: 'customer', count: '15' },
+            ];
+          }
+          return (...args: unknown[]) => {
+            calls.push({ method: prop, args });
+            return qb;
+          };
+        },
+      },
+    );
+    const service = new ContactsService(
+      { createQueryBuilder: () => qb } as any,
+      {} as any,
+    );
+    jest.spyOn(service as any, 'toDto').mockImplementation((c: any) => c);
+
+    const result = await service.list(
+      actor,
+      contactQuerySchema.parse({ limit: 2, search: '50%_off' }),
+    );
+
+    expect(result.statusCounts).toMatchObject({ lead: 30, customer: 15 });
+    expect(Object.values(result.statusCounts).reduce((a, b) => a + b, 0)).toBe(
+      45,
+    );
+    expect(result.items).toHaveLength(2);
+    // Grouped by status over the same filters as the page.
+    expect(calls.some((c) => c.method === 'groupBy')).toBe(true);
   });
 });

@@ -30,6 +30,11 @@ export interface CostingPolicy {
    * overhead (quick costing of hand-typed lines). 0 until the owner sets it.
    */
   defaultOverheadPct: number;
+  /**
+   * The billing schedule a new quote starts with, as a `BILLING_PRESETS` key.
+   * 'full' (the default) invoices everything when the customer accepts.
+   */
+  defaultBillingPreset?: string;
   /** Where the shop rate came from; absent for callers that only need the floors. */
   defaultOverhead?: ShopOverheadRateInfo;
 }
@@ -52,6 +57,7 @@ export const DEFAULT_COSTING_POLICY: CostingPolicy = {
   enforce: false,
   overBudgetAlertPct: 0.1,
   defaultOverheadPct: 0,
+  defaultBillingPreset: 'full',
 };
 
 export type GuardrailCode = 'MARGIN_BELOW_FLOOR' | 'DISCOUNT_ABOVE_CAP' | 'COST_UNKNOWN';
@@ -64,6 +70,12 @@ export interface GuardrailViolation {
   lineId?: string;
   actual: number;
   limit: number;
+  /**
+   * Whether it stops approval. `false` while the tenant's policy is not
+   * enforced: the problem is still reported, as a warning, so a thin quote is
+   * never invisible. Absent on violations from older callers: blocking.
+   */
+  blocking?: boolean;
 }
 
 const asPercent = (fraction: number): string => `${(fraction * 100).toFixed(1)}%`;
@@ -80,8 +92,8 @@ export function evaluateGuardrails(
   totals: QuoteTotals,
   policy: CostingPolicy,
 ): GuardrailViolation[] {
-  if (!policy.enforce) return [];
-
+  // Always evaluated: `enforce` only decides whether what is found blocks
+  // approval or is shown as a warning.
   const violations: GuardrailViolation[] = [];
 
   for (const item of items || []) {
@@ -133,7 +145,12 @@ export function evaluateGuardrails(
     }
   }
 
-  return violations;
+  return violations.map((violation) => ({ ...violation, blocking: policy.enforce }));
+}
+
+/** The violations that stop approval; the rest are warnings. */
+export function blockingQuoteViolations(violations: GuardrailViolation[]): GuardrailViolation[] {
+  return violations.filter((violation) => violation.blocking !== false);
 }
 
 /** A line billing a template line's tooling at cost, not below it. */
@@ -145,5 +162,5 @@ function isToolingPassThrough(item: QuoteLineItem): boolean {
 
 /** True when nothing blocks this quote from being approved as it stands. */
 export function isWithinPolicy(violations: GuardrailViolation[]): boolean {
-  return violations.length === 0;
+  return blockingQuoteViolations(violations).length === 0;
 }

@@ -10,7 +10,10 @@ import {
   DocumentLabelKey,
   DocumentLanguage,
   DocumentTemplateConfig,
+  documentStampStatus,
+  documentTaxIdLabelKey,
   formatPaymentTerms,
+  isUaeCountry,
   formatTaxLineLabel,
   isRtlDocument,
   localizedLabel,
@@ -194,8 +197,14 @@ function getLocalizedDocumentTitle(
   language: DocumentLanguage,
   taxRegistered: boolean,
   joiner: string,
+  uaeVatRegistered = false,
 ): string {
-  if (language === 'en') return getDocumentTitle(type, customLabels);
+  if (language === 'en') {
+    // A VAT-registered UAE seller's invoice must say "Tax Invoice".
+    return type === 'INVOICE' && uaeVatRegistered && !customLabels?.invoice
+      ? DOCUMENT_LABELS.taxInvoice.en
+      : getDocumentTitle(type, customLabels);
+  }
   const arabic = getArabicDocumentTitle(type, taxRegistered);
   if (language === 'ar') return arabic;
   const english =
@@ -402,7 +411,11 @@ export class DocumentPdfRendererService {
         const colon = language === 'bilingual' ? '' : ':';
         const labelled = (key: DocumentLabelKey, value: string) =>
           `${L(key)}${colon} ${ltr(value)}`;
-        const taxIdKey: DocumentLabelKey = language === 'en' ? 'taxId' : 'trn';
+        // A UAE seller's documents say TRN, for its number and the customer's.
+        const taxIdKey: DocumentLabelKey = documentTaxIdLabelKey(
+          docData.organization.country,
+          language,
+        );
         const both = (english?: string, arabic?: string) => {
           if (language === 'ar') return arabic || english;
           if (language === 'bilingual' && arabic && arabic !== english) {
@@ -431,12 +444,40 @@ export class DocumentPdfRendererService {
         const itemDescription = (
           item: UniversalDocumentData['items'][number],
         ) => both(item.description, item.descriptionAr || undefined) || '';
-        const statusLabel = (() => {
-          const english = docData.status.toUpperCase().replace(/_/g, ' ');
-          const arabic =
-            DOCUMENT_STATUS_LABELS_AR[docData.status.toUpperCase()];
-          return localizedLabel(english, arabic ?? english, language);
-        })();
+        // Customer copies carry a stamp only where it tells the reader
+        // something (PAID, VOID); never internal workflow (APPROVED, ISSUED).
+        const stamp = documentStampStatus(docData.type, docData.status);
+        const statusLabel = stamp
+          ? localizedLabel(
+              stamp.replace(/_/g, ' '),
+              DOCUMENT_STATUS_LABELS_AR[stamp] ?? stamp.replace(/_/g, ' '),
+              language,
+            )
+          : null;
+        /** Draws the stamp at `top`; returns its height, 0 when there is none. */
+        const drawStamp = (top: number, align: 'right' | 'center'): number => {
+          if (!stamp || !statusLabel) return 0;
+          doc.font(boldFont).fontSize(7.5);
+          const badgeWidth = Math.max(54, doc.widthOfString(statusLabel) + 14);
+          const badgeHeight = 15;
+          const badgeX =
+            align === 'center'
+              ? margins.left + (contentWidth - badgeWidth) / 2
+              : margins.left + contentWidth - badgeWidth;
+          const statusSt = getStatusStyle(stamp);
+          doc
+            .roundedRect(badgeX, top, badgeWidth, badgeHeight, 3)
+            .fillAndStroke(statusSt.bg, statusSt.border);
+          doc
+            .font(boldFont)
+            .fontSize(7.5)
+            .fillColor(statusSt.text)
+            .text(statusLabel, badgeX, top + 3.5, {
+              width: badgeWidth,
+              align: 'center',
+            });
+          return badgeHeight;
+        };
         const taxLabel = (tax: { rate: number; label: string }) => {
           const english = formatTaxLineLabel(tax);
           return digits(
@@ -450,9 +491,17 @@ export class DocumentPdfRendererService {
           language,
           !!docData.organization.taxId,
           config.header.layout === 'banner' ? ' / ' : '\n',
+          !!docData.organization.taxId &&
+            isUaeCountry(docData.organization.country),
         );
 
-        if (config.header.layout === 'invoice-ninja') {
+        // The Invoice Ninja replica has no ledger table or receipt block, so a
+        // statement or packing slip prints in the standard layout.
+        if (
+          config.header.layout === 'invoice-ninja' &&
+          docData.type !== 'STATEMENT' &&
+          docData.type !== 'DELIVERY_NOTE'
+        ) {
           this.renderInvoiceNinjaLayout(doc, docData, config, {
             logoBuffer,
             regularFont,
@@ -599,26 +648,9 @@ export class DocumentPdfRendererService {
             rY = doc.y + 2;
           }
 
-          // Status Badge
-          const statusText = statusLabel;
-          doc.font(boldFont).fontSize(7.5);
-          const badgeWidth = Math.max(54, doc.widthOfString(statusText) + 14);
-          const badgeHeight = 15;
-          const badgeX = margins.left + contentWidth - badgeWidth;
-          const statusSt = getStatusStyle(docData.status);
-          doc
-            .roundedRect(badgeX, rY + 3, badgeWidth, badgeHeight, 3)
-            .fillAndStroke(statusSt.bg, statusSt.border);
-          doc
-            .font(boldFont)
-            .fontSize(7.5)
-            .fillColor(statusSt.text)
-            .text(statusText, badgeX, rY + 6.5, {
-              width: badgeWidth,
-              align: 'center',
-            });
-
-          y = Math.max(leftEndY, rY + badgeHeight + 10) + 10;
+          const stampHeight = drawStamp(rY + 3, 'right');
+          y =
+            Math.max(leftEndY, rY + (stampHeight ? stampHeight + 10 : 0)) + 10;
           doc
             .moveTo(margins.left, y)
             .lineTo(margins.left + contentWidth, y)
@@ -743,25 +775,8 @@ export class DocumentPdfRendererService {
             });
           y = doc.y + 4;
 
-          // Status Badge centered
-          const statusText = statusLabel;
-          doc.font(boldFont).fontSize(7.5);
-          const badgeWidth = Math.max(54, doc.widthOfString(statusText) + 14);
-          const badgeHeight = 15;
-          const badgeX = margins.left + (contentWidth - badgeWidth) / 2;
-          const statusSt = getStatusStyle(docData.status);
-          doc
-            .roundedRect(badgeX, y, badgeWidth, badgeHeight, 3)
-            .fillAndStroke(statusSt.bg, statusSt.border);
-          doc
-            .font(boldFont)
-            .fontSize(7.5)
-            .fillColor(statusSt.text)
-            .text(statusText, badgeX, y + 3.5, {
-              width: badgeWidth,
-              align: 'center',
-            });
-          y += badgeHeight + 10;
+          const stampHeight = drawStamp(y, 'center');
+          y += stampHeight ? stampHeight + 10 : 0;
 
           doc
             .moveTo(margins.left, y)
@@ -874,7 +889,16 @@ export class DocumentPdfRendererService {
           );
 
           let rY = startY;
-          doc.font(boldFont).fontSize(18).fillColor(primaryColor);
+          // A long title ("STATEMENT OF ACCOUNT") shrinks to stay on one line.
+          doc.font(boldFont).fontSize(18);
+          const widestTitleLine = Math.max(
+            ...docTitle.split('\n').map((line) => doc.widthOfString(line)),
+          );
+          const titleSize =
+            widestTitleLine > rightW
+              ? Math.max(12, Math.floor((18 * rightW) / widestTitleLine))
+              : 18;
+          doc.fontSize(titleSize).fillColor(primaryColor);
           doc.text(docTitle, rightX, rY, { width: rightW, align: 'right' });
           rY = doc.y + 2;
 
@@ -909,26 +933,9 @@ export class DocumentPdfRendererService {
             rY = doc.y + 2;
           }
 
-          // Status Badge
-          const statusText = statusLabel;
-          doc.font(boldFont).fontSize(7.5);
-          const badgeWidth = Math.max(54, doc.widthOfString(statusText) + 14);
-          const badgeHeight = 15;
-          const badgeX = margins.left + contentWidth - badgeWidth;
-          const statusSt = getStatusStyle(docData.status);
-          doc
-            .roundedRect(badgeX, rY + 3, badgeWidth, badgeHeight, 3)
-            .fillAndStroke(statusSt.bg, statusSt.border);
-          doc
-            .font(boldFont)
-            .fontSize(7.5)
-            .fillColor(statusSt.text)
-            .text(statusText, badgeX, rY + 6.5, {
-              width: badgeWidth,
-              align: 'center',
-            });
-
-          y = Math.max(leftEndY, rY + badgeHeight + 10) + 10;
+          const stampHeight = drawStamp(rY + 3, 'right');
+          y =
+            Math.max(leftEndY, rY + (stampHeight ? stampHeight + 10 : 0)) + 10;
 
           // Header bottom divider line
           doc
@@ -949,10 +956,9 @@ export class DocumentPdfRendererService {
         if (docData.type === 'PURCHASE_ORDER') {
           partyLabel = config.parties.supplierLabel;
           partyLabelAr = DOCUMENT_LABELS.vendor.ar;
-        } else if (docData.type === 'DELIVERY_NOTE') {
-          partyLabel = config.parties.shipToLabel;
-          partyLabelAr = DOCUMENT_LABELS.shipTo.ar;
         }
+        // A packing slip's first party is who is billed; the delivery
+        // address is the Ship To beside it.
         partyLabel = localizedLabel(partyLabel, partyLabelAr, language);
 
         doc
@@ -1081,231 +1087,306 @@ export class DocumentPdfRendererService {
 
         y = Math.max(pY, secEndY) + 16;
 
-        // --- 3. ITEMS TABLE ---
-        const t = config.itemsTable;
-        const columns: TableColumn[] = [];
-
-        // A column of dashes says nothing, so it shows only when a line has a code.
-        const showItemCode =
-          t.showItemCode && docData.items.some((item) => !!item.code);
-        const codeWidth = showItemCode ? 65 : 0;
-        const qtyWidth = t.showQuantity ? 45 : 0;
-        const priceWidth = t.showUnitPrice ? 65 : 0;
-        const discountWidth = t.showDiscount ? 48 : 0;
-        const taxWidth = t.showTaxRate ? 45 : 0;
-        const totalColWidth = t.showLineTotal ? 70 : 0;
-
-        const fixedSum =
-          codeWidth +
-          qtyWidth +
-          priceWidth +
-          discountWidth +
-          taxWidth +
-          totalColWidth;
-        const descWidth = Math.max(100, contentWidth - fixedSum);
-
-        if (showItemCode) {
-          columns.push({
-            id: 'code',
-            label: L('itemCode', '\n'),
-            width: codeWidth,
-            align: 'left',
-            x: 0,
+        const statementLines =
+          docData.type === 'STATEMENT' ? docData.statementLines : undefined;
+        if (statementLines) {
+          y = this.renderStatementTable(doc, docData, statementLines, y, {
+            margins,
+            contentWidth,
+            pageHeight,
+            regularFont,
+            boldFont,
+            primaryColor,
+            tableFontSize,
+            rowPadding,
+            headerBackgroundColor: config.itemsTable.headerBackgroundColor,
+            headerTextColor: config.itemsTable.headerTextColor,
+            zebraStriping: config.itemsTable.zebraStriping,
+            label: L,
+            digits,
+            date,
+            ltr,
           });
-        }
-        if (t.showDescription) {
-          columns.push({
-            id: 'description',
-            label: L('description', '\n'),
-            width: descWidth,
-            align: 'left',
-            x: 0,
-          });
-        }
-        if (t.showQuantity) {
-          columns.push({
-            id: 'quantity',
-            label: L('quantity', '\n'),
-            width: qtyWidth,
-            align: 'right',
-            x: 0,
-          });
-        }
-        if (t.showUnitPrice) {
-          columns.push({
-            id: 'unitPrice',
-            label: L('unitPrice', '\n'),
-            width: priceWidth,
-            align: 'right',
-            x: 0,
-          });
-        }
-        if (t.showDiscount) {
-          columns.push({
-            id: 'discount',
-            label: L('discountPercent', '\n'),
-            width: discountWidth,
-            align: 'right',
-            x: 0,
-          });
-        }
-        if (t.showTaxRate) {
-          columns.push({
-            id: 'taxRate',
-            label: L('taxPercent', '\n'),
-            width: taxWidth,
-            align: 'right',
-            x: 0,
-          });
-        }
-        if (t.showLineTotal) {
-          columns.push({
-            id: 'lineTotal',
-            label: L('lineTotal', '\n'),
-            width: totalColWidth,
-            align: 'right',
-            x: 0,
-          });
-        }
+        } else {
+          // --- 3. ITEMS TABLE ---
+          // A packing slip is quantities only, whatever its template says.
+          const t =
+            docData.type === 'DELIVERY_NOTE'
+              ? {
+                  ...config.itemsTable,
+                  showUnitPrice: false,
+                  showDiscount: false,
+                  showTaxRate: false,
+                  showLineTotal: false,
+                }
+              : config.itemsTable;
+          const columns: TableColumn[] = [];
 
-        // Calculate column X coordinates
-        let cX = margins.left;
-        for (const col of columns) {
-          col.x = cX;
-          cX += col.width;
-        }
+          // A column of dashes says nothing, so it shows only when a line has a code.
+          const showItemCode =
+            t.showItemCode && docData.items.some((item) => !!item.code);
+          const codeWidth = showItemCode ? 65 : 0;
+          // Number columns are as wide as their widest figure, so a price
+          // never wraps mid-number; the description takes what is left.
+          doc.font(regularFont).fontSize(tableFontSize);
+          const fit = (texts: string[], min: number, max = 120) =>
+            Math.min(
+              max,
+              Math.ceil(
+                Math.max(
+                  min,
+                  ...texts.map((text) => doc.widthOfString(text) + 10),
+                ),
+              ),
+            );
+          const qtyWidth = t.showQuantity
+            ? fit(
+                docData.items.map((item) =>
+                  item.quantity != null ? digits(String(item.quantity)) : '',
+                ),
+                45,
+              )
+            : 0;
+          const priceWidth = t.showUnitPrice
+            ? fit(
+                docData.items.map((item) =>
+                  item.unitPrice != null
+                    ? unitMoney(item.unitPrice, docData.currency)
+                    : '',
+                ),
+                65,
+              )
+            : 0;
+          const discountWidth = t.showDiscount ? 48 : 0;
+          const taxWidth = t.showTaxRate ? 45 : 0;
+          const totalColWidth = t.showLineTotal
+            ? fit(
+                docData.items.map((item) =>
+                  item.amount != null
+                    ? money(item.amount, docData.currency)
+                    : '',
+                ),
+                70,
+              )
+            : 0;
 
-        const renderTableHeader = (headerY: number): number => {
-          const headerHeight = language === 'bilingual' ? 32 : 22;
-          const headerBg =
-            config.itemsTable.headerBackgroundColor || primaryColor;
-          const headerTextColor =
-            config.itemsTable.headerTextColor || '#ffffff';
+          const fixedSum =
+            codeWidth +
+            qtyWidth +
+            priceWidth +
+            discountWidth +
+            taxWidth +
+            totalColWidth;
+          const descWidth = Math.max(100, contentWidth - fixedSum);
 
-          doc
-            .rect(margins.left, headerY, contentWidth, headerHeight)
-            .fill(headerBg);
-
-          doc.font(boldFont).fontSize(8).fillColor(headerTextColor);
-
-          for (const col of columns) {
-            const pad = 4;
-            const x = col.align === 'right' ? col.x : col.x + pad;
-            const w = col.width - 8;
-            doc.text(col.label.toUpperCase(), x, headerY + 6.5, {
-              width: w,
-              align: col.align,
+          if (showItemCode) {
+            columns.push({
+              id: 'code',
+              label: L('itemCode', '\n'),
+              width: codeWidth,
+              align: 'left',
+              x: 0,
+            });
+          }
+          if (t.showDescription) {
+            columns.push({
+              id: 'description',
+              label: L('description', '\n'),
+              width: descWidth,
+              align: 'left',
+              x: 0,
+            });
+          }
+          if (t.showQuantity) {
+            columns.push({
+              id: 'quantity',
+              label: L('quantity', '\n'),
+              width: qtyWidth,
+              align: 'right',
+              x: 0,
+            });
+          }
+          if (t.showUnitPrice) {
+            columns.push({
+              id: 'unitPrice',
+              label: L('unitPrice', '\n'),
+              width: priceWidth,
+              align: 'right',
+              x: 0,
+            });
+          }
+          if (t.showDiscount) {
+            columns.push({
+              id: 'discount',
+              label: L('discountPercent', '\n'),
+              width: discountWidth,
+              align: 'right',
+              x: 0,
+            });
+          }
+          if (t.showTaxRate) {
+            columns.push({
+              id: 'taxRate',
+              label: L('taxPercent', '\n'),
+              width: taxWidth,
+              align: 'right',
+              x: 0,
+            });
+          }
+          if (t.showLineTotal) {
+            columns.push({
+              id: 'lineTotal',
+              label: L('lineTotal', '\n'),
+              width: totalColWidth,
+              align: 'right',
+              x: 0,
             });
           }
 
-          const afterHeaderY = headerY + headerHeight;
-          doc
-            .moveTo(margins.left, afterHeaderY)
-            .lineTo(margins.left + contentWidth, afterHeaderY)
-            .strokeColor('#cbd5e1')
-            .lineWidth(0.5)
-            .stroke();
-          return afterHeaderY + 2;
-        };
+          // Calculate column X coordinates
+          let cX = margins.left;
+          for (const col of columns) {
+            col.x = cX;
+            cX += col.width;
+          }
 
-        y = renderTableHeader(y);
+          const renderTableHeader = (headerY: number): number => {
+            const headerHeight = language === 'bilingual' ? 32 : 22;
+            const headerBg =
+              config.itemsTable.headerBackgroundColor || primaryColor;
+            const headerTextColor =
+              config.itemsTable.headerTextColor || '#ffffff';
 
-        const descCol = columns.find((c) => c.id === 'description');
+            doc
+              .rect(margins.left, headerY, contentWidth, headerHeight)
+              .fill(headerBg);
 
-        if (docData.items && docData.items.length > 0) {
-          for (let i = 0; i < docData.items.length; i++) {
-            const item = docData.items[i];
-
-            let itemDescHeight = 12;
-            if (descCol && item.description) {
-              doc.font(regularFont).fontSize(tableFontSize);
-              itemDescHeight = doc.heightOfString(itemDescription(item), {
-                width: descCol.width - 8,
-              });
-            }
-            const rowHeight = Math.max(16, itemDescHeight + rowPadding * 2);
-
-            // Pagination threshold
-            if (y + rowHeight > pageHeight - margins.bottom - 45) {
-              doc.addPage({
-                size: 'A4',
-                margins,
-              });
-              y = margins.top;
-              y = renderTableHeader(y);
-            }
-
-            // Zebra striping
-            if (config.itemsTable.zebraStriping && i % 2 === 1) {
-              doc
-                .rect(margins.left, y, contentWidth, rowHeight)
-                .fill('#f8fafc');
-            }
-
-            doc.font(regularFont).fontSize(tableFontSize).fillColor('#1e293b');
+            doc.font(boldFont).fontSize(8).fillColor(headerTextColor);
 
             for (const col of columns) {
               const pad = 4;
-              const cellW = col.width - pad * 2;
-              const cellX = col.x + pad;
-              const cellY = y + rowPadding;
-
-              let cellText = '—';
-              switch (col.id) {
-                case 'code':
-                  cellText = item.code || '—';
-                  break;
-                case 'description':
-                  cellText = itemDescription(item);
-                  break;
-                case 'quantity':
-                  cellText =
-                    item.quantity != null ? digits(String(item.quantity)) : '—';
-                  break;
-                case 'unitPrice':
-                  cellText =
-                    item.unitPrice != null
-                      ? unitMoney(item.unitPrice, docData.currency)
-                      : '—';
-                  break;
-                case 'discount':
-                  cellText =
-                    item.discount != null ? digits(`${item.discount}%`) : '—';
-                  break;
-                case 'taxRate':
-                  cellText =
-                    item.taxRate != null ? digits(`${item.taxRate}%`) : '—';
-                  break;
-                case 'lineTotal':
-                  cellText =
-                    item.amount != null
-                      ? money(item.amount, docData.currency)
-                      : '—';
-                  break;
-              }
-
-              doc.text(cellText, cellX, cellY, {
-                width: cellW,
+              const x = col.align === 'right' ? col.x : col.x + pad;
+              const w = col.width - 8;
+              doc.text(col.label.toUpperCase(), x, headerY + 6.5, {
+                width: w,
                 align: col.align,
               });
             }
 
-            y += rowHeight;
-
-            // Row separator
+            const afterHeaderY = headerY + headerHeight;
             doc
-              .moveTo(margins.left, y)
-              .lineTo(margins.left + contentWidth, y)
-              .strokeColor('#f1f5f9')
+              .moveTo(margins.left, afterHeaderY)
+              .lineTo(margins.left + contentWidth, afterHeaderY)
+              .strokeColor('#cbd5e1')
+              .lineWidth(0.5)
               .stroke();
+            return afterHeaderY + 2;
+          };
+
+          y = renderTableHeader(y);
+
+          const descCol = columns.find((c) => c.id === 'description');
+
+          if (docData.items && docData.items.length > 0) {
+            for (let i = 0; i < docData.items.length; i++) {
+              const item = docData.items[i];
+
+              let itemDescHeight = 12;
+              if (descCol && item.description) {
+                doc.font(regularFont).fontSize(tableFontSize);
+                itemDescHeight = doc.heightOfString(itemDescription(item), {
+                  width: descCol.width - 8,
+                });
+              }
+              const rowHeight = Math.max(16, itemDescHeight + rowPadding * 2);
+
+              // Pagination threshold
+              if (y + rowHeight > pageHeight - margins.bottom - 45) {
+                doc.addPage({
+                  size: 'A4',
+                  margins,
+                });
+                y = margins.top;
+                y = renderTableHeader(y);
+              }
+
+              // Zebra striping
+              if (config.itemsTable.zebraStriping && i % 2 === 1) {
+                doc
+                  .rect(margins.left, y, contentWidth, rowHeight)
+                  .fill('#f8fafc');
+              }
+
+              doc
+                .font(regularFont)
+                .fontSize(tableFontSize)
+                .fillColor('#1e293b');
+
+              for (const col of columns) {
+                const pad = 4;
+                const cellW = col.width - pad * 2;
+                const cellX = col.x + pad;
+                const cellY = y + rowPadding;
+
+                let cellText = '—';
+                switch (col.id) {
+                  case 'code':
+                    cellText = item.code || '—';
+                    break;
+                  case 'description':
+                    cellText = itemDescription(item);
+                    break;
+                  case 'quantity':
+                    cellText =
+                      item.quantity != null
+                        ? digits(String(item.quantity))
+                        : '—';
+                    break;
+                  case 'unitPrice':
+                    cellText =
+                      item.unitPrice != null
+                        ? unitMoney(item.unitPrice, docData.currency)
+                        : '—';
+                    break;
+                  case 'discount':
+                    cellText =
+                      item.discount != null ? digits(`${item.discount}%`) : '—';
+                    break;
+                  case 'taxRate':
+                    cellText =
+                      item.taxRate != null ? digits(`${item.taxRate}%`) : '—';
+                    break;
+                  case 'lineTotal':
+                    cellText =
+                      item.amount != null
+                        ? money(item.amount, docData.currency)
+                        : '—';
+                    break;
+                }
+
+                doc.text(cellText, cellX, cellY, {
+                  width: cellW,
+                  align: col.align,
+                });
+              }
+
+              y += rowHeight;
+
+              // Row separator
+              doc
+                .moveTo(margins.left, y)
+                .lineTo(margins.left + contentWidth, y)
+                .strokeColor('#f1f5f9')
+                .stroke();
+            }
+          } else {
+            doc
+              .font(regularFont)
+              .fontSize(8.5)
+              .fillColor('#94a3b8')
+              .text(L('noItems'), margins.left + 6, y + 6);
+            y += 22;
           }
-        } else {
-          doc
-            .font(regularFont)
-            .fontSize(8.5)
-            .fillColor('#94a3b8')
-            .text(L('noItems'), margins.left + 6, y + 6);
-          y += 22;
         }
 
         // --- 4. STATEMENT SUMMARY & AGING TABLE ---
@@ -1405,7 +1486,12 @@ export class DocumentPdfRendererService {
         }
 
         // --- 5. TOTALS SECTION ---
-        if (docData.totals) {
+        // A packing slip carries no prices, and a statement's balance is in
+        // its ledger and account summary.
+        const showTotals =
+          docData.type !== 'DELIVERY_NOTE' &&
+          !(docData.type === 'STATEMENT' && statementLines);
+        if (docData.totals && showTotals) {
           if (y + 110 > pageHeight - margins.bottom - 45) {
             doc.addPage({ size: 'A4', margins });
             y = margins.top;
@@ -1536,9 +1622,13 @@ export class DocumentPdfRendererService {
 
         y += 12;
 
-        const terms = docData.paymentTerms
-          ? formatPaymentTerms(docData.paymentTerms)
-          : config.footer.paymentTerms;
+        // Payment terms are for priced documents; a packing slip has none.
+        const terms =
+          docData.type === 'DELIVERY_NOTE'
+            ? undefined
+            : docData.paymentTerms
+              ? formatPaymentTerms(docData.paymentTerms)
+              : config.footer.paymentTerms;
         // pdfkit's `continued` runs cannot be reordered right to left, so
         // Arabic and bilingual documents put the label on its own line.
         const writeLabelledParagraph = (
@@ -1615,7 +1705,44 @@ export class DocumentPdfRendererService {
           }
         }
 
-        if (config.footer.showSignatureBlock) {
+        if (docData.type === 'DELIVERY_NOTE') {
+          // Whoever takes the goods signs for them: name, signature, date.
+          if (y + 80 > pageHeight - margins.bottom - 40) {
+            doc.addPage({ size: 'A4', margins });
+            y = margins.top;
+          }
+          y += 18;
+          doc
+            .font(regularFont)
+            .fontSize(8.5)
+            .fillColor('#334155')
+            .text(L('receivedInGoodOrder'), margins.left, y, {
+              width: contentWidth,
+            });
+          y = doc.y + 28;
+          const gap = 20;
+          const fieldW = (contentWidth - gap * 2) / 3;
+          const fields: DocumentLabelKey[] = [
+            'receivedBy',
+            'signature',
+            'date',
+          ];
+          fields.forEach((key, i) => {
+            const fx = margins.left + i * (fieldW + gap);
+            doc
+              .moveTo(fx, y)
+              .lineTo(fx + fieldW, y)
+              .strokeColor('#94a3b8')
+              .lineWidth(0.75)
+              .stroke();
+            doc
+              .font(regularFont)
+              .fontSize(7.5)
+              .fillColor('#64748b')
+              .text(L(key), fx, y + 4, { width: fieldW });
+          });
+          y += 24;
+        } else if (config.footer.showSignatureBlock) {
           if (y + 60 > pageHeight - margins.bottom - 40) {
             doc.addPage({ size: 'A4', margins });
             y = margins.top;
@@ -1722,6 +1849,246 @@ export class DocumentPdfRendererService {
         reject(err);
       }
     });
+  }
+
+  /**
+   * A statement of account's ledger: Date | Document | Reference | Debit |
+   * Credit | Balance, opening balance first, a running balance on every row
+   * and the closing balance last. Amounts print without the currency symbol
+   * (it is in the header) so no figure wraps.
+   */
+  private renderStatementTable(
+    doc: PDFKit.PDFDocument,
+    docData: UniversalDocumentData,
+    lines: NonNullable<UniversalDocumentData['statementLines']>,
+    startY: number,
+    ctx: {
+      margins: { top: number; bottom: number; left: number; right: number };
+      contentWidth: number;
+      pageHeight: number;
+      regularFont: string;
+      boldFont: string;
+      primaryColor: string;
+      tableFontSize: number;
+      rowPadding: number;
+      headerBackgroundColor?: string;
+      headerTextColor?: string;
+      zebraStriping?: boolean;
+      label: (key: DocumentLabelKey, joiner?: string) => string;
+      digits: (value: string) => string;
+      date: (value: Date | string | undefined | null) => string;
+      ltr: (value: string) => string;
+    },
+  ): number {
+    const { margins, contentWidth, pageHeight, regularFont, boldFont } = ctx;
+    const L = ctx.label;
+    const amount = (value: number | undefined | null) =>
+      value == null || value === 0
+        ? ''
+        : ctx.ltr(
+            ctx.digits(
+              value.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              }),
+            ),
+          );
+    const balance = (value: number) =>
+      ctx.ltr(
+        ctx.digits(
+          value.toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          }),
+        ),
+      );
+
+    const summary = docData.statementSummary;
+    const opening = summary?.openingBalance ?? 0;
+    const closing =
+      summary?.closingBalance ?? lines[lines.length - 1]?.balance ?? opening;
+    type Row = {
+      date: string;
+      document: string;
+      reference: string;
+      debit: string;
+      credit: string;
+      balance: string;
+      bold?: boolean;
+    };
+    const rows: Row[] = [
+      {
+        date: summary ? ctx.date(summary.periodFrom) : '',
+        document: L('balanceBroughtForward'),
+        reference: '',
+        debit: '',
+        credit: '',
+        balance: balance(opening),
+        bold: true,
+      },
+      ...lines.map((line) => ({
+        date: ctx.date(line.date),
+        document:
+          (docData.language === 'ar'
+            ? line.documentAr || line.document
+            : docData.language === 'bilingual' && line.documentAr
+              ? `${line.document}\n${line.documentAr}`
+              : line.document) || '',
+        reference: line.reference || '',
+        debit: amount(line.debit),
+        credit: amount(line.credit),
+        balance: balance(line.balance),
+      })),
+      {
+        date: summary ? ctx.date(summary.periodTo) : '',
+        document: L('closingBalance'),
+        reference: '',
+        debit: '',
+        credit: '',
+        balance: balance(closing),
+        bold: true,
+      },
+    ];
+
+    doc.font(boldFont).fontSize(ctx.tableFontSize);
+    const fit = (texts: string[], min: number) =>
+      Math.ceil(
+        Math.max(min, ...texts.map((text) => doc.widthOfString(text) + 10)),
+      );
+    const dateW = fit(
+      rows.map((r) => r.date),
+      62,
+    );
+    const debitW = fit(
+      rows.map((r) => r.debit),
+      68,
+    );
+    const creditW = fit(
+      rows.map((r) => r.credit),
+      68,
+    );
+    const balanceW = fit(
+      rows.map((r) => r.balance),
+      74,
+    );
+    const rest = Math.max(
+      160,
+      contentWidth - dateW - debitW - creditW - balanceW,
+    );
+    // The document column is as wide as it needs (up to half); the reference
+    // gets the rest.
+    doc.font(regularFont).fontSize(ctx.tableFontSize);
+    const documentW = Math.min(
+      Math.round(rest * 0.5),
+      fit(
+        rows.map((r) => r.document.split('\n')[0]),
+        90,
+      ),
+    );
+    const referenceW = rest - documentW;
+    const ccy = docData.currency;
+    const columns: Array<{
+      key: keyof Omit<Row, 'bold'>;
+      label: string;
+      width: number;
+      align: 'left' | 'right';
+    }> = [
+      { key: 'date', label: L('date', '\n'), width: dateW, align: 'left' },
+      {
+        key: 'document',
+        label: L('document', '\n'),
+        width: documentW,
+        align: 'left',
+      },
+      {
+        key: 'reference',
+        label: L('reference', '\n'),
+        width: referenceW,
+        align: 'left',
+      },
+      {
+        key: 'debit',
+        label: `${L('debit', '\n')} (${ccy})`,
+        width: debitW,
+        align: 'right',
+      },
+      {
+        key: 'credit',
+        label: `${L('credit', '\n')} (${ccy})`,
+        width: creditW,
+        align: 'right',
+      },
+      {
+        key: 'balance',
+        label: `${L('balance', '\n')} (${ccy})`,
+        width: balanceW,
+        align: 'right',
+      },
+    ];
+    let x = margins.left;
+    const xs = columns.map((col) => {
+      const at = x;
+      x += col.width;
+      return at;
+    });
+
+    const headerHeight = docData.language === 'bilingual' ? 32 : 22;
+    const drawHeader = (top: number): number => {
+      doc
+        .rect(margins.left, top, contentWidth, headerHeight)
+        .fill(ctx.headerBackgroundColor || ctx.primaryColor);
+      doc
+        .font(boldFont)
+        .fontSize(8)
+        .fillColor(ctx.headerTextColor || '#ffffff');
+      columns.forEach((col, i) => {
+        doc.text(col.label.toUpperCase(), xs[i] + 4, top + 6.5, {
+          width: col.width - 8,
+          align: col.align,
+        });
+      });
+      return top + headerHeight + 2;
+    };
+
+    let y = drawHeader(startY);
+    rows.forEach((row, index) => {
+      doc.font(row.bold ? boldFont : regularFont).fontSize(ctx.tableFontSize);
+      const height = Math.max(
+        ...columns.map((col) =>
+          row[col.key]
+            ? doc.heightOfString(row[col.key], { width: col.width - 8 })
+            : 0,
+        ),
+        10,
+      );
+      const rowHeight = Math.max(16, height + ctx.rowPadding * 2);
+      if (y + rowHeight > pageHeight - margins.bottom - 45) {
+        doc.addPage({ size: 'A4', margins });
+        y = drawHeader(margins.top);
+      }
+      if (ctx.zebraStriping && index % 2 === 1) {
+        doc.rect(margins.left, y, contentWidth, rowHeight).fill('#f8fafc');
+      }
+      doc
+        .font(row.bold ? boldFont : regularFont)
+        .fontSize(ctx.tableFontSize)
+        .fillColor('#1e293b');
+      columns.forEach((col, i) => {
+        if (!row[col.key]) return;
+        doc.text(row[col.key], xs[i] + 4, y + ctx.rowPadding, {
+          width: col.width - 8,
+          align: col.align,
+        });
+      });
+      y += rowHeight;
+      doc
+        .moveTo(margins.left, y)
+        .lineTo(margins.left + contentWidth, y)
+        .strokeColor('#f1f5f9')
+        .lineWidth(0.5)
+        .stroke();
+    });
+    return y;
   }
 
   /**

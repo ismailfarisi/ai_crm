@@ -20,6 +20,11 @@ import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialE
 import {
   canTransitionWorkOrder,
   DEFAULT_BOARD_COLUMNS,
+  describeShortfall,
+  materialShortfall,
+  type MaterialShortfall,
+  type WorkOrderCompletionDto,
+  type WorkOrderShortIssue,
   elapsedMinutes,
   isOnTheFloor,
   LEDGER_ROLES,
@@ -113,7 +118,9 @@ export class ProductionService {
    * ------------------------------------------------------------------ */
 
   async floorSummary(tenantId: string) {
-    const [result] = await this.workOrders.query<Array<{count: number; overdue: number; dueToday: number}>>(
+    const [result] = await this.workOrders.query<
+      Array<{ count: number; overdue: number; dueToday: number }>
+    >(
       `SELECT count(*)::int AS count,
         count(*) FILTER (WHERE due_date < $2)::int AS overdue,
         count(*) FILTER (WHERE due_date >= $2 AND due_date < $2::timestamptz + interval '24 hours')::int AS "dueToday"
@@ -400,7 +407,13 @@ export class ProductionService {
     const wo = await repo.save(
       repo.create({
         tenantId: p.tenantId,
-        woNumber: await formatTenantSequenceNumber(manager, p.tenantId, 'work_order_number', 'WO', number),
+        woNumber: await formatTenantSequenceNumber(
+          manager,
+          p.tenantId,
+          'work_order_number',
+          'WO',
+          number,
+        ),
         status: 'PLANNED',
         salesOrderId: p.order.id,
         salesOrderLineId: p.line.id,
@@ -660,14 +673,27 @@ export class ProductionService {
    * "the estimate was pessimistic" for work that simply was not recorded.
    * A running timer blocks completion, because stopping it on the operator's
    * behalf would guess at when they actually finished.
+   *
+   * Planned material not yet issued (scaled to the good pieces) blocks
+   * completion: the job would move only what was issued to cost of sales,
+   * look far cheaper than it was, and leave the material on a shelf it is no
+   * longer on. The caller says what to do instead: `backflush` issues the
+   * rest from stock now, `acceptShortIssue` completes anyway and records
+   * what was missing on the job.
    */
   async complete(
     tenantId: string,
     id: string,
     actorId: string,
-    input: { qtyCompleted: number | null; columnId?: string },
+    input: {
+      qtyCompleted: number | null;
+      columnId?: string;
+      backflush?: boolean;
+      acceptShortIssue?: boolean;
+    },
     canSeeCost: boolean,
   ): Promise<WorkOrderDto> {
+    let completion: WorkOrderCompletionDto | undefined;
     if (input.columnId) {
       const columns = await this.getBoardColumns(tenantId);
       const target = columns.find((c) => c.id === input.columnId);
@@ -692,10 +718,60 @@ export class ProductionService {
           `"${running.label}" is still running. Stop it first so the time recorded is the time it took.`,
         );
       }
+      const qtyCompleted = input.qtyCompleted ?? wo.qty;
+      const mats = await manager.getRepository(WorkOrderMaterial).find({
+        where: { workOrderId: wo.id },
+      });
+      const shortfall = materialShortfall(mats, Number(wo.qty), qtyCompleted);
+      const backflushed: MaterialShortfall[] = [];
+      let shortIssue: WorkOrderShortIssue | null = null;
+      if (shortfall.length && input.backflush) {
+        const outOfStock: string[] = [];
+        for (const row of shortfall) {
+          const mat = mats.find((m) => m.id === row.id)!;
+          try {
+            await this.moveMaterial(
+              manager,
+              tenantId,
+              wo,
+              mat,
+              row.short,
+              actorId,
+            );
+            backflushed.push(row);
+          } catch (err) {
+            // The stock check throws before anything is written, so the
+            // others can still be tried and every shortage named at once.
+            if (!(err instanceof BadRequestException)) throw err;
+            outOfStock.push(
+              `${row.materialName} (${row.short} ${row.uom.toLowerCase()} needed: ${err.message})`,
+            );
+          }
+        }
+        if (outOfStock.length) {
+          throw new BadRequestException(
+            `Not enough stock to issue the rest of the material for ${wo.woNumber}: ${outOfStock.join('; ')}. Book in the stock, or complete without it.`,
+          );
+        }
+      } else if (shortfall.length && input.acceptShortIssue) {
+        shortIssue = {
+          acceptedById: actorId,
+          acceptedAt: new Date().toISOString(),
+          materials: shortfall,
+        };
+      } else if (shortfall.length) {
+        throw new BadRequestException(
+          `${wo.woNumber} has not had all its material issued for ${qtyCompleted} pieces — ${describeShortfall(shortfall)}. Issue it, issue the rest from stock as you complete, or complete anyway.`,
+        );
+      }
+
       const now = new Date();
+      const skippedOperations: string[] = [];
       for (const op of ops) {
-        if (op.status === 'PENDING') op.status = 'SKIPPED';
-        else if (op.status === 'PAUSED') {
+        if (op.status === 'PENDING') {
+          op.status = 'SKIPPED';
+          skippedOperations.push(op.label);
+        } else if (op.status === 'PAUSED') {
           op.status = 'DONE';
           op.completedAt = now;
         }
@@ -703,15 +779,16 @@ export class ProductionService {
       // Whole-row save is safe here: lockJobCosting and the work order row
       // lock are held, and every writer of these operations takes one of them.
       await manager.getRepository(WorkOrderOperation).save(ops);
+      completion = {
+        skippedOperations,
+        backflushed,
+        shortIssue: shortIssue?.materials ?? [],
+      };
 
-      const mats = await manager.getRepository(WorkOrderMaterial).find({
-        where: { workOrderId: wo.id },
-      });
       const wip = money(
         mats.reduce((sum, m) => sum + Number(m.valueIssued), 0),
       );
 
-      const qtyCompleted = input.qtyCompleted ?? wo.qty;
       const { cost, split, status } = await this.jobCost.costFor(
         manager,
         tenantId,
@@ -729,11 +806,14 @@ export class ProductionService {
         completedAt: now,
         completedById: actorId,
       };
+      if (shortIssue) {
+        patch.shortIssue = shortIssue;
+      }
       if (input.columnId) {
         patch.parameters = {
           ...(wo.parameters || {}),
           columnId: input.columnId,
-        } as QueryDeepPartialEntity<WorkOrder['parameters']>;
+        };
       }
       await manager
         .getRepository(WorkOrder)
@@ -794,7 +874,7 @@ export class ProductionService {
         }
       }
     });
-    return this.get(tenantId, id, canSeeCost);
+    return { ...(await this.get(tenantId, id, canSeeCost)), completion };
   }
 
   /**
@@ -848,7 +928,9 @@ export class ProductionService {
       throw new BadRequestException(
         `${order.orderNumber} cannot be cancelled: ${complete
           .map((wo) => wo.woNumber)
-          .join(', ')} ${complete.length === 1 ? 'is' : 'are'} already complete.`,
+          .join(
+            ', ',
+          )} ${complete.length === 1 ? 'is' : 'are'} already complete.`,
       );
     }
     const mats = live.length
@@ -925,16 +1007,14 @@ export class ProductionService {
         { workOrderId: wo.id, status: 'RUNNING' },
         { status: 'PAUSED', runningSince: null },
       );
-    await manager
-      .getRepository(WorkOrder)
-      .update(
-        { id: wo.id, tenantId },
-        {
-          status: 'CANCELLED',
-          cancelledAt: new Date(),
-          cancelReason: reason,
-        },
-      );
+    await manager.getRepository(WorkOrder).update(
+      { id: wo.id, tenantId },
+      {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancelReason: reason,
+      },
+    );
     await this.shopEvents?.emit('work_order.cancelled', tenantId, wo.id, {
       manager,
     });
@@ -1090,73 +1170,100 @@ export class ProductionService {
       if (!mat)
         throw new NotFoundException('That material is not on this work order');
 
-      const onJob = round4(Number(mat.qtyIssued) - Number(mat.qtyReturned));
-      const isReturn = input.qty < 0;
-      const qty = Math.abs(input.qty);
-      if (isReturn && qty > onJob + 1e-9) {
-        throw new BadRequestException(
-          `Only ${onJob} ${mat.uom.toLowerCase()} of ${mat.materialName} is on this job to return`,
-        );
-      }
-      const returnUnitCost = onJob > 0 ? Number(mat.valueIssued) / onJob : 0;
-
-      const { movement, value: stockValue } =
-        await this.inventory.moveForWorkOrder(manager, {
-          tenantId,
-          materialId: mat.materialId,
-          locationId: input.locationId,
-          qty: input.qty,
-          workOrderId: wo.id,
-          workOrderNumber: wo.woNumber,
-          actorId,
-          returnUnitCost,
-        });
-
-      const fullReturn = isReturn && Math.abs(qty - onJob) < 1e-9;
-      const value = fullReturn ? money(Number(mat.valueIssued)) : stockValue;
-
-      if (isReturn) {
-        mat.qtyReturned = round4(Number(mat.qtyReturned) + qty);
-        mat.valueIssued = fullReturn
-          ? 0
-          : round4(Number(mat.valueIssued) - value);
-      } else {
-        mat.qtyIssued = round4(Number(mat.qtyIssued) + qty);
-        mat.valueIssued = round4(Number(mat.valueIssued) + value);
-      }
-      mat.lastStockMovementId = movement.id;
-      await manager.getRepository(WorkOrderMaterial).save(mat);
-
-      if (value > 0) {
-        const description = `${wo.woNumber}: ${isReturn ? 'returned' : 'issued'} ${qty} ${mat.materialName}`;
-        const wipLine = {
-          role: LEDGER_ROLES.WIP,
-          accountName: 'Work in progress',
-          description,
-        };
-        const invLine = {
-          role: LEDGER_ROLES.INVENTORY,
-          accountName: 'Inventory',
-          description,
-        };
-        await this.post(manager, tenantId, {
-          entryNumber: `JE-${wo.woNumber}-${isReturn ? 'RET' : 'ISS'}-${movement.id.slice(0, 8)}`,
-          workOrderId: wo.id,
-          amount: value,
-          lines: isReturn
-            ? [
-                { ...invLine, debit: value, credit: 0 },
-                { ...wipLine, debit: 0, credit: value },
-              ]
-            : [
-                { ...wipLine, debit: value, credit: 0 },
-                { ...invLine, debit: 0, credit: value },
-              ],
-        });
-      }
-      if (!isReturn) await this.markInProgress(manager, wo);
+      await this.moveMaterial(
+        manager,
+        tenantId,
+        wo,
+        mat,
+        input.qty,
+        actorId,
+        input.locationId,
+      );
+      if (input.qty > 0) await this.markInProgress(manager, wo);
     });
     return this.get(tenantId, id, canSeeCost);
+  }
+
+  /**
+   * Moves material between the shelf and the job and posts it: an issue
+   * (positive qty) Dr WIP / Cr Inventory at the moving average, a return
+   * (negative) the other way at what the job was charged. The caller holds
+   * the work order row lock.
+   */
+  private async moveMaterial(
+    manager: EntityManager,
+    tenantId: string,
+    wo: WorkOrder,
+    mat: WorkOrderMaterial,
+    signedQty: number,
+    actorId: string,
+    locationId?: string,
+  ): Promise<void> {
+    const input = { qty: signedQty, locationId };
+    const onJob = round4(Number(mat.qtyIssued) - Number(mat.qtyReturned));
+    const isReturn = input.qty < 0;
+    const qty = Math.abs(input.qty);
+    if (isReturn && qty > onJob + 1e-9) {
+      throw new BadRequestException(
+        `Only ${onJob} ${mat.uom.toLowerCase()} of ${mat.materialName} is on this job to return`,
+      );
+    }
+    const returnUnitCost = onJob > 0 ? Number(mat.valueIssued) / onJob : 0;
+
+    const { movement, value: stockValue } =
+      await this.inventory.moveForWorkOrder(manager, {
+        tenantId,
+        materialId: mat.materialId,
+        locationId: input.locationId,
+        qty: input.qty,
+        workOrderId: wo.id,
+        workOrderNumber: wo.woNumber,
+        actorId,
+        returnUnitCost,
+      });
+
+    const fullReturn = isReturn && Math.abs(qty - onJob) < 1e-9;
+    const value = fullReturn ? money(Number(mat.valueIssued)) : stockValue;
+
+    if (isReturn) {
+      mat.qtyReturned = round4(Number(mat.qtyReturned) + qty);
+      mat.valueIssued = fullReturn
+        ? 0
+        : round4(Number(mat.valueIssued) - value);
+    } else {
+      mat.qtyIssued = round4(Number(mat.qtyIssued) + qty);
+      mat.valueIssued = round4(Number(mat.valueIssued) + value);
+    }
+    mat.lastStockMovementId = movement.id;
+    await manager.getRepository(WorkOrderMaterial).save(mat);
+
+    if (value > 0) {
+      const description = `${wo.woNumber}: ${isReturn ? 'returned' : 'issued'} ${qty} ${mat.materialName}`;
+      const wipLine = {
+        role: LEDGER_ROLES.WIP,
+        accountName: 'Work in progress',
+        description,
+      };
+      const invLine = {
+        role: LEDGER_ROLES.INVENTORY,
+        accountName: 'Inventory',
+        description,
+      };
+      await this.post(manager, tenantId, {
+        entryNumber: `JE-${wo.woNumber}-${isReturn ? 'RET' : 'ISS'}-${movement.id.slice(0, 8)}`,
+        workOrderId: wo.id,
+        amount: value,
+        lines: isReturn
+          ? [
+              { ...invLine, debit: value, credit: 0 },
+              { ...wipLine, debit: 0, credit: value },
+            ]
+          : [
+              { ...wipLine, debit: value, credit: 0 },
+              { ...invLine, debit: 0, credit: value },
+            ],
+      });
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -1454,6 +1561,7 @@ export class ProductionService {
             valueIssued: canSeeCost ? m.valueIssued : 0,
             estimatedUnitCost: canSeeCost ? m.estimatedUnitCost : 0,
           })),
+        shortIssue: wo.shortIssue ?? null,
         createdAt: wo.createdAt
           ? wo.createdAt instanceof Date
             ? wo.createdAt.toISOString()

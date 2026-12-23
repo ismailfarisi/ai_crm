@@ -107,9 +107,15 @@ export function QuoteMarginCard({ totals, violations, status, currency = 'USD' }
           {violations.map((violation) => (
             <li
               key={`${violation.code}-${violation.lineId ?? 'quote'}`}
-              className="flex items-start gap-2 rounded-lg border border-danger/25 bg-danger-soft px-3 py-2"
+              className={cn(
+                'flex items-start gap-2 rounded-lg border px-3 py-2',
+                violation.blocking === false ? 'border-warning/25 bg-warning-soft' : 'border-danger/25 bg-danger-soft',
+              )}
             >
-              <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden />
+              <ShieldAlert
+                className={cn('mt-0.5 size-3.5 shrink-0', violation.blocking === false ? 'text-warning' : 'text-danger')}
+                aria-hidden
+              />
               <span className="text-xs leading-relaxed text-ink-muted">
                 {violation.message}
               </span>

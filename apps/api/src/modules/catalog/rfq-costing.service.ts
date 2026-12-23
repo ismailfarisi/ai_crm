@@ -241,7 +241,10 @@ export class RfqCostingService {
     tenantId: string,
     spec: RfqItemSpec,
     context?: RfqContext,
+    /** Tooling the customer already owns, so a repeat order does not charge it again. */
+    options: { toolingAlreadyOwned?: string[] } = {},
   ): Promise<RfqLineResult> {
+    const owned = [...(options.toolingAlreadyOwned ?? [])];
     const ctx = context ?? (await this.context(tenantId));
     const mapping = mapRfqItemToTemplate(spec);
     const ruleFlags = checkHouseRules(
@@ -325,7 +328,7 @@ export class RfqCostingService {
             templateId: template.id,
             quantity: mapping.quantity,
             parameters: fitted.parameters,
-            toolingAlreadyOwned: [],
+            toolingAlreadyOwned: owned,
             discount: 0,
           },
         ],

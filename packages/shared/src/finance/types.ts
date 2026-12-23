@@ -53,6 +53,8 @@ export interface ExpenseClaimDto {
   notes?: string | null;
   rejectionReason?: string | null;
   approvedById?: string | null;
+  /** The approver's name when they approved it. */
+  approvedByName?: string | null;
   approvedAt?: string | null;
   reimbursedAt?: string | null;
   temporalWorkflowId?: string | null;
@@ -271,8 +273,7 @@ export interface CreateCategoryBudgetPayload {
 export const EXPENSE_NOTES_MAX_LENGTH = 2000;
 
 export interface CreateExpenseClaimPayload {
-  claimNumber?: string;
-  employeeId?: string;
+  /** Who the claim is for, as shown; left out, the person signed in. */
   employeeName?: string;
   category: string;
   amount: number;
@@ -289,11 +290,11 @@ export interface CreateExpenseClaimPayload {
   supplierTaxId?: string | null;
   /** The customer order this expense was for. */
   salesOrderId?: string | null;
-  status?: ExpenseStatus;
+  /** Draft or submitted; approval and payment happen through the claim's signal. */
+  status?: 'DRAFT' | 'SUBMITTED';
 }
 
 export interface UpdateExpenseClaimPayload {
-  employeeId?: string;
   employeeName?: string;
   category?: string;
   amount?: number;
@@ -302,7 +303,6 @@ export interface UpdateExpenseClaimPayload {
   expenseDate?: string;
   receiptUrl?: string | null;
   notes?: string | null;
-  rejectionReason?: string | null;
   items?: ExpenseItemDto[];
   /** The customer order this expense was for; null unlinks it. */
   salesOrderId?: string | null;
@@ -311,7 +311,8 @@ export interface UpdateExpenseClaimPayload {
   /** The VAT inside `amount`. Left out, it is worked out from the code's rate. */
   taxAmount?: number | null;
   supplierTaxId?: string | null;
-  status?: ExpenseStatus;
+  /** Sends a draft for approval; no other status can be set by an edit. */
+  status?: 'SUBMITTED';
 }
 
 export interface ScanReceiptPayload {
@@ -340,13 +341,11 @@ export interface ScannedReceiptResult {
   rawText?: string;
 }
 
+/** Who approved, rejected or paid is always the person signed in. */
 export interface SignalExpenseClaimPayload {
   action: 'APPROVE' | 'REJECT' | 'REIMBURSE';
-  approvedBy?: string;
-  rejectedBy?: string;
   reason?: string;
   accountId?: string;
-  reimbursedBy?: string;
   notes?: string;
 }
 

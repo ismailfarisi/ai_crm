@@ -155,6 +155,7 @@ export class TelegramDriver implements ChannelDriver {
     return {
       senderIdentifier: String(msg.chat.id),
       senderName: telegramSenderName(msg.from ?? msg.chat),
+      ...telegramNameParts(msg.from ?? msg.chat),
       // A group, supergroup or channel: anyone in it writes as the chat id.
       ...(isSharedChat(msg.chat) ? { sharedChat: true } : {}),
       body:
@@ -245,6 +246,20 @@ export function telegramSenderName(from: any): string {
   const username =
     typeof from?.username === 'string' ? from.username.trim() : '';
   return username ? `@${username}` : 'Telegram user';
+}
+
+/** First and last name as the user set them, when they set a first name. */
+export function telegramNameParts(from: unknown): {
+  senderNameParts?: { firstName: string; lastName?: string };
+} {
+  const part = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const who = (from ?? {}) as { first_name?: unknown; last_name?: unknown };
+  const firstName = part(who.first_name);
+  if (!firstName) return {};
+  const lastName = part(who.last_name);
+  return {
+    senderNameParts: { firstName, ...(lastName ? { lastName } : {}) },
+  };
 }
 
 const TYPE_BY_EXTENSION: Record<string, string> = {

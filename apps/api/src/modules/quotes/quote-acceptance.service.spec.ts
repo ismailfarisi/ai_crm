@@ -158,6 +158,35 @@ describe('QuoteAcceptanceService', () => {
     await expect(service.view(token)).resolves.toMatchObject({ customerResponse: null });
   });
 
+  it("shows the shop's playbook terms on a quote that has none of its own", async () => {
+    const { service, quotes } = makeService();
+    quotes.manager.getRepository = jest.fn((entity: { name: string }) => ({
+      findOne: jest.fn(async () =>
+        entity.name === 'CostingPolicy'
+          ? {
+              quotingPlaybook: {
+                replyTerms: {
+                  sampleLeadTime: '5 working days',
+                  productionLeadTime: '15 working days',
+                  payment: '50% advance, balance on delivery',
+                  validityDays: 15,
+                  taxNote: 'Prices exclude 5% VAT.',
+                  deliveryNote: '',
+                },
+              },
+            }
+          : null,
+      ),
+    }));
+    const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);
+
+    const view = await service.view(token);
+    expect(view.termsAndConditions).toContain(
+      'Payment: 50% advance, balance on delivery.',
+    );
+    expect(view.termsAndConditions).toContain('Prices exclude 5% VAT.');
+  });
+
   it('stores only a hash of the token', async () => {
     const { service, quote } = makeService();
     const { url } = await service.createLink(tenantId, 'q1');
@@ -240,6 +269,87 @@ describe('QuoteAcceptanceService', () => {
       // Payment settings were never saved.
       canPayOnline: false,
     });
+  });
+
+  // A quote made by the API or a chat skill often has only the customer
+  // linked; the send used to refuse it although the customer had an email.
+  it("sends to the linked customer's email when the quote has none", async () => {
+    const { service, quotes } = makeService({
+      customerEmail: null,
+      customerId: 'c1',
+    });
+    const mail = { sendMail: jest.fn(async () => undefined) };
+    (service as any).mail = mail;
+    quotes.manager.getRepository.mockImplementation(
+      (entity: { name: string }) => ({
+        findOne: jest.fn(async () =>
+          entity.name === 'Customer'
+            ? { id: 'c1', email: 'buyer@example.test' }
+            : null,
+        ),
+      }),
+    );
+
+    const sent = await service.sendToCustomer(tenantId, 'q1');
+
+    expect(sent.sentTo).toBe('buyer@example.test');
+    expect(mail.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'buyer@example.test' }),
+    );
+  });
+
+  it('still refuses to send without any address, and before approval', async () => {
+    const { service } = makeService({ customerEmail: null, customerId: null });
+    (service as any).mail = { sendMail: jest.fn() };
+    await expect(service.sendToCustomer(tenantId, 'q1')).rejects.toThrow(
+      /no customer email/,
+    );
+
+    const draft = makeService({ status: QuoteStatus.DRAFT });
+    (draft.service as any).mail = { sendMail: jest.fn() };
+    await expect(draft.service.sendToCustomer(tenantId, 'q1')).rejects.toThrow(
+      /Approve/,
+    );
+  });
+
+  // A repeat order charged the same die again: nothing remembered it (F28).
+  it('records the reusable tooling an accepted quote charged as the customer’s', async () => {
+    const { service, quotes } = makeService({ customerId: 'cust-1' });
+    const costing = {
+      reusableToolingCharged: jest.fn(async () => ['tool-1']),
+    };
+    (service as any).costing = costing;
+    quotes.manager.query = jest.fn(async () => []);
+    const token = tokenFrom((await service.createLink(tenantId, 'q1')).url);
+
+    await service.accept(token, { name: 'Jo Bloggs' }, undefined);
+
+    expect(costing.reusableToolingCharged).toHaveBeenCalledWith(
+      tenantId,
+      expect.any(Array),
+    );
+    expect(quotes.manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO "customer_tooling"'),
+      [tenantId, 'cust-1', ['tool-1'], 'q1'],
+    );
+  });
+
+  it('records no tooling for a quote with no customer record, and never fails the acceptance', async () => {
+    const free = makeService({ customerId: null });
+    const costing = { reusableToolingCharged: jest.fn() };
+    (free.service as any).costing = costing;
+    await free.service.markAccepted(tenantId, 'q1', 'Jo Bloggs');
+    expect(costing.reusableToolingCharged).not.toHaveBeenCalled();
+
+    const broken = makeService({ customerId: 'cust-1' });
+    (broken.service as any).costing = {
+      reusableToolingCharged: jest.fn(async () => {
+        throw new Error('template gone');
+      }),
+    };
+    await expect(
+      broken.service.markAccepted(tenantId, 'q1', 'Jo Bloggs'),
+    ).resolves.toMatchObject({ acceptedByName: 'Jo Bloggs' });
   });
 
   it('refuses an expired link', async () => {

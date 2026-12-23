@@ -107,6 +107,24 @@ describe('orderNextStep: deposit, then balance on completion', () => {
     expect(step.trail.map((t) => t.label)).toEqual(['Accepted', 'Job started', 'Delivered', 'Deliveries invoiced', 'Paid']);
   });
 
+  it('a short-shipped order billed for what went out and paid offers closing (F15)', () => {
+    const shippedShort = {
+      status: 'IN_PRODUCTION' as const,
+      lines: [{ ...order().lines[0], qtyFulfilled: 1 }],
+      billingSchedule: [
+        paidDeposit,
+        balance({ trigger: 'ON_FINAL_DELIVERY', invoiceId: 'i2', invoiceNumber: 'INV-2', invoiceStatus: 'PAID', totalAmount: 200 }),
+      ],
+      invoicedAmount: 500,
+      paidAmount: 500,
+    };
+    const dispatched = [note({ status: 'DISPATCHED' })];
+    expect(orderNextStep(order(shippedShort), dispatched).title).toBe('Deliver the rest');
+    const step = orderNextStep(order({ ...shippedShort, canClose: true }), dispatched);
+    expect(step.action).toEqual({ kind: 'status', to: 'CLOSED', label: 'Close order' });
+    expect(step.detail).toMatch(/short delivery/);
+  });
+
   it('closed and cancelled orders have nothing to do', () => {
     expect(orderNextStep(order({ status: 'CLOSED' })).finished).toBe(true);
     expect(orderNextStep(order({ status: 'CANCELLED' })).action).toBeUndefined();

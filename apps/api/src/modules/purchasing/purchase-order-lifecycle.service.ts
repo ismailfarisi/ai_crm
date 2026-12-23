@@ -25,6 +25,7 @@ import { InventoryService } from '../inventory/inventory.service';
 import { PurchasePolicyEntity } from './entities/purchase-policy.entity';
 import { SupplierMaterial } from './entities/supplier-material.entity';
 import { ShopEventsService } from '@/common/events';
+import { fxRateFor } from '../finance/fx';
 
 export interface Actor {
   userId: string;
@@ -163,6 +164,7 @@ export class PurchaseOrderLifecycleService {
   ): Promise<PurchaseOrder> {
     return this.inTransaction(tenantId, orderId, async (order, manager) => {
       this.assertTransition(order.status, 'AWAITING_APPROVAL', order.poNumber);
+      await this.assertExchangeRate(manager, tenantId, order);
 
       const violations = await this.evaluate(tenantId, order);
       const hard = violations.filter((v) => !v.overridable);
@@ -202,6 +204,7 @@ export class PurchaseOrderLifecycleService {
           'You do not have permission to approve purchase orders.',
         );
       }
+      await this.assertExchangeRate(manager, tenantId, order);
 
       // Compared against what this actor actually holds. Checking a role here
       // instead would let anyone who happens to share a role name approve
@@ -306,6 +309,7 @@ export class PurchaseOrderLifecycleService {
   async markSent(tenantId: string, orderId: string): Promise<PurchaseOrder> {
     return this.inTransaction(tenantId, orderId, async (order, manager) => {
       this.assertTransition(order.status, 'SENT', order.poNumber);
+      await this.assertExchangeRate(manager, tenantId, order);
 
       order.status = 'SENT';
       order.sentAt = new Date();
@@ -381,6 +385,32 @@ export class PurchaseOrderLifecycleService {
   }
 
   /* ------------------------------------------------------------------ */
+
+  /**
+   * Refuses to move a foreign-currency order on while there is no exchange
+   * rate for its currency on or before today.
+   *
+   * The goods receipt values stock at that rate (`fxRateFor`, the same
+   * lookup), so without one the order would be approved and emailed and
+   * then stop at the warehouse door, where nobody can fix it. Caught here,
+   * the person raising or approving it can add the rate first.
+   */
+  private async assertExchangeRate(
+    manager: EntityManager,
+    tenantId: string,
+    order: PurchaseOrder,
+  ): Promise<void> {
+    try {
+      await fxRateFor(manager, tenantId, order.currency, new Date());
+    } catch (err) {
+      if (err instanceof BadRequestException) {
+        throw new BadRequestException(
+          `${order.poNumber} is in ${order.currency}, and the goods cannot be received without a rate. ${err.message}`,
+        );
+      }
+      throw err;
+    }
+  }
 
   /** Runs `work` in one transaction, against the order locked for update. */
   private inTransaction<T>(

@@ -1,6 +1,6 @@
 'use client';
 
-import { DOCUMENT_TIME_ZONE, formatPaymentTerms, formatTaxLineLabel, type DocumentTemplateConfig, type UniversalDocumentData, type DocumentType, formatDisplayDate } from '@saas/shared';
+import { DOCUMENT_TIME_ZONE, documentTaxIdLabelKey, formatPaymentTerms, formatTaxLineLabel, type DocumentTemplateConfig, type UniversalDocumentData, type DocumentType, formatDisplayDate } from '@saas/shared';
 
 interface DocumentTemplateSheetProps {
   data: UniversalDocumentData;
@@ -65,6 +65,8 @@ export function DocumentTemplateSheet({
   };
 
   const docTitle = docTitleMap[data.type] || data.type;
+  // A UAE seller's tax number is its TRN.
+  const taxIdLabel = documentTaxIdLabelKey(data.organization?.country) === 'trn' ? 'TRN' : 'Tax ID';
   const currency = data.currency || 'USD';
   const orgName = data.organization?.name || organizationName || 'Your Company';
   // A column of dashes says nothing, so it shows only when a line has a code.
@@ -109,7 +111,7 @@ export function DocumentTemplateSheet({
                   <span>{data.organization.email}</span>
                 )}
                 {config.header?.showCompanyTaxId && data.organization?.taxId && (
-                  <span>Tax ID: {data.organization.taxId}</span>
+                  <span>{taxIdLabel}: {data.organization.taxId}</span>
                 )}
               </div>
             </div>
@@ -162,7 +164,7 @@ export function DocumentTemplateSheet({
               <span>{data.organization.email}</span>
             )}
             {config.header?.showCompanyTaxId && data.organization?.taxId && (
-              <span>Tax ID: {data.organization.taxId}</span>
+              <span>{taxIdLabel}: {data.organization.taxId}</span>
             )}
           </div>
           <div className="mt-1 text-[11px] text-slate-500 flex justify-center gap-x-4">
@@ -207,7 +209,7 @@ export function DocumentTemplateSheet({
                 )}
               </div>
               {config.header?.showCompanyTaxId && data.organization?.taxId && (
-                <p className="text-[11px] text-slate-400">Tax ID: {data.organization.taxId}</p>
+                <p className="text-[11px] text-slate-400">{taxIdLabel}: {data.organization.taxId}</p>
               )}
             </div>
           </div>
@@ -267,7 +269,7 @@ export function DocumentTemplateSheet({
             <p className="text-slate-500 text-[11px]">{data.party.phone}</p>
           )}
           {config.parties?.showTaxId && data.party?.taxId && (
-            <p className="text-slate-400 text-[10px] mt-0.5">Tax/VAT ID: {data.party.taxId}</p>
+            <p className="text-slate-400 text-[10px] mt-0.5">{taxIdLabel}: {data.party.taxId}</p>
           )}
         </div>
 

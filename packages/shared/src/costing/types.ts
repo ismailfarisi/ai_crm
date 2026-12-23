@@ -74,6 +74,11 @@ export interface TemplateParameter {
   max?: number;
   options?: string[];
   help?: string;
+  /**
+   * Shop-side only (how it is sourced, what the factory charges): used for
+   * costing, never printed in the customer's line description.
+   */
+  internal?: boolean;
 }
 
 /** A named intermediate, evaluated in declaration order. */

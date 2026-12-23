@@ -22,6 +22,7 @@ import {
   isInvoiceOverdue,
   PERMISSIONS,
   quoteDocumentTaxes,
+  documentLineCode,
 } from '@saas/shared';
 import { Badge, PageHeader } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/button';
@@ -534,6 +535,7 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
               email: orgProfile?.email || undefined,
               phone: orgProfile?.phone || undefined,
               taxId: orgProfile?.taxId || undefined,
+              country: orgProfile?.country || undefined,
               website: orgProfile?.website || undefined,
               logoUrl: orgProfile?.logoUrl || undefined,
             },
@@ -542,7 +544,7 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
               email: invoice.customerEmail || undefined,
             },
             items: (invoice.items || []).map((it) => ({
-              code: it.sku || undefined,
+              code: documentLineCode(it),
               description: it.description || '',
               quantity: Number(it.quantity) || 1,
               unitPrice: Number(it.unitPrice) || 0,

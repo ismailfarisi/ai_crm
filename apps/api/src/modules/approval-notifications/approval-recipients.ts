@@ -30,6 +30,32 @@ export async function approvalRecipients(
   return rows.map((r) => r.id).filter((id) => id !== excludeUserId);
 }
 
+/** Does this active user hold every one of `permissions` through their roles? */
+export async function userHoldsAll(
+  manager: Pick<EntityManager, 'query'>,
+  tenantId: string,
+  userId: string,
+  permissions: readonly string[],
+): Promise<boolean> {
+  if (!permissions.length) return true;
+  const rows: unknown[] = await manager.query(
+    `SELECT u."id"
+       FROM "users" u
+       JOIN "user_roles" ur ON ur."userId" = u."id"
+       JOIN "roles" r ON r."id" = ur."roleId"
+       LEFT JOIN "role_permissions" rp ON rp."roleId" = r."id"
+       LEFT JOIN "permissions" p ON p."id" = rp."permissionId"
+      WHERE u."tenant_id" = $1
+        AND u."id" = $3
+        AND u."isActive"
+      GROUP BY u."id"
+     HAVING bool_or(r."grantsAllPermissions")
+         OR count(DISTINCT p."key") FILTER (WHERE p."key" = ANY($2::text[])) = cardinality($2::text[])`,
+    [tenantId, permissions, userId],
+  );
+  return rows.length > 0;
+}
+
 /** The one named user, if they are still active in this tenant. */
 export async function activeUserInTenant(
   manager: Pick<EntityManager, 'query'>,

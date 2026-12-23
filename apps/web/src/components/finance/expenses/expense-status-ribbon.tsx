@@ -140,7 +140,7 @@ export function ExpenseStatusRibbon({
   const isRejected = status === 'REJECTED';
 
   const effectiveApprovedAt = approvedAt ?? claim?.approvedAt;
-  const effectiveApprovedBy = approvedBy ?? claim?.approvedById;
+  const effectiveApprovedBy = approvedBy ?? claim?.approvedByName;
   const effectiveReimbursedAt = reimbursedAt ?? claim?.reimbursedAt;
   const effectiveRejectionReason = rejectionReason ?? claim?.rejectionReason;
   const effectiveCreatedAt = createdAt ?? claim?.createdAt;

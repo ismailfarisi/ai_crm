@@ -4,7 +4,7 @@ import type { RfqProductKind } from '../costing/rfq';
 import type { PriceBenchmark } from './benchmarks';
 import { DEFAULT_BOUGHT_IN_PARTS, type BoughtInPart } from './bought-in';
 import { DEFAULT_HOUSE_RULES, type HouseRules } from './house-rules';
-import { QUOTE_REPLY_TERMS, type QuoteReplyTerms } from './reply-template';
+import { QUOTE_REPLY_TERMS, quoteTermsText, type QuoteReplyTerms } from './reply-template';
 
 /**
  * A shop's own way of quoting, kept with its costing policy: the rules it
@@ -150,4 +150,16 @@ export function kindForTemplateKey(templateKey: string | null | undefined): RfqP
     default:
       return null;
   }
+}
+
+/**
+ * The terms block a quote prints when it has none of its own: the playbook's
+ * reply terms, but only once the shop has set them. The generic defaults are
+ * for drafting replies, not for printing on a customer's quote unasked.
+ */
+export function playbookQuoteTermsText(stored: unknown): string | null {
+  const record = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : null;
+  if (!record || record.replyTerms == null) return null;
+  const parsed = quoteReplyTermsSchema.safeParse(record.replyTerms);
+  return parsed.success ? quoteTermsText(parsed.data) || null : null;
 }

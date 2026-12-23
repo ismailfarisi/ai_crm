@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { patchOf } from './patch';
 import { OVERHEAD_DEFAULT_MONTHS, OVERHEAD_MAX_MONTHS, OVERHEAD_MIN_MONTHS } from '../costing/overhead';
+import { BILLING_PRESET_KEYS } from '../orders/billing';
 
 /**
  * Validation for the costing catalog and the quote-line resolver.
@@ -163,6 +164,7 @@ export const templateParameterSchema = z.object({
   max: z.number().optional(),
   options: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
   help: optionalTemplateText(300),
+  internal: z.boolean().optional(),
 });
 
 export const derivedVariableSchema = z.object({
@@ -346,6 +348,8 @@ export const updateCostingPolicySchema = z.object({
   /** Typed by hand. To take the figure from the books, accept the suggestion instead. */
   defaultOverheadPct: fraction.optional(),
   overheadSuggestionHidden: z.boolean().optional(),
+  /** The billing schedule new quotes start with. */
+  defaultBillingPreset: z.enum(BILLING_PRESET_KEYS).optional(),
 });
 
 const overheadMonths = z.coerce

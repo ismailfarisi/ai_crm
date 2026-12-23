@@ -10,6 +10,7 @@ import { DataSource, EntityManager, In, Not, Repository } from 'typeorm';
 import {
   calculateQuoteTotals,
   LEDGER_ROLES,
+  PERMISSIONS,
   remainingToDeliver,
   scaleBreakdown,
   withLineSubtotals,
@@ -36,7 +37,12 @@ import {
   SalesOrder,
   SalesOrderLine,
 } from './entities/sales-order.entity';
-import { breakdownForItems, issueInvoice } from './order-provisioning';
+import {
+  breakdownForItems,
+  issueInvoice,
+  raiseStageInvoiceInTransaction,
+} from './order-provisioning';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ShopEventsService } from '@/common/events';
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100);
@@ -68,6 +74,8 @@ export class DeliveryNotesService {
     private readonly dataSource: DataSource,
     @Optional()
     private readonly shopEvents?: ShopEventsService,
+    @Optional()
+    private readonly notifications?: NotificationsService,
   ) {}
 
   async listForOrder(
@@ -203,7 +211,7 @@ export class DeliveryNotesService {
     id: string,
     actorId: string,
   ): Promise<DeliveryNoteDto> {
-    await this.dataSource.transaction(async (manager) => {
+    const billing = await this.dataSource.transaction(async (manager) => {
       const note = await this.lockNote(manager, tenantId, id);
       if (note.status !== 'DRAFT') {
         throw new ConflictException(
@@ -318,8 +326,71 @@ export class DeliveryNotesService {
           { manager, actorUserId: actorId },
         );
       }
+      return everythingShipped
+        ? this.balanceOnLastDelivery(manager, tenantId, order)
+        : null;
     });
-    return this.get(tenantId, id);
+    return { ...(await this.get(tenantId, id)), billing };
+  }
+
+  /**
+   * The delivery that completes an order brings its balance due. A final
+   * stage raised "on the last delivery" is invoiced here, in the dispatch's
+   * transaction; one left for someone to raise (MANUAL), or one that cannot
+   * go yet because an earlier stage is still unbilled, is announced to the
+   * people who invoice orders instead of waiting for someone to notice.
+   */
+  private async balanceOnLastDelivery(
+    manager: EntityManager,
+    tenantId: string,
+    order: SalesOrder,
+  ): Promise<DeliveryNoteDto['billing']> {
+    const stages = await manager.getRepository(BillingScheduleLine).find({
+      where: { salesOrderId: order.id },
+      order: { sequence: 'ASC' },
+    });
+    const final = stages[stages.length - 1];
+    if (
+      !final ||
+      final.invoiceId ||
+      final.trigger === 'ON_DELIVERY' ||
+      final.trigger === 'ON_APPROVAL'
+    ) {
+      return null;
+    }
+    const earlierUnbilled = stages.find(
+      (s) => s.sequence < final.sequence && !s.invoiceId,
+    );
+    if (final.trigger === 'ON_FINAL_DELIVERY' && !earlierUnbilled) {
+      const { invoice } = await raiseStageInvoiceInTransaction(
+        manager,
+        this.ledger,
+        tenantId,
+        final.id,
+      );
+      return {
+        balanceInvoiceId: invoice.id,
+        balanceInvoiceNumber: invoice.invoiceNumber,
+        message: `${order.orderNumber} is fully delivered: ${invoice.invoiceNumber} raised for "${final.label}".`,
+      };
+    }
+    const message = earlierUnbilled
+      ? `${order.orderNumber} is fully delivered. Invoice "${earlierUnbilled.label}", then "${final.label}".`
+      : `${order.orderNumber} is fully delivered: "${final.label}" is ready to invoice.`;
+    await this.notifications?.notifyHolders(
+      tenantId,
+      PERMISSIONS.SALES_ORDER_INVOICE,
+      {
+        type: 'BALANCE_READY',
+        title: `${order.orderNumber}: balance ready to invoice`,
+        body: message,
+        link: `/orders/${order.id}`,
+        entityType: 'SALES_ORDER',
+        entityId: order.id,
+      },
+      { manager, refresh: true },
+    );
+    return { balanceInvoiceId: null, balanceInvoiceNumber: null, message };
   }
 
   async cancel(tenantId: string, id: string): Promise<DeliveryNoteDto> {

@@ -4,6 +4,7 @@ import type {
   LabourSplit,
   LabourStatus,
   WorkOrderOperationStatus,
+  WorkOrderShortIssue,
   WorkOrderStatus,
 } from '@saas/shared';
 import { BaseEntity } from '@/common/entities/base.entity';
@@ -143,6 +144,10 @@ export class WorkOrder extends BaseEntity {
 
   @Column({ name: 'completed_by_id', type: 'uuid', nullable: true })
   completedById: string | null;
+
+  /** Material the job was completed without, when someone chose to (see WorkOrderShortIssue). */
+  @Column({ name: 'short_issue', type: 'jsonb', nullable: true })
+  shortIssue: WorkOrderShortIssue | null;
 
   @Column({ name: 'cancelled_at', type: 'timestamptz', nullable: true })
   cancelledAt: Date | null;

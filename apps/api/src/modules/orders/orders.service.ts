@@ -32,8 +32,10 @@ import { ShopEventsService } from '@/common/events';
  * before delivery if that is what was agreed.
  */
 const NEXT_STATUS: Record<SalesOrderStatus, SalesOrderStatus[]> = {
-  OPEN: ['IN_PRODUCTION', 'FULFILLED'],
-  IN_PRODUCTION: ['FULFILLED'],
+  // Closing an order that never shipped in full accepts the short delivery:
+  // only once something has gone out and the balance was billed for it.
+  OPEN: ['IN_PRODUCTION', 'FULFILLED', 'CLOSED'],
+  IN_PRODUCTION: ['FULFILLED', 'CLOSED'],
   FULFILLED: ['CLOSED'],
   CLOSED: [],
   CANCELLED: [],
@@ -109,7 +111,38 @@ export class OrdersService {
       this.invoices.find({ where: { salesOrderId: order.id } }),
       this.quotes.findOne({ where: { id: order.quoteId } }),
     ]);
-    return this.toDto(order, lines, stages, invoices, quote);
+    const dto = this.toDto(order, lines, stages, invoices, quote);
+    dto.canClose = await this.canClose(order, dto);
+    return dto;
+  }
+
+  /**
+   * Whether the detail offers "Close order": everything billed and paid, and
+   * either fulfilled or, short of that, shipped and billed for what shipped
+   * with no job still being made.
+   */
+  private async canClose(
+    order: SalesOrder,
+    dto: SalesOrderDto,
+  ): Promise<boolean> {
+    if (!NEXT_STATUS[order.status].includes('CLOSED')) return false;
+    const perDeliveryBilled =
+      order.status !== 'FULFILLED' &&
+      (await this.countUninvoicedDeliveries(order.id)) === 0;
+    const settled =
+      dto.billingSchedule.every(
+        (s) =>
+          (s.invoiceId && s.invoiceStatus !== 'CANCELLED') ||
+          (s.trigger === 'ON_DELIVERY' && (s.invoicedAt || perDeliveryBilled)),
+      ) && (dto.outstandingAmount ?? 0) <= 0;
+    if (!settled) return false;
+    if (order.status === 'FULFILLED') return true;
+    if (!(dto.invoicedAmount > 0)) return false;
+    const [shipped, live] = await Promise.all([
+      this.countDispatched(order.id),
+      this.production.countLive(order.tenantId, order.id),
+    ]);
+    return shipped > 0 && live === 0;
   }
 
   async findByQuote(
@@ -212,14 +245,36 @@ export class OrdersService {
       const order = await this.lockOrder(manager, tenantId, id);
       assertTransition(order, status);
 
+      if (status === 'CLOSED' && order.status !== 'FULFILLED') {
+        // Not everything shipped: closing accepts the short delivery, which
+        // only makes sense once goods have gone out and nothing is still
+        // being made for it.
+        if (!(await this.countDispatched(order.id, manager))) {
+          throw new BadRequestException(
+            `Nothing has shipped on ${order.orderNumber} yet. Cancel it instead, or ship it first.`,
+          );
+        }
+        if (await this.production.countLive(tenantId, order.id)) {
+          throw new BadRequestException(
+            `${order.orderNumber} still has work orders in production. Complete or cancel them first.`,
+          );
+        }
+      }
+
       if (status === 'CLOSED') {
         const stages = await manager
           .getRepository(BillingScheduleLine)
           .find({ where: { salesOrderId: order.id } });
         // A per-delivery order has no stage invoice; it is billed once the
-        // delivery that completed it has been invoiced.
+        // delivery that completed it has been invoiced — or, closed short,
+        // once every delivery that went out has been.
+        const shortBilled =
+          order.status !== 'FULFILLED' &&
+          (await this.countUninvoicedDeliveries(order.id, manager)) === 0;
         const unbilled = stages.filter(
-          (s) => !s.invoiceId && !(s.trigger === 'ON_DELIVERY' && s.invoicedAt),
+          (s) =>
+            !s.invoiceId &&
+            !(s.trigger === 'ON_DELIVERY' && (s.invoicedAt || shortBilled)),
         );
         if (unbilled.length) {
           throw new BadRequestException(
@@ -447,6 +502,31 @@ export class OrdersService {
     return Number(rows[0]?.n ?? 0);
   }
 
+  /** Dispatched deliveries with no live invoice. */
+  private async countUninvoicedDeliveries(
+    salesOrderId: string,
+    manager: Pick<EntityManager, 'query'> = this.dataSource,
+  ): Promise<number> {
+    const rows: { n: string }[] = await manager.query(
+      `SELECT COUNT(*) AS n FROM "delivery_notes" d
+        WHERE d."sales_order_id" = $1 AND d."status" = 'DISPATCHED'
+          AND NOT EXISTS (SELECT 1 FROM "invoices" i WHERE i."delivery_note_id" = d."id" AND i."status" <> 'CANCELLED')`,
+      [salesOrderId],
+    );
+    return Number(rows[0]?.n ?? 0);
+  }
+
+  private async countDispatched(
+    salesOrderId: string,
+    manager: Pick<EntityManager, 'query'> = this.dataSource,
+  ): Promise<number> {
+    const rows: { n: string }[] = await manager.query(
+      `SELECT COUNT(*) AS n FROM "delivery_notes" WHERE "sales_order_id" = $1 AND "status" = 'DISPATCHED'`,
+      [salesOrderId],
+    );
+    return Number(rows[0]?.n ?? 0);
+  }
+
   private async findOrder(tenantId: string, id: string): Promise<SalesOrder> {
     const order = await this.orders.findOne({ where: { id, tenantId } });
     if (!order) throw new NotFoundException('Sales order not found');
@@ -489,6 +569,11 @@ export class OrdersService {
       invoicedAmount,
       paidAmount,
       outstandingAmount,
+      unbilledAmount: Math.max(
+        0,
+        Math.round(Number(order.totalAmount) * 100 - invoicedAmount * 100) /
+          100,
+      ),
       acceptedAt: quote?.acceptedAt ? quote.acceptedAt.toISOString() : null,
       acceptedByName: quote?.acceptedByName ?? null,
       lines: lines.map((line) => ({

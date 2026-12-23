@@ -4,11 +4,17 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository, type SelectQueryBuilder } from 'typeorm';
+import {
+  Brackets,
+  Repository,
+  type EntityManager,
+  type SelectQueryBuilder,
+} from 'typeorm';
 import {
   type CreateCustomerInput,
   type CustomerDto,
   type CustomerOverviewDto,
+  type CustomerToolingDto,
   type PaginatedResult,
   type UpdateCustomerInput,
   assertUaeTrn,
@@ -34,6 +40,54 @@ export const CUSTOMER_SORT_COLUMNS: Record<CustomerQueryDto['sortBy'], string> =
   country: 'customer.country',
   currency: 'customer.currency',
 };
+
+/**
+ * The tooling a customer owns, read through any entity manager: the
+ * customer page and the chat quote skill both need it.
+ */
+export async function ownedTooling(
+  manager: EntityManager,
+  tenantId: string,
+  customerId: string,
+): Promise<CustomerToolingDto[]> {
+  const rows: {
+    tooling_id: string;
+    name: string;
+    quote_id: string | null;
+    quote_number: string | null;
+    created_at: Date | string;
+  }[] = await manager.query(
+    `SELECT ct."tooling_id", t."name", ct."quote_id", q."quote_number", ct."created_at"
+       FROM "customer_tooling" ct
+       JOIN "catalog_tooling" t ON t."id" = ct."tooling_id" AND t."tenant_id" = ct."tenant_id" AND t."deletedAt" IS NULL
+       LEFT JOIN "quotes" q ON q."id" = ct."quote_id" AND q."tenant_id" = ct."tenant_id"
+      WHERE ct."tenant_id" = $1 AND ct."customer_id" = $2
+      ORDER BY ct."created_at" ASC`,
+    [tenantId, customerId],
+  );
+  return rows.map((row) => ({
+    toolingId: row.tooling_id,
+    name: row.name,
+    quoteId: row.quote_id,
+    quoteNumber: row.quote_number,
+    createdAt: new Date(row.created_at).toISOString(),
+  }));
+}
+
+/**
+ * A quote's status on the customer's page. A version that was revised reads
+ * REPLACED, whatever it was before (it can no longer be approved, sent or
+ * accepted); one the customer accepted reads ACCEPTED.
+ */
+export function customerQuoteStatus(quote: {
+  status: string;
+  acceptedAt?: Date | string | null;
+  supersededAt?: Date | string | null;
+}): string {
+  if (quote.supersededAt) return 'REPLACED';
+  if (quote.acceptedAt) return 'ACCEPTED';
+  return quoteDisplayStatus(quote);
+}
 
 @Injectable()
 export class CustomersService {
@@ -152,7 +206,7 @@ export class CustomersService {
       quotes: quotes.map((quote) => ({
         id: quote.id,
         number: quote.quoteNumber,
-        status: quoteDisplayStatus(quote),
+        status: customerQuoteStatus(quote),
         currency: quote.currency,
         amount: Number(quote.totalAmount ?? 0),
         date: quote.createdAt.toISOString(),
@@ -184,6 +238,66 @@ export class CustomersService {
         lastOrderedAt: orders[0]?.createdAt.toISOString() ?? null,
       },
     };
+  }
+
+  /**
+   * The reusable tooling the customer has already paid for, oldest first.
+   * The customer is checked first, so another tenant's id is a 404.
+   */
+  async tooling(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<CustomerToolingDto[]> {
+    await this.findEntity(actor, id);
+    return ownedTooling(this.customers.manager, actor.organizationId, id);
+  }
+
+  /**
+   * Customers a free-typed name could mean, for a chat skill that was told
+   * "quote Acme". An exact name (ignoring case) wins outright; otherwise
+   * every company or contact name containing it, at most `limit`. Tenant
+   * scoped like every other read here.
+   */
+  async matchByName(
+    tenantId: string,
+    name: string,
+    limit = 5,
+  ): Promise<Customer[]> {
+    const term = name.trim();
+    if (!term) return [];
+    const base = () =>
+      this.customers
+        .createQueryBuilder('customer')
+        .where('customer.tenantId = :tenantId', { tenantId });
+    const exact = await base()
+      .andWhere('LOWER(customer.companyName) = LOWER(:term)', { term })
+      .orderBy('customer.createdAt', 'ASC')
+      .take(limit)
+      .getMany();
+    if (exact.length) return exact;
+    const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return base()
+      .andWhere(
+        new Brackets((w) => {
+          w.where('customer.companyName ILIKE :like', { like }).orWhere(
+            'customer.contactName ILIKE :like',
+            { like },
+          );
+        }),
+      )
+      .orderBy('customer.companyName', 'ASC')
+      .take(limit)
+      .getMany();
+  }
+
+  /** The ids of the tooling a customer owns, for costing their next quote. */
+  async ownedToolingIds(
+    tenantId: string,
+    customerId: string,
+  ): Promise<string[]> {
+    return (
+      await ownedTooling(this.customers.manager, tenantId, customerId)
+    ).map((row) => row.toolingId);
   }
 
   async create(

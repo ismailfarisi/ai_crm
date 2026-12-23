@@ -18,6 +18,7 @@ import type {
   UpdateSupplierPayload,
 } from '@saas/shared';
 import {
+  applyMinimumOrder,
   assertUaeTrn,
   resolveVatStatus,
 } from '@saas/shared';
@@ -25,6 +26,7 @@ import {
   allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
+import { likeContains } from '@/database/like.util';
 import { Material } from '../catalog/entities/material.entity';
 import { PurchaseOrder } from './entities/purchase-order.entity';
 import { PurchaseOrderLine } from './entities/purchase-order-line.entity';
@@ -56,6 +58,12 @@ export interface SuggestedPurchaseOrderLine {
   uom: string;
   unitCost: number;
   lineTotal: number;
+  /** What the quote's demand called for, before any minimum order. */
+  qtyNeeded: number;
+  /** True when `qtyOrdered` was raised to the supplier's minimum order. */
+  roundedUpToMoq: boolean;
+  /** Ordered beyond the need because of the minimum. */
+  surplusQty: number;
   /** Set when the quantity was changed for the user, e.g. a minimum order. */
   note?: string;
 }
@@ -125,7 +133,7 @@ export class PurchasingService {
       .where('s.tenant_id = :tenantId', { tenantId })
       .andWhere('s.deletedAt IS NULL')
       .andWhere('s.is_active = true')
-      .andWhere('s.company_name ILIKE :q', { q: `%${trimmed}%` })
+      .andWhere('s.company_name ILIKE :q', { q: likeContains(trimmed) })
       .orderBy('length(s.company_name)', 'ASC')
       .limit(5)
       .getMany();
@@ -160,10 +168,10 @@ export class PurchasingService {
       .andWhere('m.is_active = true')
       .andWhere(
         new Brackets((w) => {
-          w.where('m.name ILIKE :q', { q: `%${trimmed}%` }).orWhere(
+          w.where('m.name ILIKE :q', { q: likeContains(trimmed) }).orWhere(
             'm.sku ILIKE :q',
             {
-              q: `%${trimmed}%`,
+              q: likeContains(trimmed),
             },
           );
         }),
@@ -244,11 +252,12 @@ export class PurchasingService {
       qb.andWhere('s.is_active = true');
     }
     if (query.search) {
+      const term = likeContains(query.search);
       qb.andWhere(
         new Brackets((w) => {
-          w.where('s.company_name ILIKE :q', { q: `%${query.search}%` })
-            .orWhere('s.contact_name ILIKE :q', { q: `%${query.search}%` })
-            .orWhere('s.email ILIKE :q', { q: `%${query.search}%` });
+          w.where('s.company_name ILIKE :q', { q: term })
+            .orWhere('s.contact_name ILIKE :q', { q: term })
+            .orWhere('s.email ILIKE :q', { q: term });
         }),
       );
     }
@@ -450,11 +459,12 @@ export class PurchasingService {
       });
     }
     if (query.search) {
+      const term = likeContains(query.search);
       qb.andWhere(
         new Brackets((w) => {
-          w.where('po.po_number ILIKE :q', { q: `%${query.search}%` }).orWhere(
+          w.where('po.po_number ILIKE :q', { q: term }).orWhere(
             'po.supplier_name ILIKE :q',
-            { q: `%${query.search}%` },
+            { q: term },
           );
         }),
       );
@@ -651,13 +661,13 @@ ${from}`,
         } satisfies SuggestedPurchaseOrder);
 
       // Round up to the supplier's minimum, and say so — a silent bump would
-      // make the total disagree with the quantity the user asked for.
-      let qty = item.purchaseUnits;
-      let note: string | undefined;
-      if (price.minOrderQty != null && qty < price.minOrderQty) {
-        note = `Raised to ${supplier.companyName}'s minimum order of ${price.minOrderQty}`;
-        qty = price.minOrderQty;
-      }
+      // make the total disagree with the quantity the user asked for, and
+      // leave the surplus on the shelf unexplained.
+      const rounded = applyMinimumOrder(item.purchaseUnits, price.minOrderQty, {
+        supplierName: supplier.companyName,
+        uom: item.uom,
+      });
+      const qty = rounded.qty;
 
       group.lines.push({
         materialId: item.materialId,
@@ -666,7 +676,10 @@ ${from}`,
         uom: item.uom,
         unitCost: price.unitCost,
         lineTotal: money(qty * price.unitCost),
-        note,
+        qtyNeeded: rounded.qtyNeeded,
+        roundedUpToMoq: rounded.roundedUpToMoq,
+        surplusQty: rounded.surplusQty,
+        ...(rounded.note ? { note: rounded.note } : {}),
       });
       group.totalAmount = money(
         group.lines.reduce((sum, l) => sum + l.lineTotal, 0),

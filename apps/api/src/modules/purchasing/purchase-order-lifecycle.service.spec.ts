@@ -24,9 +24,12 @@ function makeService(
       status: PurchaseOrderStatus;
       totalAmount: number;
       submittedById: string | null;
+      currency: string;
     }>;
     policy?: any;
     preferred?: any[];
+    /** Exchange rates on file, as (currency, rate_date, rate). */
+    fxRates?: { currency: string; rateDate: string; rate: number }[];
   } = {},
 ) {
   const order: any = {
@@ -110,9 +113,42 @@ function makeService(
       ),
     ),
   };
+  // The tenant reports in dirhams; rates are looked up the way receipts do.
+  const txOrganizations = {
+    findOne: jest.fn(async () => ({ id: tenantId, baseCurrency: 'AED' })),
+  };
+  const txFxRates = {
+    createQueryBuilder: jest.fn(() => {
+      const params: Record<string, any> = {};
+      const b: any = {
+        where: (_c: string, p?: Record<string, unknown>) => {
+          Object.assign(params, p ?? {});
+          return b;
+        },
+        andWhere: (_c: string, p?: Record<string, unknown>) => {
+          Object.assign(params, p ?? {});
+          return b;
+        },
+        orderBy: () => b,
+        getOne: async () =>
+          (seed.fxRates ?? [])
+            .filter(
+              (r) => r.currency === params.code && r.rateDate <= params.day,
+            )
+            .sort((a, z) => z.rateDate.localeCompare(a.rateDate))[0] ?? null,
+      };
+      return b;
+    }),
+  };
   const txManager: any = {
     getRepository: jest.fn((entity: any) =>
-      entity?.name === 'PurchaseOrder' ? txOrders : txLines,
+      entity?.name === 'PurchaseOrder'
+        ? txOrders
+        : entity?.name === 'Organization'
+          ? txOrganizations
+          : entity?.name === 'FxRate'
+            ? txFxRates
+            : txLines,
     ),
   };
 
@@ -650,6 +686,76 @@ describe('PurchaseOrderLifecycleService', () => {
 
       expect(order.status).toBe('PARTIALLY_RECEIVED');
       expect(order.sentAt).toBe(sentAt);
+    });
+  });
+
+  describe('exchange rate for a foreign-currency order', () => {
+    const today = new Date().toISOString().slice(0, 10);
+
+    it('refuses to submit, approve or send a USD order with no USD rate', async () => {
+      for (const [status, act] of [
+        [
+          'DRAFT',
+          (svc: PurchaseOrderLifecycleService) =>
+            svc.submit(tenantId, 'po-1', { userId: raiser, permissions: ALL }),
+        ],
+        [
+          'AWAITING_APPROVAL',
+          (svc: PurchaseOrderLifecycleService) =>
+            svc.approve(tenantId, 'po-1', {
+              userId: approver,
+              permissions: ALL,
+            }),
+        ],
+        [
+          'APPROVED',
+          (svc: PurchaseOrderLifecycleService) =>
+            svc.markSent(tenantId, 'po-1'),
+        ],
+      ] as const) {
+        const { service, order, inventory } = makeService({
+          order: { status, currency: 'USD' },
+        });
+        const attempt = act(service);
+        await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+        await expect(attempt).rejects.toThrow(
+          /PO-2026-0042 is in USD.*no USD → AED exchange rate/,
+        );
+        // Nothing moved: the order stays where it was.
+        expect(order.status).toBe(status);
+        expect(inventory.adjustOnOrder).not.toHaveBeenCalled();
+      }
+    });
+
+    it('lets it through once a rate dated today or earlier exists', async () => {
+      const { service } = makeService({
+        order: { status: 'AWAITING_APPROVAL', currency: 'USD' },
+        fxRates: [{ currency: 'USD', rateDate: '2026-01-01', rate: 3.6725 }],
+      });
+      const saved = await service.approve(tenantId, 'po-1', {
+        userId: approver,
+        permissions: ALL,
+      });
+      expect(saved.status).toBe('APPROVED');
+    });
+
+    it('does not count a rate dated after today', async () => {
+      const { service } = makeService({
+        order: { status: 'APPROVED', currency: 'USD' },
+        fxRates: [{ currency: 'USD', rateDate: '2999-01-01', rate: 3.6725 }],
+      });
+      expect(today < '2999-01-01').toBe(true);
+      await expect(service.markSent(tenantId, 'po-1')).rejects.toThrow(
+        /exchange rate/,
+      );
+    });
+
+    it('needs no rate for an order in the base currency', async () => {
+      const { service } = makeService({
+        order: { status: 'APPROVED', currency: 'AED' },
+      });
+      const saved = await service.markSent(tenantId, 'po-1');
+      expect(saved.status).toBe('SENT');
     });
   });
 });

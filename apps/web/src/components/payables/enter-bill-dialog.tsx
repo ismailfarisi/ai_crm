@@ -83,7 +83,7 @@ export function EnterBillDialog({ open, onClose, order, prefill, onCreated }: En
     })),
     policy?.varianceTolerancePct ?? 0,
   );
-  const extraResults = extras.map(buildExtraLine);
+  const extraResults = extras.map((d) => buildExtraLine(d, order.id));
   const extraLines = extraResults.flatMap((r) => (r.status === 'ok' ? [r.line] : []));
   const extrasInvalid = extraResults.some((r) => r.status === 'invalid');
   const totals = billTotals([...included, ...extraLines], Number(tax) || 0);
@@ -250,7 +250,11 @@ export function EnterBillDialog({ open, onClose, order, prefill, onCreated }: En
 
         {unsure.has('lines') && <p className="text-xs text-warning">Some lines were hard to read. {UNSURE}</p>}
 
-        <ExtraLinesEditor lines={extras} onChange={setExtras} />
+        <ExtraLinesEditor
+          lines={extras}
+          onChange={setExtras}
+          landedOrder={{ id: order.id, poNumber: order.poNumber }}
+        />
 
         {preview.variances.length > 0 ? (
           <div className="rounded border border-warning/40 bg-warning-soft/40 p-3 text-sm">

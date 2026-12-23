@@ -12,14 +12,15 @@ import {
   CONTACT_STATUSES,
   PERMISSIONS,
   type ContactDto,
+  type ContactListDto,
   type ContactStatsDto,
   type ContactStatus,
   type ContactSource,
   type CreateContactInput,
-  type PaginatedResult,
   type UpdateContactInput,
 } from '@saas/shared';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
+import { likeContains } from '@/database/like.util';
 import { Contact } from './entities/contact.entity';
 import type { ContactQueryDto } from './dto/contact-query.dto';
 
@@ -50,12 +51,17 @@ export class ContactsService {
     provider: string,
     /** The sender's name from the channel, used instead of the bare identifier. */
     senderName?: string,
+    /** First and last name, when the channel gives them apart (Telegram). */
+    nameParts?: { firstName: string; lastName?: string },
   ): Promise<Contact> {
     const cleanIdentifier = senderIdentifier.trim();
     const isEmail = cleanIdentifier.includes('@');
     const emailValue = isEmail ? cleanIdentifier.toLowerCase() : null;
     const lockIdentifier = emailValue ?? cleanIdentifier;
-    const name = senderName?.trim().slice(0, 100) || null;
+    // The name columns hold 80 characters.
+    const name = senderName?.trim().slice(0, 80) || null;
+    const first = nameParts?.firstName?.trim().slice(0, 80) || null;
+    const last = first ? nameParts?.lastName?.trim().slice(0, 80) || '' : '';
 
     // No actor exists on an inbound webhook, so `scoped()` (which applies an
     // actor's ownership filter) does not apply; the tenant filter is explicit
@@ -90,8 +96,9 @@ export class ContactsService {
         // somebody has named.
         const namedById =
           existing.firstName === cleanIdentifier && !existing.lastName;
-        if (name && namedById) {
-          existing.firstName = name;
+        if ((first || name) && namedById) {
+          existing.firstName = first ?? name!;
+          existing.lastName = last;
           return repo.save(existing);
         }
         return existing;
@@ -100,8 +107,8 @@ export class ContactsService {
       return repo.save(
         repo.create({
           tenantId: organizationId,
-          firstName: name || cleanIdentifier || 'Channel Contact',
-          lastName: '',
+          firstName: first || name || cleanIdentifier || 'Channel Contact',
+          lastName: last,
           email: isEmail ? emailValue : null,
           phone: isEmail ? null : cleanIdentifier,
           source: (CONTACT_SOURCES as readonly string[]).includes(provider)
@@ -115,48 +122,11 @@ export class ContactsService {
   async list(
     actor: AuthenticatedUser,
     query: ContactQueryDto,
-  ): Promise<PaginatedResult<ContactDto>> {
-    const qb = this.scoped(actor).leftJoinAndSelect('contact.owner', 'owner');
-
-    if (query.search) {
-      const term = `%${query.search.toLowerCase()}%`;
-      qb.andWhere(
-        new Brackets((w) => {
-          w.where('LOWER(contact.firstName) LIKE :term', { term })
-            .orWhere('LOWER(contact.lastName) LIKE :term', { term })
-            .orWhere('LOWER(contact.email) LIKE :term', { term })
-            .orWhere('LOWER(contact.company) LIKE :term', { term })
-            .orWhere(
-              "LOWER(contact.firstName || ' ' || contact.lastName) LIKE :term",
-              { term },
-            );
-        }),
-      );
-    }
-
-    if (query.status) {
-      qb.andWhere('contact.status = :status', { status: query.status });
-    }
-    if (query.source) {
-      qb.andWhere('contact.source = :source', { source: query.source });
-    }
-    if (query.ownerId) {
-      // Only org-wide readers and team leaders can filter by another member.
-      // A plain member's scope pins ownerId to themselves, so this filter is
-      // a no-op for them — but we still constrain team leaders to their team.
-      if (this.canSeeEverything(actor)) {
-        qb.andWhere('contact.ownerId = :ownerId', { ownerId: query.ownerId });
-      } else if (this.canSeeTeam(actor)) {
-        const teamMemberIds = await this.teamMemberIds(actor);
-        if (!teamMemberIds.includes(query.ownerId)) {
-          // Not visible to this leader — same 404 as any foreign contact.
-          qb.andWhere('1 = 0');
-        } else {
-          qb.andWhere('contact.ownerId = :ownerId', { ownerId: query.ownerId });
-        }
-      }
-      // else: scope already pins ownerId = actor, so the filter is redundant.
-    }
+  ): Promise<ContactListDto> {
+    const qb = (await this.filtered(actor, query)).leftJoinAndSelect(
+      'contact.owner',
+      'owner',
+    );
 
     // Mapped, never interpolated: the columns come from this list, not the
     // query string. Blanks go last whichever way the list is sorted.
@@ -171,7 +141,22 @@ export class ContactsService {
 
     const totalPages = Math.max(1, Math.ceil(total / query.limit));
 
+    // Counted over every contact the filters match, not this page: a board
+    // column that said "3 contacts" while holding 40 would be wrong.
+    const counted = await (
+      await this.filtered(actor, query)
+    )
+      .select('contact.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('contact.status')
+      .getRawMany<{ status: ContactStatus; count: string }>();
+    const statusCounts = Object.fromEntries(
+      CONTACT_STATUSES.map((status) => [status, 0]),
+    ) as Record<ContactStatus, number>;
+    for (const row of counted) statusCounts[row.status] = Number(row.count);
+
     return {
+      statusCounts,
       items: items.map((contact) => this.toDto(contact)),
       meta: {
         total,
@@ -310,6 +295,58 @@ export class ContactsService {
         { manager: em },
       );
     });
+  }
+
+  /**
+   * The contacts the list's filters match, scoped to the actor. Shared by the
+   * page and by the per-status counts, so the two can never disagree.
+   */
+  private async filtered(
+    actor: AuthenticatedUser,
+    query: ContactQueryDto,
+  ): Promise<SelectQueryBuilder<Contact>> {
+    const qb = this.scoped(actor);
+
+    if (query.search) {
+      const term = likeContains(query.search.toLowerCase());
+      qb.andWhere(
+        new Brackets((w) => {
+          w.where('LOWER(contact.firstName) LIKE :term', { term })
+            .orWhere('LOWER(contact.lastName) LIKE :term', { term })
+            .orWhere('LOWER(contact.email) LIKE :term', { term })
+            .orWhere('LOWER(contact.company) LIKE :term', { term })
+            .orWhere(
+              "LOWER(contact.firstName || ' ' || contact.lastName) LIKE :term",
+              { term },
+            );
+        }),
+      );
+    }
+
+    if (query.status) {
+      qb.andWhere('contact.status = :status', { status: query.status });
+    }
+    if (query.source) {
+      qb.andWhere('contact.source = :source', { source: query.source });
+    }
+    if (query.ownerId) {
+      // Only org-wide readers and team leaders can filter by another member.
+      // A plain member's scope pins ownerId to themselves, so this filter is
+      // a no-op for them — but we still constrain team leaders to their team.
+      if (this.canSeeEverything(actor)) {
+        qb.andWhere('contact.ownerId = :ownerId', { ownerId: query.ownerId });
+      } else if (this.canSeeTeam(actor)) {
+        const teamMemberIds = await this.teamMemberIds(actor);
+        if (!teamMemberIds.includes(query.ownerId)) {
+          // Not visible to this leader — same 404 as any foreign contact.
+          qb.andWhere('1 = 0');
+        } else {
+          qb.andWhere('contact.ownerId = :ownerId', { ownerId: query.ownerId });
+        }
+      }
+      // else: scope already pins ownerId = actor, so the filter is redundant.
+    }
+    return qb;
   }
 
   async stats(actor: AuthenticatedUser): Promise<ContactStatsDto> {

@@ -45,3 +45,24 @@ describe('buildExtraLine', () => {
     expect(buildExtraLine(draft({ description: ' ' })).status).toBe('invalid');
   });
 });
+
+describe('buildExtraLine landed cost', () => {
+  const po = '3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+  const freight = (p: Partial<ReturnType<typeof emptyExtraLine>> = {}) =>
+    draft({ description: 'Sea freight', unitCost: '300', ...p });
+
+  it('names the order when the charge is added to its goods', () => {
+    const r = buildExtraLine(freight({ landed: true }), po);
+    expect(r.status === 'ok' && r.line.landedCostPurchaseOrderId).toBe(po);
+  });
+
+  it('leaves an ordinary charge as an expense', () => {
+    const r = buildExtraLine(freight(), po);
+    expect(r.status === 'ok' && r.line.landedCostPurchaseOrderId).toBeNull();
+  });
+
+  it('refuses a landed cost spread over a period', () => {
+    const r = buildExtraLine(freight({ landed: true, spread: true, start: '2026-01-01', end: '2026-06-30' }), po);
+    expect(r.status).toBe('invalid');
+  });
+});

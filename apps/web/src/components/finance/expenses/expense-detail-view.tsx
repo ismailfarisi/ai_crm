@@ -197,7 +197,7 @@ export function ExpenseDetailView({ id }: ExpenseDetailViewProps) {
         status={claim.status}
         claim={claim}
         approvedAt={claim.approvedAt}
-        approvedBy={claim.approvedById}
+        approvedBy={claim.approvedByName}
         reimbursedAt={claim.reimbursedAt}
         rejectionReason={claim.rejectionReason}
         createdAt={claim.createdAt}
@@ -324,7 +324,7 @@ export function ExpenseDetailView({ id }: ExpenseDetailViewProps) {
                 <div className="flex items-center justify-between border-b border-border pb-2">
                   <span className="text-ink-muted">Approved by</span>
                   <span className="font-medium tabular-nums text-ink">
-                    {claim.approvedById || 'Finance Lead'} ({formatDate(claim.approvedAt)})
+                    {claim.approvedByName || 'Finance Lead'} ({formatDate(claim.approvedAt)})
                   </span>
                 </div>
               )}
