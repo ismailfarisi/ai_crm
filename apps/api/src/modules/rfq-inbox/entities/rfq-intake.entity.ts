@@ -13,6 +13,8 @@ export enum RfqIntakeStatus {
   PENDING = 'PENDING',
   /** A draft quote was made from it. */
   DRAFTED = 'DRAFTED',
+  /** A customer's purchase order, read and checked against its quote. */
+  PO_CHECKED = 'PO_CHECKED',
   /** Not a request for a quote. */
   NOT_RFQ = 'NOT_RFQ',
   /** It asked for a quote but no item could be read from it. */

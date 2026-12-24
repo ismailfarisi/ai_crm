@@ -1,3 +1,4 @@
+import { PoReaderService } from '../../orders/po-reader.service';
 import { Injectable, Optional } from '@nestjs/common';
 import type { ChannelSkillName, Permission } from '@saas/shared';
 import { QuotesService } from '../../quotes/quotes.service';
@@ -65,6 +66,7 @@ export class SkillRegistry {
     expenseReceipts: ExpenseReceiptsService,
     @Optional() rfqCosting?: RfqCostingService,
     @Optional() customers?: CustomersService,
+    @Optional() poReader?: PoReaderService,
   ) {
     // ChannelsService depends (via ChannelCommandService) on this registry, so
     // it is looked up when a send executes, never at construction.
@@ -95,6 +97,8 @@ export class SkillRegistry {
       new SalesOrderFromDocumentSkill(
         quotes,
         orders,
+        poReader,
+        channels,
       ) as unknown as ChannelSkill<never>,
       new ChannelThreadReadSkill(contacts, actors, channelMessages) as unknown as ChannelSkill<never>,
       new ChannelMessageSendSkill(contacts, actors, channelMessages, channels) as unknown as ChannelSkill<never>,

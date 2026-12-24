@@ -1297,6 +1297,42 @@ export class QuotesService {
     });
   }
 
+  /** One quote by its number, any case; null when there is none. */
+  async findQuoteByNumber(
+    tenantId: string,
+    quoteNumber: string,
+  ): Promise<Quote | null> {
+    return this.quoteRepository
+      .createQueryBuilder('q')
+      .where('q.tenantId = :tenantId', { tenantId })
+      .andWhere('upper(q.quoteNumber) = :number', {
+        number: quoteNumber.trim().toUpperCase(),
+      })
+      .getOne();
+  }
+
+  /**
+   * Quotes still open for a customer whose name contains `name`, newest
+   * first: the ones a purchase order from them could be answering.
+   */
+  async findOpenQuotesForCustomer(
+    tenantId: string,
+    name: string,
+    limit = 10,
+  ): Promise<Quote[]> {
+    const pattern = `%${name.trim().toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return this.quoteRepository
+      .createQueryBuilder('q')
+      .where('q.tenantId = :tenantId', { tenantId })
+      .andWhere('q.status IN (:...statuses)', {
+        statuses: [QuoteStatus.DRAFT, QuoteStatus.AWAITING_APPROVAL],
+      })
+      .andWhere("lower(q.customerName) LIKE :pattern ESCAPE '\\'", { pattern })
+      .orderBy('q.createdAt', 'DESC')
+      .take(limit)
+      .getMany();
+  }
+
   async findQuoteById(tenantId: string, id: string): Promise<Quote> {
     const quote = await this.quoteRepository.findOne({
       where: { id, tenantId },

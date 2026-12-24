@@ -34,6 +34,9 @@ function setup(
     check?: { is_rfq: boolean; confidence: number; reason: string };
     lines?: ReturnType<typeof pricedLine>[];
     customer?: { id: string; companyName: string } | null;
+    poReading?: Record<string, unknown> | null;
+    quote?: Record<string, unknown> | null;
+    existingOrder?: Record<string, unknown> | null;
   } = {},
 ) {
   const message = {
@@ -111,6 +114,10 @@ function setup(
     draftFromDocument: jest.fn().mockResolvedValue(draft),
   };
   const quotes = {
+    findQuoteByNumber: jest.fn().mockResolvedValue(options.quote ?? null),
+    findOpenQuotesForCustomer: jest
+      .fn()
+      .mockResolvedValue(options.quote ? [options.quote] : []),
     createQuote: jest.fn().mockResolvedValue({
       id: 'quote-1',
       quoteNumber: 'Q-0042',
@@ -126,6 +133,15 @@ function setup(
   };
   const notices = { notify: jest.fn().mockResolvedValue(undefined) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const poReader = {
+    read: jest.fn().mockResolvedValue({
+      reading: options.poReading ?? null,
+      model: 'anthropic/claude-haiku-5.5',
+    }),
+  };
+  const orders = {
+    findByQuote: jest.fn().mockResolvedValue(options.existingOrder ?? null),
+  };
 
   const service = new RfqInboxService(
     dataSource as never,
@@ -143,8 +159,12 @@ function setup(
     email as never,
     notices as never,
     audit as never,
+    poReader as never,
+    orders as never,
   );
   return {
+    poReader,
+    orders,
     service,
     dataSource,
     intakes,
@@ -361,5 +381,112 @@ describe('RfqInboxService', () => {
     const select = t.dataSource.query.mock.calls[0];
     expect(select[0]).toContain("t.folder = 'INBOX'");
     expect(select[1][0]).toEqual(new Date('2026-12-22T09:00:00Z'));
+  });
+
+  describe('a purchase order by email', () => {
+    const quote = {
+      id: 'quote-7',
+      quoteNumber: 'QT-2026-0007',
+      status: 'AWAITING_APPROVAL',
+      customerName: 'Client LLC',
+      currency: 'AED',
+      subtotalAmount: 8500,
+      totalAmount: 8925,
+      items: [
+        { id: 'l1', type: 'product', description: 'Rigid box gold foil', quantity: 1000, unitPrice: 8.5, subtotal: 8500 },
+      ],
+    };
+    const reading = (overrides: Record<string, unknown> = {}) => ({
+      is_purchase_order: true,
+      po_number: 'PO-5512',
+      po_date: '2026-12-23',
+      customer_name: 'Client LLC',
+      quote_number: 'QT-2026-0007',
+      currency: 'AED',
+      lines: [{ description: 'Rigid box gold foil', quantity: 1000, unit_price: 8.5, line_total: 8500 }],
+      subtotal: 8500,
+      tax: 425,
+      total: 8925,
+      delivery_date: '2027-01-20',
+      payment_terms: null,
+      ...overrides,
+    });
+    const poMail = {
+      subject: 'PO-5512 for your quotation QT-2026-0007',
+      body: 'Please find our purchase order attached against your quotation.',
+      check: { is_rfq: false, is_purchase_order: true, confidence: 0.9, reason: 'a PO' } as never,
+    };
+
+    it('checks the PO against its quote and asks YES to raise the order', async () => {
+      const t = setup({ ...poMail, poReading: reading(), quote });
+      await t.service.handle(candidate());
+
+      // RFQ-like words, but the PO words send it to the AI check first.
+      expect(t.ai.generateStructured).toHaveBeenCalled();
+      expect(t.quotes.createQuote).not.toHaveBeenCalled();
+      expect(t.quotes.findQuoteByNumber).toHaveBeenCalledWith(TENANT, 'QT-2026-0007');
+      const [, perms, notice, prompt] = t.notices.notify.mock.calls[0];
+      expect(perms).toEqual([PERMISSIONS.SALES_ORDER_UPDATE]);
+      expect(notice).toMatchObject({
+        type: 'PO_CHECKED',
+        title: expect.stringContaining('matches quote QT-2026-0007'),
+        link: '/quotes/quote-7',
+      });
+      expect(prompt).toMatchObject({
+        skillName: 'sales_order.from_document',
+        resolved: expect.objectContaining({
+          mode: 'MATCHED_QUOTE',
+          quoteId: 'quote-7',
+          customerPoNumber: 'PO-5512',
+          differences: [],
+        }),
+        ask: expect.stringContaining('Reply YES'),
+      });
+      expect(savedStatus(t.intakes).status).toBe(RfqIntakeStatus.PO_CHECKED);
+    });
+
+    it('lists the differences in the notice', async () => {
+      const t = setup({
+        ...poMail,
+        poReading: reading({
+          lines: [{ description: 'Rigid box gold foil', quantity: 1200, unit_price: 8.5, line_total: 10200 }],
+          subtotal: 10200,
+          total: 10710,
+        }),
+        quote,
+      });
+      await t.service.handle(candidate());
+      const notice = t.notices.notify.mock.calls[0][2] as { title: string; body: string };
+      expect(notice.title).toContain('differs from quote');
+      expect(notice.body).toContain('the PO orders 1200; the quote has 1000');
+    });
+
+    it('raises nothing for a quote that is no longer open', async () => {
+      const t = setup({
+        ...poMail,
+        poReading: reading(),
+        quote,
+        existingOrder: { id: 'so-1', orderNumber: 'SO-1', status: 'CONFIRMED' },
+      });
+      await t.service.handle(candidate());
+      const [, , notice, prompt] = t.notices.notify.mock.calls[0];
+      expect(prompt).toBeUndefined();
+      expect((notice as { body: string }).body).toContain('no longer open');
+    });
+
+    it('says so when no open quote fits', async () => {
+      const t = setup({ ...poMail, poReading: reading({ quote_number: null }), quote: null });
+      await t.service.handle(candidate());
+      const [, , notice, prompt] = t.notices.notify.mock.calls[0];
+      expect(prompt).toBeUndefined();
+      expect((notice as { title: string }).title).toContain('no open quote found');
+      expect(savedStatus(t.intakes).status).toBe(RfqIntakeStatus.PO_CHECKED);
+    });
+
+    it('reads a PO typed into the email when nothing is attached', async () => {
+      const t = setup({ ...poMail, poReading: reading(), quote });
+      await t.service.handle(candidate());
+      expect(t.poReader.read).toHaveBeenCalledWith(TENANT, null, expect.stringContaining('purchase order'));
+    });
   });
 });

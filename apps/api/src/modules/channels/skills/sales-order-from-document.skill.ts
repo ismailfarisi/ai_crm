@@ -1,12 +1,25 @@
+import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
 import {
   CHANNEL_SKILLS,
+  comparePoToQuote,
   PERMISSIONS,
+  type PoReading,
+  type QuoteLineItem,
   type SkillOutcome,
   type SkillResolution,
 } from '@saas/shared';
 import { QuotesService } from '../../quotes/quotes.service';
 import { OrdersService } from '../../orders/orders.service';
+import {
+  isPoFileType,
+  PO_MAX_BYTES,
+  poFileContent,
+  PoReaderService,
+  quoteForPoCheck,
+} from '../../orders/po-reader.service';
+import type { ChannelsService } from '../channels.service';
+import type { InboundMedia } from '../interfaces/channel-driver.interface';
 import {
   Quote,
   QuoteCreatedBy,
@@ -15,8 +28,13 @@ import {
 import type { ChannelSkill, SkillContext } from './skill.types';
 
 const QUOTE_NUMBER_PATTERN = /QT-\d{4}-\d+/i;
+// The reference must hold a digit, so "PO attached" is not read as PO "attached".
 const PO_NUMBER_PATTERN =
-  /\b(?:P\.?O\.?|PURCHASE\s*ORDER)(?:[-\s#:]+|\s*#\s*|(?=\d))([A-Z0-9_-]+)/i;
+  /\b(?:P\.?O\.?|PURCHASE\s*ORDER)(?:[-\s#:]+|\s*#\s*|(?=\d))((?=[A-Z_-]*\d)[A-Z0-9_-]+)/i;
+
+/** Working state kept between turns. Underscored, so the extractor never sees it. */
+const PO_KEY = '_po';
+const MEDIA_KEY = '_media';
 
 const slotSchema = z.object({
   customerPoNumber: z.string().optional(),
@@ -39,6 +57,9 @@ export interface PendingNewQuote {
   prompt: string;
   notes: string;
   totalAmount?: number;
+  currency?: string;
+  /** The lines the customer priced on their PO, kept as they are. */
+  items?: { description: string; quantity: number; unitPrice: number }[];
 }
 
 export interface ResolvedSalesOrderFromDocument {
@@ -52,6 +73,10 @@ export interface ResolvedSalesOrderFromDocument {
   totalAmount: number;
   currency: string;
   itemsCount: number;
+  /** How the customer's PO differs from the quote, in words. Empty when it matches. */
+  differences?: string[];
+  /** The delivery date the PO asks for, YYYY-MM-DD. */
+  deliveryDate?: string | null;
 }
 
 const jsonSchema = {
@@ -101,12 +126,61 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
   readonly requiredPermissions = [PERMISSIONS.SALES_ORDER_UPDATE];
   readonly jsonSchema = jsonSchema as unknown as Record<string, unknown>;
   readonly slotSchema = slotSchema;
-  readonly promptVersion = 'so-from-doc/1';
+  readonly promptVersion = 'so-from-doc/2';
+  // A PO sent as a PDF or photo is read and checked against the quote.
+  readonly attachment = 'optional' as const;
 
   constructor(
     private readonly quotes: QuotesService,
     private readonly orders: OrdersService,
+    private readonly poReader?: PoReaderService,
+    private readonly channels?: () => ChannelsService,
   ) {}
+
+  /**
+   * Reads the PO file sent with the message, once; later turns reuse the
+   * reading kept in the slots. A string is a reason to refuse.
+   */
+  private async readFile(
+    slots: Record<string, unknown>,
+    ctx: SkillContext,
+  ): Promise<PoReading | null | string> {
+    const kept = slots[PO_KEY] as PoReading | undefined;
+    if (kept) return kept;
+    const media =
+      (slots[MEDIA_KEY] as InboundMedia | undefined) ?? ctx.attachment;
+    if (!media || !this.poReader || !this.channels) return null;
+    if (!isPoFileType(media.mimeType)) {
+      return 'I can read purchase orders sent as a PDF or a photo (JPEG, PNG or WebP).';
+    }
+    try {
+      const file = await this.channels().downloadMedia(
+        ctx.organizationId,
+        ctx.provider,
+        media.id,
+        PO_MAX_BYTES,
+      );
+      const { reading } = await this.poReader.read(
+        ctx.organizationId,
+        poFileContent(file.buffer, media.mimeType, media.filename),
+        ctx.message,
+        ctx.userId,
+      );
+      if (!reading) return "I couldn't read that purchase order.";
+      if (!reading.is_purchase_order) {
+        return 'That does not look like a purchase order. It may be a quotation, an invoice or a delivery note.';
+      }
+      return reading;
+    } catch (err) {
+      // Refused, never thrown: a thrown error fails the webhook, and the
+      // provider's redelivery would read the same file again.
+      const reason =
+        err instanceof HttpException
+          ? err.message
+          : 'the file could not be fetched or read';
+      return `I couldn't read that purchase order: ${reason}`;
+    }
+  }
 
   async resolve(
     slots: Record<string, unknown>,
@@ -119,7 +193,25 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
         reason: 'I could not make sense of the purchase order.',
       };
     }
-    const data = parsed.data;
+    const read = await this.readFile(slots, ctx);
+    if (typeof read === 'string') return { kind: 'refused', reason: read };
+    const reading = read ?? undefined;
+    // What the message says wins; the file fills the rest.
+    const data = {
+      ...parsed.data,
+      customerPoNumber:
+        parsed.data.customerPoNumber ?? reading?.po_number ?? undefined,
+      quoteNumber: parsed.data.quoteNumber ?? reading?.quote_number ?? undefined,
+      customerName:
+        parsed.data.customerName ?? reading?.customer_name ?? undefined,
+      totalAmount:
+        parsed.data.totalAmount ??
+        (reading?.total && reading.total > 0 ? reading.total : undefined),
+    };
+    if (reading) {
+      slots = { ...slots, [PO_KEY]: reading };
+      delete slots[MEDIA_KEY];
+    }
 
     const poMatch =
       PO_NUMBER_PATTERN.exec(ctx.message) ??
@@ -139,11 +231,10 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
         ? data.quoteNumber.trim().toUpperCase()
         : null;
 
-    const allQuotes = await this.quotes.findAllQuotes(ctx.organizationId);
-
     if (rawQuoteNumber) {
-      const quote = allQuotes.find(
-        (q) => q.quoteNumber?.toUpperCase() === rawQuoteNumber,
+      const quote = await this.quotes.findQuoteByNumber(
+        ctx.organizationId,
+        rawQuoteNumber,
       );
       if (!quote) {
         return {
@@ -151,20 +242,22 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
           reason: `I couldn't find quote ${rawQuoteNumber}.`,
         };
       }
-      return this.resolveExistingQuote(quote, customerPo, ctx);
+      return this.resolveExistingQuote(quote, customerPo, ctx, reading);
     }
 
     if (data.customerName) {
-      const customerNameLower = data.customerName.toLowerCase();
-      const openQuotes = allQuotes.filter(
-        (q) =>
-          (q.status === QuoteStatus.DRAFT ||
-            q.status === QuoteStatus.AWAITING_APPROVAL) &&
-          q.customerName?.toLowerCase().includes(customerNameLower),
+      const openQuotes = await this.quotes.findOpenQuotesForCustomer(
+        ctx.organizationId,
+        data.customerName,
       );
 
       if (openQuotes.length === 1) {
-        return this.resolveExistingQuote(openQuotes[0], customerPo, ctx);
+        return this.resolveExistingQuote(
+          openQuotes[0],
+          customerPo,
+          ctx,
+          reading,
+        );
       }
       if (openQuotes.length > 1) {
         return {
@@ -197,6 +290,19 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
       // has confirmed anything (and again on every collecting turn), so
       // creating here left an orphaned AI draft behind every NO or expiry.
       const customerName = data.customerName || 'General Customer';
+      const items = (reading?.lines ?? [])
+        .filter((l) => l.quantity && (l.unit_price ?? l.line_total) != null)
+        .map((l) => ({
+          description: l.description,
+          quantity: l.quantity as number,
+          unitPrice:
+            l.unit_price ?? (l.line_total as number) / (l.quantity as number),
+        }));
+      // The PO's own currency, else the organisation's.
+      const currency =
+        reading?.currency?.toUpperCase() ||
+        (await this.quotes.newQuoteDefaults(ctx.organizationId, null))
+          .currency;
       return {
         kind: 'resolved',
         value: {
@@ -211,13 +317,18 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
             ...(data.totalAmount !== undefined
               ? { totalAmount: data.totalAmount }
               : {}),
+            currency,
+            ...(items.length ? { items } : {}),
           },
           quoteNumber: '(new)',
           customerPoNumber: customerPo,
           customerName: data.customerName || 'Customer',
           totalAmount: data.totalAmount || 0,
-          currency: 'USD',
-          itemsCount: 1,
+          currency,
+          itemsCount: items.length || 1,
+          ...(reading?.delivery_date
+            ? { deliveryDate: reading.delivery_date }
+            : {}),
         },
       };
     }
@@ -234,6 +345,7 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
     quote: Quote,
     customerPo: string,
     ctx: SkillContext,
+    reading?: PoReading,
   ): Promise<SkillResolution<ResolvedSalesOrderFromDocument>> {
     const existingOrder = await this.orders.findByQuote(
       ctx.organizationId,
@@ -267,6 +379,15 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
         totalAmount: quote.totalAmount,
         currency: quote.currency,
         itemsCount: (quote.items || []).length,
+        ...(reading
+          ? {
+              differences: comparePoToQuote(
+                reading,
+                quoteForPoCheck(quote),
+              ).map((d) => d.text),
+              deliveryDate: reading.delivery_date,
+            }
+          : {}),
       },
     };
   }
@@ -283,9 +404,21 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
           ? `Create and provision Sales Order for ${resolved.customerName} from customer ${resolved.customerPoNumber} (Quote ${resolved.quoteNumber})?`
           : `Create a new quote and provision a Sales Order for ${resolved.customerName} from customer ${resolved.customerPoNumber}?`;
 
+    const checked =
+      resolved.differences === undefined
+        ? ''
+        : resolved.differences.length
+          ? `The PO does not match the quote:\n${resolved.differences.map((d) => `• ${d}`).join('\n')}\n\n`
+          : 'The PO matches the quote: same lines, quantities, prices and total.\n\n';
+    const delivery = resolved.deliveryDate
+      ? `Delivery asked for: ${resolved.deliveryDate}\n`
+      : '';
+
     return (
       `${modeDesc}\n\n` +
+      checked +
       `Total: ${resolved.totalAmount} ${resolved.currency} (${resolved.itemsCount} line items)\n` +
+      delivery +
       `This will provision a sales order and issue any initial billing stage invoice.\n\n` +
       `Reply YES to confirm or NO to cancel.`
     );
@@ -303,10 +436,26 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
         throw new Error('Nothing to create: the order has no quote details.');
       }
       // Created only now, after the user's YES.
+      const { items, ...newQuote } = resolved.newQuote;
       const created = await this.quotes.createQuote(ctx.organizationId, {
-        ...resolved.newQuote,
-        customerEmail: resolved.newQuote.customerEmail,
+        ...newQuote,
+        customerEmail: newQuote.customerEmail,
         createdBy: QuoteCreatedBy.AI,
+        // The customer's own prices, kept as they are.
+        ...(items?.length
+          ? {
+              items: items.map(
+                (line, i): QuoteLineItem => ({
+                  id: `line-${i + 1}`,
+                  description: line.description,
+                  quantity: line.quantity,
+                  unitPrice: line.unitPrice,
+                  subtotal: line.quantity * line.unitPrice,
+                  type: 'product',
+                }),
+              ),
+            }
+          : {}),
       });
       quoteId = created.id;
       quoteNumber = created.quoteNumber || quoteNumber;
@@ -317,6 +466,20 @@ export class SalesOrderFromDocumentSkill implements ChannelSkill<ResolvedSalesOr
       // retries only the approval instead of raising a second quote.
       resolved.quoteId = quoteId;
       resolved.quoteNumber = quoteNumber;
+    } else if (resolved.mode === 'MATCHED_QUOTE') {
+      // A second YES (another person answering the same notice, or a retry)
+      // must not approve twice.
+      const existingOrder = await this.orders.findByQuote(
+        ctx.organizationId,
+        quoteId,
+      );
+      if (existingOrder && existingOrder.status !== 'CANCELLED') {
+        return {
+          reply: `Quote ${resolved.quoteNumber} already has Sales Order ${existingOrder.orderNumber}.`,
+          resultType: 'SALES_ORDER',
+          resultId: existingOrder.id,
+        };
+      }
     } else if (resolved.mode === 'NEW_QUOTE') {
       // `resolve` never sets a quoteId for NEW_QUOTE, so this quote was made
       // by an earlier attempt. That attempt may have got as far as approving.

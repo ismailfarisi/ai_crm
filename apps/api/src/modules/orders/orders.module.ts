@@ -1,3 +1,5 @@
+import { AiModule } from '../ai/ai.module';
+import { PoReaderService } from './po-reader.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FinanceModule } from '../finance/finance.module';
@@ -52,14 +54,17 @@ import { OrderCostService } from './order-cost.service';
     DocumentTemplatesModule,
     JobCostingModule,
     NotificationsModule,
+    // Reads customers' purchase orders.
+    AiModule,
   ],
   controllers: [OrdersController, DeliveryNotesController],
   providers: [
     OrdersService,
+    PoReaderService,
     DeliveryNotesService,
     PackingSlipPdfService,
     OrderCostService,
   ],
-  exports: [OrdersService, DeliveryNotesService, OrderCostService],
+  exports: [OrdersService, DeliveryNotesService, OrderCostService, PoReaderService],
 })
 export class OrdersModule {}

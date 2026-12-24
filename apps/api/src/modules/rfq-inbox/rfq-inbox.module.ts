@@ -9,12 +9,14 @@ import { EmailAttachment } from '../email/entities/email-attachment.entity';
 import { EmailMessage } from '../email/entities/email-message.entity';
 import { EmailThread } from '../email/entities/email-thread.entity';
 import { EmailModule } from '../email/email.module';
+import { OrdersModule } from '../orders/orders.module';
 import { QuotesModule } from '../quotes/quotes.module';
 import { RfqIntake } from './entities/rfq-intake.entity';
 import { RfqInboxService } from './rfq-inbox.service';
 
 /**
- * Reads new RFQ emails into costed draft quotes. Runs on @Cron, so it is
+ * Reads new RFQ emails into costed draft quotes, and customers' purchase
+ * orders into a check against their quote. Runs on @Cron, so it is
  * registered in the API process only.
  */
 @Module({
@@ -31,6 +33,7 @@ import { RfqInboxService } from './rfq-inbox.service';
     ApprovalNotificationsModule,
     CatalogModule,
     EmailModule,
+    OrdersModule,
     QuotesModule,
   ],
   providers: [RfqInboxService],

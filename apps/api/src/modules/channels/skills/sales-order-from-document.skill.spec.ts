@@ -30,7 +30,30 @@ describe('SalesOrderFromDocumentSkill', () => {
       findQuoteById: jest.fn(),
       createQuote: jest.fn(),
       sendSignal: jest.fn(),
+      newQuoteDefaults: jest.fn().mockResolvedValue({
+        customerName: null,
+        customerEmail: null,
+        paymentTerms: null,
+        currency: 'USD',
+      }),
     };
+    // The targeted lookups answer from whatever list a test gives findAllQuotes.
+    const all = async (tenantId: string) =>
+      ((await quotesService.findAllQuotes!(tenantId)) ?? []) as any[];
+    quotesService.findQuoteByNumber = jest.fn(
+      async (tenantId: string, number: string) =>
+        (await all(tenantId)).find(
+          (q) => q.quoteNumber?.toUpperCase() === number.toUpperCase(),
+        ) ?? null,
+    );
+    quotesService.findOpenQuotesForCustomer = jest.fn(
+      async (tenantId: string, name: string) =>
+        (await all(tenantId)).filter(
+          (q) =>
+            (q.status === 'DRAFT' || q.status === 'AWAITING_APPROVAL') &&
+            q.customerName?.toLowerCase().includes(name.toLowerCase()),
+        ),
+    );
     ordersService = {
       findByQuote: jest.fn(),
     };
@@ -408,8 +431,10 @@ describe('SalesOrderFromDocumentSkill', () => {
     quotesService.sendSignal = jest
       .fn()
       .mockResolvedValue({ id: 'q-1', quoteNumber: 'QT-2026-0004' } as any);
+    // No order before the approval; the approval raises it.
     ordersService.findByQuote = jest
       .fn()
+      .mockResolvedValueOnce(null)
       .mockResolvedValue({ id: 'so-1', orderNumber: 'SO-2026-0009' } as any);
 
     const outcome = await skill.execute(resolved, ctx);
@@ -639,5 +664,192 @@ describe('SalesOrderFromDocumentSkill', () => {
     if (res.kind === 'refused') {
       expect(res.reason).toBe('I could not make sense of the purchase order.');
     }
+  });
+
+  describe('a PO sent as a file', () => {
+    const quote = {
+      id: 'q-1',
+      quoteNumber: 'QT-2026-0004',
+      status: 'DRAFT',
+      customerName: 'Acme Corp',
+      totalAmount: 3675,
+      subtotalAmount: 3500,
+      currency: 'AED',
+      items: [
+        { id: 'i-1', type: 'product', description: 'Custom mailer box kraft', quantity: 500, unitPrice: 7, subtotal: 3500 },
+      ],
+    };
+    const reading = (overrides: Record<string, unknown> = {}) => ({
+      is_purchase_order: true,
+      po_number: 'PO-9912',
+      po_date: '2026-12-20',
+      customer_name: 'Acme Corp',
+      quote_number: 'QT-2026-0004',
+      currency: 'AED',
+      lines: [
+        { description: 'Kraft mailer box custom', quantity: 500, unit_price: 7, line_total: 3500 },
+      ],
+      subtotal: 3500,
+      tax: 175,
+      total: 3675,
+      delivery_date: '2027-01-10',
+      payment_terms: '30 days',
+      ...overrides,
+    });
+    let poReader: { read: jest.Mock };
+    let channels: { downloadMedia: jest.Mock };
+    const fileCtx: SkillContext = {
+      ...ctx,
+      provider: ChannelProviderType.WHATSAPP_META,
+      message: 'PO attached',
+      attachment: { id: 'media-1', mimeType: 'application/pdf', filename: 'po.pdf' },
+    };
+
+    beforeEach(() => {
+      poReader = { read: jest.fn().mockResolvedValue({ reading: reading(), model: 'm' }) };
+      channels = {
+        downloadMedia: jest
+          .fn()
+          .mockResolvedValue({ buffer: Buffer.from('%PDF'), mimeType: 'application/pdf' }),
+      };
+      skill = new SalesOrderFromDocumentSkill(
+        quotesService as unknown as QuotesService,
+        ordersService as unknown as OrdersService,
+        poReader as never,
+        () => channels as never,
+      );
+      quotesService.findAllQuotes = jest.fn().mockResolvedValue([quote]);
+      ordersService.findByQuote = jest.fn().mockResolvedValue(null);
+    });
+
+    it('takes a file', () => {
+      expect(skill.attachment).toBe('optional');
+    });
+
+    it('reads the PO, finds its quote and says it matches', async () => {
+      const res = await skill.resolve({}, fileCtx);
+      expect(channels.downloadMedia).toHaveBeenCalledWith(
+        'org-1',
+        ChannelProviderType.WHATSAPP_META,
+        'media-1',
+        expect.any(Number),
+      );
+      expect(poReader.read).toHaveBeenCalledWith(
+        'org-1',
+        expect.objectContaining({ type: 'document', mimeType: 'application/pdf' }),
+        'PO attached',
+        'user-1',
+      );
+      expect(res.kind).toBe('resolved');
+      if (res.kind !== 'resolved') return;
+      expect(res.value).toMatchObject({
+        mode: 'MATCHED_QUOTE',
+        quoteId: 'q-1',
+        customerPoNumber: 'PO-9912',
+        differences: [],
+        deliveryDate: '2027-01-10',
+      });
+      const preview = await skill.preview(res.value, fileCtx);
+      expect(preview).toContain('The PO matches the quote');
+      expect(preview).toContain('Delivery asked for: 2027-01-10');
+    });
+
+    it('lists every difference between the PO and the quote', async () => {
+      poReader.read.mockResolvedValue({
+        reading: reading({
+          lines: [{ description: 'Kraft mailer box custom', quantity: 600, unit_price: 6.5, line_total: 3900 }],
+          subtotal: 3900,
+          total: 4095,
+        }),
+        model: 'm',
+      });
+      const res = await skill.resolve({}, fileCtx);
+      if (res.kind !== 'resolved') throw new Error(res.kind);
+      expect(res.value.differences).toHaveLength(3);
+      const preview = await skill.preview(res.value, fileCtx);
+      expect(preview).toContain('The PO does not match the quote:');
+      expect(preview).toContain('the PO orders 600; the quote has 500');
+      expect(preview).toContain('6.50 each');
+    });
+
+    it('refuses a file that is not a purchase order', async () => {
+      poReader.read.mockResolvedValue({ reading: reading({ is_purchase_order: false }), model: 'm' });
+      const res = await skill.resolve({}, fileCtx);
+      expect(res).toMatchObject({ kind: 'refused', reason: expect.stringContaining('does not look like a purchase order') });
+    });
+
+    it('refuses a file type it cannot read, without downloading it', async () => {
+      const res = await skill.resolve({}, {
+        ...fileCtx,
+        attachment: { id: 'media-2', mimeType: 'application/zip' },
+      });
+      expect(res.kind).toBe('refused');
+      expect(channels.downloadMedia).not.toHaveBeenCalled();
+    });
+
+    it('keeps the reading when it has to ask which quote', async () => {
+      quotesService.findAllQuotes = jest.fn().mockResolvedValue([
+        { ...quote, quoteNumber: 'QT-2026-0005', id: 'q-5' },
+        { ...quote, quoteNumber: 'QT-2026-0006', id: 'q-6' },
+      ]);
+      poReader.read.mockResolvedValue({ reading: reading({ quote_number: null }), model: 'm' });
+      const res = await skill.resolve({}, fileCtx);
+      expect(res.kind).toBe('question');
+      if (res.kind !== 'question') return;
+      expect(res.slots._po).toMatchObject({ po_number: 'PO-9912' });
+
+      // The next turn reuses the reading instead of fetching the file again.
+      poReader.read.mockClear();
+      await skill.resolve({ ...res.slots, quoteNumber: 'QT-2026-0005' }, { ...ctx, message: 'QT-2026-0005' });
+      expect(poReader.read).not.toHaveBeenCalled();
+    });
+
+    it("drafts a new quote from the customer's own lines and currency when no quote fits", async () => {
+      quotesService.findAllQuotes = jest.fn().mockResolvedValue([]);
+      poReader.read.mockResolvedValue({
+        reading: reading({ quote_number: null, customer_name: 'New Buyer FZE', currency: 'sar' }),
+        model: 'm',
+      });
+      const res = await skill.resolve({}, fileCtx);
+      if (res.kind !== 'resolved') throw new Error(res.kind);
+      expect(res.value.mode).toBe('NEW_QUOTE');
+      expect(res.value.currency).toBe('SAR');
+      expect(res.value.newQuote?.items).toEqual([
+        { description: 'Kraft mailer box custom', quantity: 500, unitPrice: 7 },
+      ]);
+
+      quotesService.createQuote = jest.fn().mockResolvedValue({ id: 'q-9', quoteNumber: 'QT-2026-0009' });
+      quotesService.sendSignal = jest.fn().mockResolvedValue({});
+      await skill.execute(res.value, fileCtx);
+      expect(quotesService.createQuote).toHaveBeenCalledWith(
+        'org-1',
+        expect.objectContaining({
+          currency: 'SAR',
+          items: [expect.objectContaining({ description: 'Kraft mailer box custom', quantity: 500, unitPrice: 7, subtotal: 3500, type: 'product' })],
+        }),
+      );
+    });
+
+    it('does not approve twice when the quote already has an order', async () => {
+      ordersService.findByQuote = jest
+        .fn()
+        .mockResolvedValue({ id: 'so-1', orderNumber: 'SO-2026-0001', status: 'CONFIRMED' });
+      quotesService.sendSignal = jest.fn();
+      const outcome = await skill.execute(
+        {
+          mode: 'MATCHED_QUOTE',
+          quoteId: 'q-1',
+          quoteNumber: 'QT-2026-0004',
+          customerPoNumber: 'PO-9912',
+          customerName: 'Acme Corp',
+          totalAmount: 3675,
+          currency: 'AED',
+          itemsCount: 1,
+        },
+        fileCtx,
+      );
+      expect(quotesService.sendSignal).not.toHaveBeenCalled();
+      expect(outcome.reply).toContain('already has Sales Order SO-2026-0001');
+    });
   });
 });
