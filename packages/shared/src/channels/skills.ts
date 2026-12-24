@@ -52,6 +52,8 @@ export const CHANNEL_SKILLS = {
   EXPENSE_FROM_DOCUMENT: 'expense.from_document',
   CHANNEL_THREAD_READ: 'channel_thread.read',
   CHANNEL_MESSAGE_SEND: 'channel_message.send',
+  /** Sends a follow-up the AI drafted; only ever reached from its own YES prompt. */
+  CHASER_SEND: 'chaser.send',
 } as const;
 
 export type ChannelSkillName = (typeof CHANNEL_SKILLS)[keyof typeof CHANNEL_SKILLS];

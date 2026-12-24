@@ -259,7 +259,8 @@ describe('the quoting playbook', () => {
     expect(resolveQuotingPlaybook(null)).toEqual(DEFAULT_QUOTING_PLAYBOOK);
     const resolved = resolveQuotingPlaybook({ replyTerms: { payment: 'cash' }, enquiries: { ownAddresses: ['example.com'], slaDays: 3 } });
     expect(resolved.replyTerms).toEqual(QUOTE_REPLY_TERMS);
-    expect(resolved.enquiries).toEqual({ ownAddresses: ['example.com'], slaDays: 3 });
+    // A playbook saved before the switch existed gets it on.
+    expect(resolved.enquiries).toEqual({ ownAddresses: ['example.com'], slaDays: 3, autoDraft: true });
   });
 
   it('the defaults are a valid playbook', () => {
@@ -269,6 +270,9 @@ describe('the quoting playbook', () => {
   it('knows which kind of item each packaging template prices', () => {
     expect(kindForTemplateKey('handmade-rigid-box')).toBe('rigid_box');
     expect(kindForTemplateKey('eflute-mailer')).toBe('shipping_mailer');
-    expect(kindForTemplateKey('label-run')).toBeNull();
+    expect(kindForTemplateKey('label-run')).toBe('label');
+    expect(kindForTemplateKey('paper-bag')).toBe('paper_bag');
+    expect(kindForTemplateKey('bought-in-item')).toBe('bought_in');
+    expect(kindForTemplateKey('sheet-metal-part')).toBeNull();
   });
 });

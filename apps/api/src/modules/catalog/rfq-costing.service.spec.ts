@@ -419,4 +419,89 @@ describe('RfqCostingService', () => {
       expect(line.questions[0]).toContain('no USD → AED exchange rate');
     });
   });
+
+  describe('more quantities, options and bought-in items', () => {
+    it('prices the other quantities the customer asked about', async () => {
+      costing.priceBreaks.mockResolvedValueOnce({
+        breaks: [
+          { quantity: 1000, unitPrice: 9.5, totalPrice: 9500, unitCost: 6.2, marginPct: 35 },
+          { quantity: 2000, unitPrice: 8.1, totalPrice: 16200, unitCost: 5.4, marginPct: 33 },
+        ],
+      });
+      const line = await service.costItem('t1', spec({ quantities: [2000, 1000] }));
+      expect(line.status).toBe('priced');
+      expect(costing.priceBreaks).toHaveBeenCalledWith(
+        't1',
+        'tmpl-2',
+        expect.objectContaining({ quantities: [1000, 2000] }),
+      );
+      const notes = draftReviewNotes({
+        extraction: { items: [] },
+        lines: [line],
+        ruleFlags: [],
+        replyTerms: playbook.replyTerms,
+      });
+      expect(notes).toContain('Other quantities the customer asked about');
+      expect(notes).toContain('2,000 at AED 8.10 each');
+    });
+
+    it('keeps an option apart from the item it replaces', async () => {
+      ai.generateStructured.mockResolvedValueOnce({
+        data: {
+          customerName: null,
+          customerEmail: null,
+          currency: null,
+          items: [
+            spec({ description: 'Gift cylinder' }),
+            spec({ description: 'Square box option', kind: 'carton', alternative_of: 0, length_mm: 100, width_mm: 100, height_mm: 100 }),
+            spec({ description: 'Bad pointer', alternative_of: 7 }),
+          ],
+        },
+        model: 'm',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      });
+      const draft = await service.draftFromText('t1', 'cylinder or a square box');
+      expect(draft.lines[0].alternativeOf).toBeUndefined();
+      expect(draft.lines[1].alternativeOf).toBe(0);
+      expect(draft.lines[2].alternativeOf).toBeUndefined();
+      expect(draftReviewNotes(draft)).toContain('Square box option instead of Gift cylinder');
+    });
+
+    const boughtIn = () =>
+      ({
+        id: 'tmpl-9',
+        templateKey: 'bought-in-item',
+        currency: 'AED',
+        parameters: [
+          { key: 'supplier_unit_price', label: 'Supplier unit price', type: 'NUMBER' },
+          { key: 'freight_per_order', label: 'Freight', type: 'NUMBER' },
+        ],
+      }) as unknown as ProductTemplate;
+
+    it('prices a bought-in item from the parts list, and says so', async () => {
+      templates.find.mockResolvedValue([boughtIn()]);
+      const line = await service.costItem(
+        't1',
+        spec({ kind: 'bought_in', description: 'Magnetic closure set', quantity: 500 }),
+      );
+      expect(line.status).toBe('priced');
+      expect(costing.resolveLines).toHaveBeenCalledWith(
+        't1',
+        expect.objectContaining({
+          lines: [expect.objectContaining({ parameters: expect.objectContaining({ supplier_unit_price: 6 }) })],
+        }),
+      );
+      expect(line.assumptions.join(' ')).toContain('parts list');
+    });
+
+    it('asks for the supplier price of a bought-in item it does not know', async () => {
+      templates.find.mockResolvedValue([boughtIn()]);
+      const line = await service.costItem(
+        't1',
+        spec({ kind: 'bought_in', description: 'Strawberry punnet 250 g', quantity: 50000 }),
+      );
+      expect(line.status).toBe('needs_info');
+      expect(line.questions[0]).toContain('supplier charge');
+    });
+  });
 });

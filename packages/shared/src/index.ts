@@ -64,6 +64,7 @@ export * from './purchasing/minimum-order';
 export * from './channels/skills';
 export * from './orders/billing';
 export * from './orders/job-cost';
+export * from './orders/po-check';
 export * from './schemas/sales-order';
 export * from './production/work-orders';
 export * from './production/board-columns';

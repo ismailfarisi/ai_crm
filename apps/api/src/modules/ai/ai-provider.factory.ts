@@ -11,6 +11,8 @@ export interface AiProviderConfig {
   provider: string;
   apiKey?: string;
   model: string;
+  /** Models to try after `model`, in order; only OpenRouter acts on them. */
+  fallbackModels?: string[];
 }
 
 /**

@@ -54,7 +54,10 @@ import {
 } from './workflows/interfaces';
 import { AutomationEventBridgeService } from '../automations/services/automation-event-bridge.service';
 import { CostingService } from '../catalog/costing.service';
-import { RfqCostingService } from '../catalog/rfq-costing.service';
+import {
+  RfqCostingService,
+  type RfqDraft,
+} from '../catalog/rfq-costing.service';
 import { draftQuestions, draftReviewNotes } from '../catalog/rfq-draft-notes';
 import { RbacService } from '../rbac/rbac.service';
 import { TaxService } from '../tax/tax.service';
@@ -93,6 +96,11 @@ export interface CreateQuoteOptions extends CostVisibility {
    * order the customer already priced must keep the caller's lines.
    */
   draftFromPrompt?: boolean;
+  /**
+   * A request already read and costed (an RFQ email, say), used instead of
+   * reading the prompt again. Only with `draftFromPrompt`.
+   */
+  draft?: RfqDraft;
 }
 
 @Injectable()
@@ -135,6 +143,7 @@ export class QuotesService {
     tenantId: string,
     prompt: string,
     userId?: string,
+    given?: RfqDraft,
   ): Promise<{
     items: QuoteLineItem[];
     notes: string | null;
@@ -143,15 +152,15 @@ export class QuotesService {
     currency?: string;
     customerName?: string;
   } | null> {
-    if (!this.rfqCosting) return null;
+    if (!this.rfqCosting && !given) return null;
     try {
-      const draft = await this.rfqCosting.draftFromText(
-        tenantId,
-        prompt,
-        userId,
-      );
+      const draft =
+        given ??
+        (await this.rfqCosting!.draftFromText(tenantId, prompt, userId));
+      // Options the customer asked about go in the review notes, not on the quote.
       const priced = draft.lines.filter(
-        (line) => line.status === 'priced' && line.item,
+        (line) =>
+          line.status === 'priced' && line.item && line.alternativeOf == null,
       );
       // A quote has one currency: lines costed in another are left for a person to price.
       const currency = priced[0]?.currency;
@@ -408,6 +417,7 @@ export class QuotesService {
             tenantId,
             payload.prompt,
             (payload as { actorUserId?: string }).actorUserId,
+            options.draft,
           )
         : null;
     // What the caller left out comes from the customer record, then the
@@ -1285,6 +1295,42 @@ export class QuotesService {
       where: { tenantId },
       order: { createdAt: 'DESC' },
     });
+  }
+
+  /** One quote by its number, any case; null when there is none. */
+  async findQuoteByNumber(
+    tenantId: string,
+    quoteNumber: string,
+  ): Promise<Quote | null> {
+    return this.quoteRepository
+      .createQueryBuilder('q')
+      .where('q.tenantId = :tenantId', { tenantId })
+      .andWhere('upper(q.quoteNumber) = :number', {
+        number: quoteNumber.trim().toUpperCase(),
+      })
+      .getOne();
+  }
+
+  /**
+   * Quotes still open for a customer whose name contains `name`, newest
+   * first: the ones a purchase order from them could be answering.
+   */
+  async findOpenQuotesForCustomer(
+    tenantId: string,
+    name: string,
+    limit = 10,
+  ): Promise<Quote[]> {
+    const pattern = `%${name.trim().toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return this.quoteRepository
+      .createQueryBuilder('q')
+      .where('q.tenantId = :tenantId', { tenantId })
+      .andWhere('q.status IN (:...statuses)', {
+        statuses: [QuoteStatus.DRAFT, QuoteStatus.AWAITING_APPROVAL],
+      })
+      .andWhere("lower(q.customerName) LIKE :pattern ESCAPE '\\'", { pattern })
+      .orderBy('q.createdAt', 'DESC')
+      .take(limit)
+      .getMany();
   }
 
   async findQuoteById(tenantId: string, id: string): Promise<Quote> {

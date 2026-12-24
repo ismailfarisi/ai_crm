@@ -32,6 +32,15 @@ export const agentProviderField = AiProviderEnum.nullish().transform(
 export const aiFeatureModelSchema = z.object({
   provider: agentProviderField,
   model: z.string().trim().min(1).max(120),
+  /**
+   * Models to try, in order, when the chosen one is down or refuses. Used on
+   * OpenRouter, where one key reaches every model; other providers ignore it.
+   */
+  fallbacks: z
+    .array(z.string().trim().min(1).max(120))
+    .max(3)
+    .optional()
+    .transform((list) => (list?.length ? [...new Set(list)] : undefined)),
 });
 export type AiFeatureModelPayload = z.infer<typeof aiFeatureModelSchema>;
 
@@ -44,7 +53,7 @@ export const AI_MODEL_FEATURES = [
     key: 'assistant',
     label: 'Assistant and automations',
     description: 'The in-app assistant and AI steps in automations.',
-    features: ['automations.ai_agent', 'automation.prompt'],
+    features: ['automations.ai_agent', 'automation.prompt', 'quote.history_terms'],
   },
   {
     key: 'chat_commands',
@@ -63,6 +72,25 @@ export const AI_MODEL_FEATURES = [
     description:
       'Choosing which agent takes a message, and agents that have no model of their own.',
     features: ['channels.route_agent', 'channels.customer_agent'],
+  },
+  {
+    key: 'rfq_reading',
+    label: 'Reading requests and orders',
+    description:
+      'Reading a request for quotation or a customer purchase order, from an email, a chat or a file.',
+    features: ['quote.rfq_extract', 'email.rfq_check', 'order.po_read'],
+  },
+  {
+    key: 'inbox',
+    label: 'Customer inbox and follow-ups',
+    description:
+      'Sorting customer messages, inbox summaries, and drafting follow-ups and payment reminders.',
+    features: [
+      'channels.classify_intent',
+      'business.mail.summary',
+      'business.mail.draft',
+      'sales.chaser_draft',
+    ],
   },
   {
     key: 'bill_capture',
@@ -104,7 +132,10 @@ export interface AiSettingsDto {
   defaultModel: string | null;
   /** What calls fall back to now: the default, or the model a provider was set up with before models moved here. */
   effectiveDefaultModel: string | null;
-  featureModels: Record<string, { provider: string | null; model: string }>;
+  featureModels: Record<
+    string,
+    { provider: string | null; model: string; fallbacks?: string[] }
+  >;
 }
 
 export interface AiModelOptionDto {

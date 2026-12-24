@@ -12,6 +12,8 @@ export interface AiFeatureModel {
   /** Lowercase-insensitive provider id (`AiProviderType`), or absent for the default provider. */
   provider?: string | null;
   model: string;
+  /** Models to try, in order, if this one fails; OpenRouter only. */
+  fallbacks?: string[];
 }
 
 /**

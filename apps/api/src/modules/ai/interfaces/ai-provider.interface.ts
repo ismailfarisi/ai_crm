@@ -79,7 +79,20 @@ export interface AiGenerateOptions {
    * entry costs more than an uncached prompt.
    */
   cache?: boolean;
+  /**
+   * How hard the model should think. Short, simple calls (routing, field
+   * filling) run well at `low`, which is faster and cheaper. Sent only to
+   * models that take it; others ignore it.
+   */
+  effort?: AiEffort;
+  /**
+   * Other models to try, in order, when the chosen one is down or refuses
+   * the request. Honoured by OpenRouter; other providers ignore it.
+   */
+  fallbackModels?: string[];
 }
+
+export type AiEffort = 'low' | 'medium' | 'high';
 
 export interface AiUsage {
   /** Duration for audio billed by time instead of tokens. */
@@ -89,6 +102,8 @@ export interface AiUsage {
   outputTokens: number;
   cacheReadInputTokens?: number;
   cacheCreationInputTokens?: number;
+  /** What the provider itself says the call cost, in USD, when it reports one (OpenRouter does). */
+  costUsd?: number;
 }
 
 export interface AiGenerateResult {
@@ -164,6 +179,8 @@ export class AiProviderError extends Error {
   constructor(
     message: string,
     readonly retryable = true,
+    /** The provider's HTTP status, when the request reached it. */
+    readonly status?: number,
   ) {
     super(message);
   }

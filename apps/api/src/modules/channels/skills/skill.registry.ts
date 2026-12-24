@@ -1,3 +1,9 @@
+import {
+  CHASER_SENDER,
+  ChaserSendSkill,
+  type ChaserSender,
+} from './chaser-send.skill';
+import { PoReaderService } from '../../orders/po-reader.service';
 import { Injectable, Optional } from '@nestjs/common';
 import type { ChannelSkillName, Permission } from '@saas/shared';
 import { QuotesService } from '../../quotes/quotes.service';
@@ -65,6 +71,7 @@ export class SkillRegistry {
     expenseReceipts: ExpenseReceiptsService,
     @Optional() rfqCosting?: RfqCostingService,
     @Optional() customers?: CustomersService,
+    @Optional() poReader?: PoReaderService,
   ) {
     // ChannelsService depends (via ChannelCommandService) on this registry, so
     // it is looked up when a send executes, never at construction.
@@ -95,7 +102,16 @@ export class SkillRegistry {
       new SalesOrderFromDocumentSkill(
         quotes,
         orders,
+        poReader,
+        channels,
       ) as unknown as ChannelSkill<never>,
+      new ChaserSendSkill(() => {
+        try {
+          return moduleRef.get<ChaserSender>(CHASER_SENDER, { strict: false });
+        } catch {
+          return null;
+        }
+      }) as unknown as ChannelSkill<never>,
       new ChannelThreadReadSkill(contacts, actors, channelMessages) as unknown as ChannelSkill<never>,
       new ChannelMessageSendSkill(contacts, actors, channelMessages, channels) as unknown as ChannelSkill<never>,
       new BillFromDocumentSkill(
@@ -131,7 +147,8 @@ export class SkillRegistry {
    * than a catalogue of what exists.
    *
    * `surface` narrows the list to skills offered there (a skill without
-   * `surfaces` is offered everywhere). Omitting it skips that filter.
+   * `surfaces` is offered everywhere). Omitting it skips that filter. A
+   * skill with an empty `surfaces` list is never offered.
    */
   permittedFor(
     permissions: Permission[],
@@ -139,6 +156,8 @@ export class SkillRegistry {
   ): ChannelSkill<never>[] {
     return this.skills.filter(
       (skill) =>
+        // An empty list is a skill only its own YES prompt reaches.
+        skill.surfaces?.length !== 0 &&
         (!surface || !skill.surfaces || skill.surfaces.includes(surface)) &&
         skill.requiredPermissions.every((required) =>
           permissions.includes(required),

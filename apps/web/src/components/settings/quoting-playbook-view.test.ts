@@ -27,7 +27,8 @@ describe('parsePlaybookFile', () => {
     );
     expect(result).toEqual({
       ok: true,
-      payload: { enquiries: { ownAddresses: ['example.com'], slaDays: 3 } },
+      // A file from before the RFQ drafting switch gets it on, like a saved playbook.
+      payload: { enquiries: { ownAddresses: ['example.com'], slaDays: 3, autoDraft: true } },
       dropped: [],
     });
   });

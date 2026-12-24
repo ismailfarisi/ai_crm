@@ -51,6 +51,13 @@ export function parseApprovalReply(message: string): ApprovalReply {
   return { kind: 'unclear' };
 }
 
+/**
+ * Marks a confirmation opened by a staff notice (a drafted follow-up, say)
+ * rather than by the person's own command. Anything but YES or NO is then a
+ * new command, not an answer, so the notice never holds their chat hostage.
+ */
+export const NOTICE_PROMPT_SLOT = '_notice';
+
 export function approvalSlotOf(
   conversation: Pick<ChannelConversation, 'slots' | 'status'>,
 ): ApprovalPromptSlot | null {

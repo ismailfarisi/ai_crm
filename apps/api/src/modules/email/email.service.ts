@@ -636,6 +636,49 @@ export class EmailService {
     };
   }
 
+  /**
+   * An attachment's bytes for work the system does on a message it already
+   * holds (reading an RFQ). No person is asking, so there is no actor scope:
+   * the caller must already be acting for the message's own tenant.
+   */
+  async fetchAttachmentForSystem(
+    tenantId: string,
+    attachmentId: string,
+  ): Promise<{ filename: string; mimeType: string; data: Buffer } | null> {
+    const attachment = await this.attachments.findOne({
+      where: { id: attachmentId, tenantId },
+    });
+    if (!attachment) return null;
+    const message = await this.messages.findOne({
+      where: { id: attachment.emailMessageId, tenantId },
+    });
+    if (!message) return null;
+    const account = await this.accounts.findOneBy({
+      id: message.emailAccountId,
+      tenantId,
+    });
+    if (!account) return null;
+    if (account.providerType === EmailProviderType.IMAP_SMTP) {
+      const file = await this.imap.fetchAttachment(
+        account,
+        attachment.providerAttachmentId,
+      );
+      return file
+        ? { filename: attachment.filename, mimeType: attachment.mimeType, data: file.data }
+        : null;
+    }
+    const res = await this.gmail.getAttachment(
+      account,
+      message.providerMessageId,
+      attachment.providerAttachmentId,
+    );
+    return {
+      filename: attachment.filename,
+      mimeType: attachment.mimeType,
+      data: Buffer.from(res.data, 'base64'),
+    };
+  }
+
   async downloadAttachment(
     actor: AuthenticatedUser,
     messageId: string,

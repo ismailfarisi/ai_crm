@@ -336,6 +336,40 @@ describe('ChannelCommandService', () => {
       expect(conversations.at(-1).status).toBe('AWAITING_CONFIRM');
     });
 
+    it('treats anything but YES or NO to a staff notice as a new command', async () => {
+      const prompt = {
+        id: 'conv-notice',
+        organizationId: orgId,
+        provider,
+        senderIdentifier,
+        userId,
+        skillName: CHANNEL_SKILLS.CHASER_SEND,
+        slots: {
+          _resolved: { chaserId: 'c1', toEmail: 'ap@client.ae', subject: 'Reminder' },
+          _notice: true,
+        },
+        status: 'AWAITING_CONFIRM',
+        createdAt: Date.now() - 1000,
+        expiresAt: new Date(Date.now() + 60_000),
+      };
+      const { service, conversations } = makeService({
+        identities: [linkedIdentity],
+        quotes: [openQuote],
+        conversations: [prompt],
+        aiResponses: [
+          { skill: CHANNEL_SKILLS.QUOTE_APPROVE, confidence: 0.95 },
+          { action: 'APPROVE', quoteNumber: 'QT-2026-0004' },
+        ],
+      });
+
+      const result = await send(service, 'approve QT-2026-0004');
+
+      // The follow-up is left unsent; the message is read as what it says.
+      expect(prompt.status).toBe('EXPIRED');
+      expect(result.reply?.body).toContain('QT-2026-0004');
+      expect(conversations.at(-1).skillName).toBe(CHANNEL_SKILLS.QUOTE_APPROVE);
+    });
+
     it('asks for clarification rather than acting on a low-confidence route', async () => {
       const { service, conversations } = makeService({
         identities: [linkedIdentity],

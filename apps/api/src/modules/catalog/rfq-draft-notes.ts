@@ -37,6 +37,8 @@ export function draftReviewNotes(draft: RfqDraft): string | null {
   const notes = [
     section('House rules to check:', review.rules),
     section('Price check against past quotes:', review.prices),
+    section('Other quantities the customer asked about:', review.quantities),
+    section('Options the customer asked about (not on the quote):', review.alternatives),
     section('Bought-in parts not in the line price:', review.parts),
     section('Cheaper builds to offer:', review.cheaper),
   ]
@@ -50,6 +52,8 @@ export interface ReviewPoints {
   prices: string[];
   parts: string[];
   cheaper: string[];
+  quantities: string[];
+  alternatives: string[];
 }
 
 /** What to check on costed lines, one sentence per point. */
@@ -106,5 +110,32 @@ export function reviewPoints(
     });
   });
 
-  return { rules, prices, parts, cheaper };
+  const quantities = draft.lines.flatMap((line) => {
+    if (!line.priceBreaks?.length || !line.currency) return [];
+    const currency = line.currency;
+    const asked = line.spec.quantity;
+    return [
+      `${name(line)}: ${line.priceBreaks
+        .filter((b) => b.quantity !== asked)
+        .map(
+          (b) =>
+            `${b.quantity.toLocaleString('en-US')} at ${amount(currency, b.unitPrice)} each`,
+        )
+        .join('; ')}`,
+    ];
+  });
+
+  const alternatives = draft.lines.flatMap((line) => {
+    if (line.alternativeOf == null) return [];
+    const main = draft.lines[line.alternativeOf];
+    const instead = main ? ` instead of ${name(main)}` : '';
+    if (line.status === 'priced' && line.item && line.currency) {
+      return [
+        `${name(line)}${instead}: ${amount(line.currency, Number(line.item.unitPrice))} each at ${Number(line.item.quantity).toLocaleString('en-US')}`,
+      ];
+    }
+    return [`${name(line)}${instead}: not priced yet (${line.questions[0] ?? 'needs details'})`];
+  });
+
+  return { rules, prices, parts, cheaper, quantities, alternatives };
 }

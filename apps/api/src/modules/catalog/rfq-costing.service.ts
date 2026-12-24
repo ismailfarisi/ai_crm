@@ -7,6 +7,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
+  BOUGHT_IN_CURRENCY,
   RFQ_EXTRACTION_JSON_SCHEMA,
   RFQ_EXTRACTION_SYSTEM_PROMPT,
   RFQ_INDICATIVE_QUANTITIES,
@@ -64,6 +65,10 @@ export interface RfqLineResult {
   cheaperOptions?: CheaperOptionsResult;
   /** Bought-in parts the request mentions, costed from the shop's parts list. */
   extras: RfqExtraResult[];
+  /** The other quantities the customer asked about, priced. Only when priced. */
+  priceBreaks?: PriceBreak[];
+  /** Set when this item is an option instead of another: that line's index. */
+  alternativeOf?: number;
 }
 
 export interface RfqExtraResult {
@@ -216,10 +221,40 @@ export class RfqCostingService {
     userId?: string,
   ): Promise<RfqDraft> {
     const extraction = await this.extract(tenantId, text, userId);
+    return this.draftFromExtraction(tenantId, extraction);
+  }
+
+  /** Read an RFQ file (PDF or picture) and cost every item in it. */
+  async draftFromDocument(
+    tenantId: string,
+    document: AiDocumentContent | AiImageContent,
+    note: string,
+    userId?: string,
+  ): Promise<RfqDraft> {
+    const extraction = await this.extract(tenantId, note, userId, document);
+    return this.draftFromExtraction(tenantId, extraction);
+  }
+
+  /** Cost every item a request was read into. */
+  async draftFromExtraction(
+    tenantId: string,
+    extraction: RfqExtraction,
+  ): Promise<RfqDraft> {
     const context = await this.context(tenantId);
     const lines: RfqLineResult[] = [];
-    for (const spec of extraction.items) {
-      lines.push(await this.costItem(tenantId, spec, context));
+    for (const [index, spec] of extraction.items.entries()) {
+      const line = await this.costItem(tenantId, spec, context);
+      const of = spec.alternative_of;
+      // An option points at an earlier main item, never at itself or another option.
+      if (
+        of != null &&
+        of !== index &&
+        of < extraction.items.length &&
+        extraction.items[of].alternative_of == null
+      ) {
+        line.alternativeOf = of;
+      }
+      lines.push(line);
     }
     const ruleFlags = checkHouseRules(
       extraction.items.map((spec) => ({
@@ -246,7 +281,10 @@ export class RfqCostingService {
   ): Promise<RfqLineResult> {
     const owned = [...(options.toolingAlreadyOwned ?? [])];
     const ctx = context ?? (await this.context(tenantId));
+    const fromPartsList = this.supplierPriceFromPartsList(spec, ctx.playbook);
+    if (fromPartsList) spec = fromPartsList.spec;
     const mapping = mapRfqItemToTemplate(spec);
+    if (fromPartsList) mapping.assumptions.push(fromPartsList.note);
     const ruleFlags = checkHouseRules(
       [
         {
@@ -362,6 +400,26 @@ export class RfqCostingService {
       fitted.parameters,
       mapping.quantity,
     );
+    const others = [...new Set(spec.quantities ?? [])].filter(
+      (q) => q !== mapping.quantity,
+    );
+    const priceBreaks = others.length
+      ? await this.indicative(tenantId, template, fitted.parameters, [
+          mapping.quantity,
+          ...others,
+        ])
+      : undefined;
+    for (const priceBreak of priceBreaks ?? []) {
+      if (priceBreak.quantity === mapping.quantity) continue;
+      const warning = this.belowPastPrice(
+        mapping.templateKey,
+        priceBreak.quantity,
+        priceBreak.unitPrice,
+        template.currency,
+        ctx,
+      );
+      if (warning) base.warnings.push(warning);
+    }
     return {
       ...base,
       status: 'priced',
@@ -373,6 +431,27 @@ export class RfqCostingService {
       ...(toolingItem ? { toolingItem } : {}),
       questions: [],
       ...(cheaperOptions ? { cheaperOptions } : {}),
+      ...(priceBreaks?.length ? { priceBreaks } : {}),
+    };
+  }
+
+  /**
+   * A bought-in item with no supplier price, priced from the shop's parts
+   * list when the list has it, in the template's currency. Null otherwise,
+   * so the line asks for the supplier's price.
+   */
+  private supplierPriceFromPartsList(
+    spec: RfqItemSpec,
+    playbook: QuotingPlaybook,
+  ): { spec: RfqItemSpec; note: string } | null {
+    if (spec.kind !== 'bought_in' || spec.supplier_unit_price != null) return null;
+    if (!spec.quantity) return null;
+    const part = findBoughtInPart(spec.description, playbook.boughtInParts);
+    if (!part) return null;
+    const price = priceBoughtInPart(part, spec.quantity);
+    return {
+      spec: { ...spec, supplier_unit_price: price.unitCostWithSetup },
+      note: `"${spec.description}" is priced from the parts list entry "${part.name}" at ${BOUGHT_IN_CURRENCY} ${price.unitCostWithSetup} each${part.estimate ? ' (an estimate)' : ''}; check it with the supplier.`,
     };
   }
 
@@ -473,12 +552,13 @@ export class RfqCostingService {
     tenantId: string,
     template: ProductTemplate,
     parameters: Record<string, ExprValue>,
+    quantities: number[] = RFQ_INDICATIVE_QUANTITIES,
   ): Promise<PriceBreak[] | undefined> {
     try {
       const result = await this.costing.priceBreaks(tenantId, template.id, {
         currency: template.currency,
         parameters,
-        quantities: RFQ_INDICATIVE_QUANTITIES,
+        quantities,
         toolingAlreadyOwned: [],
       });
       return result.breaks;
