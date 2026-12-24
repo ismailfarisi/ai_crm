@@ -2,11 +2,12 @@ import { ReportsService } from './reports.service';
 
 const repo = (rows: object[]) => ({ find: jest.fn(async () => rows) });
 
-function build(workOrders: object[]) {
+function build(workOrders: object[], tables: Record<string, object[]> = {}) {
   const journal = {
     manager: {
-      getRepository: () => ({
+      getRepository: (entity: { name: string }) => ({
         findOne: () => Promise.resolve({ baseCurrency: 'AED' }),
+        find: () => Promise.resolve(tables[entity.name] ?? []),
       }),
     },
   };
@@ -49,6 +50,74 @@ function build(workOrders: object[]) {
     {} as never,
   );
 }
+
+describe('ReportsService.margins bought-in cost', () => {
+  const range = [new Date('2026-01-01'), new Date('2026-12-31')] as const;
+  const job = (salesOrderLineId: string, total: number) => ({
+    salesOrderLineId,
+    actualCost: { total },
+  });
+  const jobBill = (net: number) => ({
+    SupplierBill: [
+      {
+        id: 'b-1',
+        billNumber: 'BILL-1',
+        salesOrderId: 'so-1',
+        purchaseOrderId: null,
+        subtotalAmount: net,
+        taxAmount: 0,
+        fxRate: 1,
+      },
+    ],
+    SupplierBillLine: [
+      {
+        billId: 'b-1',
+        purchaseOrderLineId: null,
+        landedCostPurchaseOrderId: null,
+        description: 'Foiling',
+        qty: 1,
+        lineTotal: net,
+      },
+    ],
+  });
+
+  it('counts a bill linked to the job on top of its work orders, as the job page does', async () => {
+    const service = build([job('l-1', 500), job('l-2', 300)], jobBill(250));
+    const [row] = (await service.margins('t1', ...range, 'customer')).rows;
+    expect(row).toMatchObject({ cost: 1050, margin: 950 });
+    expect(row.measuredCostShare).toBe(1);
+  });
+
+  it('counts an expense claim on the job, less the VAT claimed back', async () => {
+    const service = build([job('l-1', 500), job('l-2', 300)], {
+      ExpenseClaim: [
+        {
+          id: 'c-1',
+          salesOrderId: 'so-1',
+          amount: 105,
+          recoverableTax: 5,
+          fxRate: 1,
+          category: 'Travel',
+        },
+      ],
+    });
+    const [row] = (await service.margins('t1', ...range, 'customer')).rows;
+    expect(row.cost).toBe(900);
+  });
+
+  it('does not add bought-in cost on top of the quoted cost it was part of', async () => {
+    // Line 2 has no finished job, so it stands at its quoted cost of 1.
+    const service = build([job('l-1', 500)], jobBill(250));
+    const [row] = (await service.margins('t1', ...range, 'customer')).rows;
+    expect(row.cost).toBe(750);
+  });
+
+  it('adds up every job made for one order line', async () => {
+    const service = build([job('l-1', 500), job('l-1', 100), job('l-2', 300)]);
+    const [row] = (await service.margins('t1', ...range, 'customer')).rows;
+    expect(row.cost).toBe(900);
+  });
+});
 
 describe('ReportsService.margins provisionalLabourShare', () => {
   const range = [new Date('2026-01-01'), new Date('2026-12-31')] as const;

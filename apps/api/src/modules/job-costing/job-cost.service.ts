@@ -25,6 +25,7 @@ import {
   WorkOrderMaterial,
   WorkOrderOperation,
 } from '../production/entities/work-order.entity';
+import { machineMinutesByOperation } from './machine-time';
 import { TimesheetEntry } from './entities/timesheet-entry.entity';
 import { WorkOrderLabour } from './entities/work-order-labour.entity';
 
@@ -321,6 +322,7 @@ export class JobCostService {
     status: LabourStatus | null;
   }> {
     const { split } = await this.splitWith(manager, tenantId, wo.id, ops);
+    const ran = await machineMinutesByOperation(manager, tenantId, ops);
     const cost = actualCost({
       operations: ops.map((op) => ({
         workCenterId: op.workCenterId,
@@ -330,6 +332,7 @@ export class JobCostService {
         estimatedRunMinutes: op.estimatedRunMinutes,
         estimatedChargedMinutes: op.estimatedChargedMinutes,
         actualMinutes: op.actualMinutes,
+        machineMinutes: ran.get(op.id),
         machineCostPerHour: op.machineCostPerHour,
         laborCostPerHour: op.laborCostPerHour,
       })),

@@ -172,6 +172,11 @@ function CurrentRate({
               Typed in by hand
               {info.setAt ? ` on ${formatDate(info.setAt)}` : ""}.
             </p>
+          ) : info?.source === "STARTER" ? (
+            <p className="text-xs text-ink-subtle">
+              A placeholder from the first starter template you installed. Replace
+              it with a rate from your books or your own.
+            </p>
           ) : null}
         </div>
         {canEdit && (
@@ -256,7 +261,7 @@ function Suggestion({
           </h2>
           <p className="max-w-2xl text-sm text-ink-muted">
             Your running costs divided by your direct cost (cost of sales), over
-            full months only. That is the rate that would have paid for the
+            full months once there are three. That is the rate that would have paid for the
             shop&apos;s overheads out of the jobs it made.
           </p>
         </div>
@@ -316,7 +321,8 @@ function Suggestion({
           <TemplatesAffected data={data} />
 
           <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-4">
-            {data.status === "READY" && data.suggestedPct !== null && (
+            {(data.status === "READY" || data.status === "EARLY_ESTIMATE") &&
+              data.suggestedPct !== null && (
               <Button
                 loading={accept.isPending}
                 disabled={Math.abs(data.suggestedPct - data.currentPct) < 1e-9}
@@ -373,6 +379,28 @@ function Headline({
             {money(data.directTotal)} direct cost, {span} (
             {data.monthsCounted.length} full month
             {data.monthsCounted.length === 1 ? "" : "s"}).
+          </p>
+          {Math.abs((data.suggestedPct ?? 0) - data.currentPct) < 1e-9 && (
+            <Badge tone="success">This is already your shop rate</Badge>
+          )}
+        </div>
+      );
+    case "EARLY_ESTIMATE":
+      return (
+        <div className="space-y-1">
+          <p
+            className="text-2xl font-semibold tabular-nums text-ink"
+            data-testid="suggested-rate"
+          >
+            {pct(data.suggestedPct ?? 0)}{" "}
+            <Badge tone="warning">Early estimate</Badge>
+          </p>
+          <p className="text-sm text-ink">
+            {money(data.overheadTotal)} running costs ÷{" "}
+            {money(data.directTotal)} direct cost so far, {span}.
+            {data.availableFrom
+              ? ` A rate from three full months will be ready from ${formatDate(data.availableFrom)}.`
+              : ""}
           </p>
           {Math.abs((data.suggestedPct ?? 0) - data.currentPct) < 1e-9 && (
             <Badge tone="success">This is already your shop rate</Badge>

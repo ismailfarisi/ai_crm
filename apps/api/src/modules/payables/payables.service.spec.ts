@@ -10,6 +10,7 @@ import {
   billQuerySchema,
   buildVat201,
   treatmentIsReverseCharge,
+  utcToday,
 } from '@saas/shared';
 import { PayablesService } from './payables.service';
 import { TaxService } from '../tax/tax.service';
@@ -35,6 +36,7 @@ interface Seed {
   tolerance?: number;
   existingBills?: any[];
   savedSchedules?: any[];
+  prepaid?: any;
   fxRate?: number;
   taxCode?: any;
   /** A real TaxService in place of the stub, for the defaulting tests. */
@@ -217,6 +219,8 @@ function makeService(seed: Seed = {}) {
       notifyHolders: jest.fn(async () => 0),
       resolve: jest.fn(async () => undefined),
     } as any,
+    seed.prepaid ??
+      ({ releaseSchedule: jest.fn(async () => undefined) } as any),
   );
 
   return { service, bill, saved, ledger, manager };
@@ -586,6 +590,60 @@ describe('spread lines', () => {
     ]);
   });
 
+  it('releases the months already begun as soon as the bill is approved', async () => {
+    const release = jest.fn(async () => undefined);
+    const { service } = makeService({
+      prepaid: { releaseSchedule: release },
+      bill: draftBill({
+        lines: [
+          {
+            id: 'l1',
+            description: 'Lease',
+            qty: 1,
+            unitCost: 120000,
+            lineTotal: 120000,
+            category: 'Rent & premises',
+            servicePeriodStart: '2026-01-01',
+            servicePeriodEnd: '2026-12-31',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+        ],
+      }),
+    });
+    await service.approve(tenantId, 'bill-1', approver);
+    expect(release).toHaveBeenCalledWith(
+      expect.objectContaining({ billLineId: 'l1', months: 12 }),
+      utcToday(),
+    );
+  });
+
+  it('keeps the approval when the release fails; the nightly run tries again', async () => {
+    const { service } = makeService({
+      prepaid: {
+        releaseSchedule: jest.fn(async () => Promise.reject(new Error('down'))),
+      },
+      bill: draftBill({
+        lines: [
+          {
+            id: 'l1',
+            description: 'Lease',
+            qty: 1,
+            unitCost: 1200,
+            lineTotal: 1200,
+            category: 'Rent & premises',
+            servicePeriodStart: '2026-01-01',
+            servicePeriodEnd: '2026-12-31',
+            purchaseOrderLineId: null,
+            orderUnitCost: null,
+          },
+        ],
+      }),
+    });
+    const bill = await service.approve(tenantId, 'bill-1', approver);
+    expect(bill.status).toBe('APPROVED');
+  });
+
   it("schedule total uses the bill's fx rate", async () => {
     const saved: any[] = [];
     const { service } = makeService({
@@ -799,6 +857,7 @@ describe('PayablesService.list search', () => {
     const findAndCount = jest.fn(async () => [[], 0]);
     const service = new PayablesService(
       { findAndCount } as any,
+      {} as any,
       {} as any,
       {} as any,
       {} as any,

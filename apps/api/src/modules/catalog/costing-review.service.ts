@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, MoreThanOrEqual, Repository } from 'typeorm';
 import { reviewCosting, type CostingReviewDto } from '@saas/shared';
+import { machineMinutesByOperation } from '../job-costing/machine-time';
 import {
   WorkOrder,
   WorkOrderMaterial,
@@ -66,6 +67,13 @@ export class CostingReviewService {
       this.workCenters.find({ where: { tenantId, deletedAt: IsNull() } }),
     ]);
 
+    // Estimates are machine time, so that is what they are compared with.
+    const ran = await machineMinutesByOperation(
+      this.operations.manager,
+      tenantId,
+      ops,
+    );
+
     const review = reviewCosting({
       jobs: jobs.map((j) => ({
         workOrderId: j.id,
@@ -89,7 +97,7 @@ export class CostingReviewService {
         estimatedSetupMinutes: o.estimatedSetupMinutes,
         estimatedRunMinutes: o.estimatedRunMinutes,
         estimatedChargedMinutes: o.estimatedChargedMinutes,
-        actualMinutes: o.actualMinutes,
+        actualMinutes: ran.get(o.id) ?? o.actualMinutes,
         plannedScrapPct: o.plannedScrapPct,
         machineCostPerHour: o.machineCostPerHour,
         laborCostPerHour: o.laborCostPerHour,

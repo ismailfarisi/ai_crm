@@ -97,12 +97,47 @@ describe('suggestOverheadRate', () => {
     expect(odd.suggestedPct).toBe(0.333);
   });
 
-  it('waits for three full months on a new shop and says when', () => {
-    const s = run({ firstPosting: new Date('2026-09-10') });
-    expect(s.status).toBe('NOT_ENOUGH_HISTORY');
-    expect(s.monthsCounted).toEqual(['2026-10']);
-    expect(s.suggestedPct).toBeNull();
-    expect(s.availableFrom).toBe('2027-01-01');
+  describe('before there are three full months', () => {
+    const young = { firstPosting: new Date('2026-10-10') };
+    const months = ['2026-10', '2026-11'];
+
+    it('gives an early estimate from every month so far, part months included', () => {
+      const s = run({
+        ...young,
+        accounts: [{ ...rent, byMonth: every(months, 27_000) }, { ...cogs, byMonth: every(months, 50_000) }],
+      });
+      expect(s.status).toBe('EARLY_ESTIMATE');
+      expect(s.monthsCounted).toEqual(months);
+      expect(s.suggestedPct).toBe(0.54);
+      expect(s.from).toBe('2026-10-10');
+      expect(s.to).toBe('2026-11-25');
+      expect(s.availableFrom).toBe('2027-02-01');
+      expect(s.notes.join(' ')).toMatch(/early estimate/i);
+    });
+
+    it('works in the very first month', () => {
+      const s = run({
+        firstPosting: new Date('2026-11-01'),
+        accounts: [{ ...rent, byMonth: { '2026-11': 5_000 } }, { ...cogs, byMonth: { '2026-11': 10_000 } }],
+      });
+      expect(s).toMatchObject({ status: 'EARLY_ESTIMATE', suggestedPct: 0.5 });
+    });
+
+    it('waits when the books hold only one side of the sum', () => {
+      const s = run({ ...young, accounts: [{ ...rent, byMonth: every(months, 27_000) }] });
+      expect(s.status).toBe('NOT_ENOUGH_HISTORY');
+      expect(s.suggestedPct).toBeNull();
+      expect(s.availableFrom).toBe('2027-02-01');
+    });
+
+    it('does not suggest a rate over 100%', () => {
+      const s = run({
+        ...young,
+        accounts: [{ ...rent, byMonth: every(months, 60_000) }, { ...cogs, byMonth: every(months, 50_000) }],
+      });
+      expect(s.status).toBe('ABOVE_100');
+      expect(s.suggestedPct).toBeNull();
+    });
   });
 
   it('handles empty books', () => {

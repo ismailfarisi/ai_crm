@@ -11,6 +11,7 @@ describe('ReportsService.profitAndLoss', () => {
       }),
     },
   };
+  const payroll = { pending: jest.fn(async (): Promise<object[]> => []) };
   const service = new ReportsService(
     journal as never,
     {} as never,
@@ -21,6 +22,7 @@ describe('ReportsService.profitAndLoss', () => {
     {} as never,
     {} as never,
     ledger as never,
+    payroll as never,
   );
 
   it('carries the parent account on each statement line', async () => {
@@ -68,5 +70,24 @@ describe('ReportsService.profitAndLoss', () => {
     expect(pl.expenses.map((l) => l.code)).toEqual(['6000', '6100']);
     expect(pl.expenses.find((l) => l.code === '6000')!.amount).toBe(0);
     expect(pl.totalExpenses).toBe(100);
+  });
+
+  it('shows profit after payroll that is not in the books yet', async () => {
+    ledger.list.mockResolvedValue([
+      { id: 's', code: '4000', name: 'Sales', type: 'INCOME', parentId: null },
+    ]);
+    journal.find.mockResolvedValue([
+      { lines: [{ ledgerAccountId: 's', debit: 0, credit: 1000 }] },
+    ]);
+    const pending = [{ month: '2026-12', amount: 700, basis: 'DRAFT' }];
+    payroll.pending.mockResolvedValueOnce(pending);
+    const pl = await service.profitAndLoss(
+      tenantId,
+      new Date('2026-01-01'),
+      new Date('2026-12-24'),
+    );
+    expect(pl.netProfit).toBe(1000);
+    expect(pl.pendingPayroll).toEqual(pending);
+    expect(pl.netProfitAfterPending).toBe(300);
   });
 });

@@ -189,6 +189,22 @@ export class ReportsController {
         ...report.expenses.map((l) => ['Expenses', l.code, l.name, l.amount]),
         ['Expenses', '', 'Total expenses', report.totalExpenses],
         ['', '', 'Net profit', report.netProfit],
+        ...(report.pendingPayroll.length
+          ? [
+              ...report.pendingPayroll.map((p) => [
+                'Not in the books yet',
+                '',
+                `Payroll ${p.month}`,
+                p.amount,
+              ]),
+              [
+                '',
+                '',
+                'Net profit after payroll',
+                report.netProfitAfterPending,
+              ],
+            ]
+          : []),
       ],
     );
   }

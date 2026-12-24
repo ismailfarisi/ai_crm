@@ -10,6 +10,10 @@ import {
 } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { FinanceService } from './finance.service';
+import type {
+  ForecastCommitments,
+  ForecastCommitmentsService,
+} from './forecast-commitments.service';
 import { LedgerService } from './ledger.service';
 import { FinanceAccount } from './entities/finance-account.entity';
 import { CategoryBudget } from './entities/category-budget.entity';
@@ -32,6 +36,15 @@ import {
   TransferFundsDto,
 } from './dto';
 
+const noCommitments = (): ForecastCommitments => ({
+  ordersIn: [],
+  purchaseOrdersOut: [],
+  quotesIfWon: [],
+  vatByMonth: {},
+  vatPeriods: null,
+  unconverted: [],
+});
+
 describe('FinanceService', () => {
   let service: FinanceService;
   let ledger: { resolveLines: jest.Mock; provisionChartOfAccounts: jest.Mock };
@@ -53,6 +66,7 @@ describe('FinanceService', () => {
   let lineRepo: { find: jest.Mock };
   let remittanceRepo: { find: jest.Mock };
   let settlementRepo: { find: jest.Mock };
+  let commitments: { load: jest.Mock };
 
   const tenantId = '11111111-1111-1111-1111-111111111111';
 
@@ -189,6 +203,7 @@ describe('FinanceService', () => {
     lineRepo = { find: jest.fn().mockResolvedValue([]) };
     remittanceRepo = { find: jest.fn().mockResolvedValue([]) };
     settlementRepo = { find: jest.fn().mockResolvedValue([]) };
+    commitments = { load: jest.fn(async () => noCommitments()) };
 
     service = new FinanceService(
       accountRepo as unknown as Repository<FinanceAccount>,
@@ -208,6 +223,7 @@ describe('FinanceService', () => {
       lineRepo as unknown as Repository<PayrollRunLine>,
       remittanceRepo as unknown as Repository<PensionRemittance>,
       settlementRepo as unknown as Repository<Settlement>,
+      commitments as unknown as ForecastCommitmentsService,
     );
   });
 
@@ -364,6 +380,58 @@ describe('FinanceService', () => {
       const o = await service.getOverview(tenantId);
       expect(o.monthlyBurnRate).toBe(4000);
       expect(o.runwayMonths).toBe(25);
+    });
+  });
+
+  describe('cashForecast commitments', () => {
+    afterEach(() => jest.useRealTimers());
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-16T00:00:00Z'));
+      seedAccounts([{ balance: 1000 }]);
+    });
+
+    it('counts accepted orders in and purchase orders out, and carries them forward', async () => {
+      commitments.load.mockResolvedValue({
+        ...noCommitments(),
+        ordersIn: [{ day: '2026-11-05', amount: 5000 }],
+        purchaseOrdersOut: [{ day: '2026-12-01', amount: 7000 }],
+      });
+      const f = await service.cashForecast(tenantId, 3);
+      expect(f.months.map((m) => m.closing)).toEqual([1000, 6000, -1000]);
+      expect(f.months[1]).toMatchObject({ inflows: 0, ordersIn: 5000 });
+      expect(f.months[2].purchaseOrdersOut).toBe(7000);
+    });
+
+    it('shows open quotes beside the closing balance, never in it', async () => {
+      commitments.load.mockResolvedValue({
+        ...noCommitments(),
+        quotesIfWon: [{ day: '2026-10-30', amount: 9000 }],
+      });
+      const f = await service.cashForecast(tenantId, 1);
+      expect(f.months[0]).toMatchObject({ quotesIfWon: 9000, closing: 1000 });
+    });
+
+    it('pays VAT for the quarter, less what bills still to come will reclaim', async () => {
+      commitments.load.mockResolvedValue({
+        ...noCommitments(),
+        vatByMonth: { '2026-10': 600 },
+        vatPeriods: { anchor: '2026-01-01', frequency: 'QUARTERLY' },
+      });
+      tax.purchaseTaxFor.mockResolvedValue({ code: { treatment: 'STANDARD' }, rate: 5 });
+      seedRecurringRows([
+        { amount: 1000, billingInterval: 'ANNUAL', status: 'ACTIVE', supplierId: 'sup-1', taxCodeId: null, startDate: '2026-11-01', nextBillingDate: new Date('2026-11-01T00:00:00Z'), endDate: null },
+      ]);
+      seedBills([
+        { status: 'DRAFT', totalAmount: 210, taxAmount: 10, paidAmount: 0, billDate: '2026-10-10', dueDate: '2026-10-30', fxRate: 1 },
+      ]);
+      const f = await service.cashForecast(tenantId, 4);
+      expect(f.months.map((m) => m.vatOut)).toEqual([0, 0, 0, 540]);
+    });
+
+    it('has no VAT when the shop files none', async () => {
+      commitments.load.mockResolvedValue({ ...noCommitments(), vatByMonth: { '2026-10': 600 } });
+      const f = await service.cashForecast(tenantId, 4);
+      expect(f.months.every((m) => m.vatOut === 0)).toBe(true);
     });
   });
 
