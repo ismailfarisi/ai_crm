@@ -33,9 +33,9 @@ describe('SkillRegistry', () => {
   });
 
   describe('all', () => {
-    it('contains all 12 skills', () => {
+    it('contains all 13 skills', () => {
       const skills = registry.all();
-      expect(skills).toHaveLength(12);
+      expect(skills).toHaveLength(13);
       expect(skills.map((s) => s.name)).toEqual([
         CHANNEL_SKILLS.QUOTE_APPROVE,
         CHANNEL_SKILLS.QUOTE_CREATE,
@@ -45,6 +45,7 @@ describe('SkillRegistry', () => {
         CHANNEL_SKILLS.WORK_ORDER_QUERY,
         CHANNEL_SKILLS.DELIVERY_DISPATCH,
         CHANNEL_SKILLS.SALES_ORDER_FROM_DOCUMENT,
+        CHANNEL_SKILLS.CHASER_SEND,
         CHANNEL_SKILLS.CHANNEL_THREAD_READ,
         CHANNEL_SKILLS.CHANNEL_MESSAGE_SEND,
         CHANNEL_SKILLS.BILL_FROM_DOCUMENT,
@@ -121,6 +122,16 @@ describe('SkillRegistry', () => {
 
     it('returns empty array when user permissions do not match any skill', () => {
       expect(registry.permittedFor([PERMISSIONS.QUOTE_READ])).toEqual([]);
+    });
+
+    it('never offers the follow-up sender, which only its own YES prompt reaches', () => {
+      const everything = Object.values(PERMISSIONS);
+      for (const surface of [undefined, 'channel', 'assistant', 'automation'] as const) {
+        expect(
+          registry.permittedFor(everything, surface).map((s) => s.name),
+        ).not.toContain(CHANNEL_SKILLS.CHASER_SEND);
+      }
+      expect(registry.byName(CHANNEL_SKILLS.CHASER_SEND)).toBeDefined();
     });
 
     it('returns only DeliveryDispatchSkill when user has DELIVERY_NOTE_DISPATCH permission', () => {
