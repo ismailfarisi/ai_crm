@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateInvoiceDueDate,
+  normalisePaymentTerms,
   calculateQuoteTotals,
   formatPaymentTerms,
   invoiceOverdueCutoff,
@@ -256,6 +257,29 @@ describe('calculateInvoiceDueDate', () => {
   it('is due on the day of issue when due on receipt, and has no date for free text', () => {
     expect(calculateInvoiceDueDate(earlyDubaiMorning, 'immediate')!.toISOString()).toBe(earlyDubaiMorning.toISOString());
     expect(calculateInvoiceDueDate(earlyDubaiMorning, 'when the job is done')).toBeNull();
+  });
+});
+
+describe('normalisePaymentTerms', () => {
+  it('reads the ways people write the stored codes', () => {
+    for (const [typed, code] of [
+      ['Net 30', 'net_30'], ['net-45 days', 'net_45'], ['NET30', 'net_30'], ['30 days', 'net_30'], ['net_60', 'net_60'],
+      ['Due on receipt', 'immediate'], ['immediate', 'immediate'], ['net 0', 'immediate'],
+      ['End of month', 'end_of_month'], ['EOM', 'end_of_month'],
+    ]) {
+      expect(normalisePaymentTerms(typed), typed).toBe(code);
+    }
+  });
+
+  it('returns null for terms that give no due date', () => {
+    for (const typed of ['when the job is done', '', '50% now, 30 days for the rest', 'net_9999']) {
+      expect(normalisePaymentTerms(typed), typed).toBeNull();
+    }
+  });
+
+  it('gives an invoice with loosely written terms its due date', () => {
+    const issued = new Date('2026-12-01T08:00:00Z');
+    expect(calculateInvoiceDueDate(issued, 'Net 30')).toEqual(calculateInvoiceDueDate(issued, 'net_30'));
   });
 });
 

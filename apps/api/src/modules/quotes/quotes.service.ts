@@ -13,7 +13,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
 import { CrmEventBusService } from '@/common/events';
 import {
-  BILLING_TRIGGERS,
   billingPresetStages,
   calculateQuoteTotals,
   withLineSubtotals,
@@ -32,6 +31,7 @@ import {
   keepStoredQuickCosts,
   type Permission,
   quoteTermsText,
+  normalisePaymentTerms,
   paymentTermsFromDays,
   addCalendarDays,
   documentDay,
@@ -449,8 +449,9 @@ export class QuotesService {
       createdBy: mode as QuoteCreatedBy,
       title: payload.title || 'Untitled Quote',
       validUntil: payload.validUntil ? new Date(payload.validUntil) : null,
-      paymentTerms:
-        payload.paymentTerms || defaults.paymentTerms || 'immediate',
+      paymentTerms: payload.paymentTerms
+        ? storedPaymentTerms(payload.paymentTerms)
+        : defaults.paymentTerms || 'immediate',
       currency,
       prompt: payload.prompt || null,
       items,
@@ -712,7 +713,10 @@ export class QuotesService {
             : null;
         }
         if (payload.paymentTerms !== undefined) {
-          quote.paymentTerms = payload.paymentTerms;
+          quote.paymentTerms = storedPaymentTerms(
+            payload.paymentTerms,
+            quote.paymentTerms,
+          );
         }
         if (payload.currency !== undefined) {
           quote.currency = payload.currency;
@@ -1597,6 +1601,20 @@ function normaliseScheduleForCompare(
 }
 
 /**
+ * Terms as they are stored. An invoice takes its due date from them, so text
+ * that gives none is refused; a quote that already holds some (saved before
+ * this was checked) can still be saved with it unchanged.
+ */
+function storedPaymentTerms(terms: string, current?: string): string {
+  const stored = normalisePaymentTerms(terms);
+  if (stored) return stored;
+  if (current !== undefined && terms === current) return terms;
+  throw new BadRequestException(
+    `"${terms}" is not payment terms an invoice can take a due date from. Use immediate, net_<days> (for example net_30) or end_of_month.`,
+  );
+}
+
+/**
  * A schedule of exactly the default is stored as null, so "no schedule" has
  * one representation and old quotes and new ones read the same. Anything else
  * must be valid on the way in; approval checks again, since the request that
@@ -1616,9 +1634,7 @@ function normaliseSchedule(
     ...(stage.amount != null && Number(stage.amount) > 0
       ? { amount: Math.round(Number(stage.amount) * 100) / 100 }
       : {}),
-    trigger: (BILLING_TRIGGERS as readonly string[]).includes(stage.trigger)
-      ? stage.trigger
-      : 'MANUAL',
+    trigger: stage.trigger ?? 'MANUAL',
   })) as BillingStage[];
 
   const problems = validateBillingSchedule(cleaned);

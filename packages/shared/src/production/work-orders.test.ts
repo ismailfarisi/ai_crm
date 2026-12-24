@@ -50,6 +50,16 @@ describe('actualCost', () => {
     expect(cost.unit).toBe(4.62);
   });
 
+  it('charges the machine for the time it ran, not once per person on it', () => {
+    const cost = actualCost({
+      // Six people for 90 minutes: 540 worked minutes, 90 on the press.
+      operations: [op({ actualMinutes: 540, machineMinutes: 90 })],
+      materialValue: 0, toolingCost: 0, overheadPct: 0, qtyCompleted: 1,
+    });
+    expect(cost.machine).toBe(60);
+    expect(cost.labor).toBe(180);
+  });
+
   it('ignores skipped operations', () => {
     const cost = actualCost({
       operations: [op(), op({ status: 'SKIPPED', actualMinutes: 600 })],

@@ -63,8 +63,9 @@ The order matters. Opening balances must be posted **before** the first payroll 
    - Do this before approving the run. Once a month's run is approved, its leave records and timesheets are locked.
    - To correct a locked month, void the run, fix the records, and approve again.
 2. **People → Payroll → New run** for the month.
-   - The run fills unpaid, sick half-pay and pension from the records.
-   - Add overtime, bonuses, advance recoveries and other deductions.
+   - The run fills unpaid, sick half-pay and pension from the records, and overtime from the timesheets: hours past 8 in a day, and every hour on the weekly rest day at the premium rate. Set the rest day in Payroll → Settings.
+   - Clear the overtime of managers and anyone else exempt from it. Add night-work overtime by hand; timesheets do not say when hours were worked.
+   - Add bonuses, advance recoveries and other deductions.
    - Clear every warning flag. Approval is refused for a national without an active pension scheme, and for a leaver who is already settled.
 3. **Approve.** One approval posts salaries, the gratuity and leave provisions, and pension. It also charges the month's timesheet hours to jobs: open jobs go to work in progress, finished jobs go to cost of sales.
 4. **Export SIF** (WPS organisations). Upload the file to your bank or exchange house, then **Pay** the run from the account it was paid from.

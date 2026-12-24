@@ -13,6 +13,8 @@ export const payrollSettingsSchema = z
     payerRoutingCode: routingCode,
     annualLeaveDays: z.coerce.number().int().min(30).max(60).default(30),
     monthlyStandardHours: z.coerce.number().min(100).max(320).default(208),
+    /** 0 (Sunday) to 6; null for none. Hours worked on it are premium overtime. */
+    weeklyRestDay: z.union([z.null(), z.coerce.number().int().min(0).max(6)]).default(0),
   })
   .refine((v) => !v.wpsEnabled || (v.employerIdType && v.employerId && v.payerRoutingCode), { message: 'WPS needs the employer ID type, employer ID and payer routing code', path: ['employerId'] })
   .refine((v) => v.employerIdType !== 'MOHRE' || !v.employerId || /^\d{13}$/.test(v.employerId), { message: 'A MOHRE employer ID is 13 digits', path: ['employerId'] });

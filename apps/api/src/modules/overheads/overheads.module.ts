@@ -14,12 +14,13 @@ import { RbacModule } from '../rbac/rbac.module';
 import { AuditModule } from '../audit/audit.module';
 import { TaxModule } from '../tax/tax.module';
 import { OccurrenceStore } from './occurrence.store';
-import { AmortizationStore } from './amortization.store';
-import { PrepaidService } from './prepaid.service';
 import { PrepaidController } from './prepaid.controller';
 import { RecurringBillingService } from './recurring-billing.service';
 
-/** Overheads that post: recurring bills and prepaid release. */
+/**
+ * Overheads that post: recurring bills and prepaid release. `PrepaidService`
+ * is provided by PayablesModule, which releases on approval too.
+ */
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -37,6 +38,6 @@ import { RecurringBillingService } from './recurring-billing.service';
     TaxModule,
   ],
   controllers: [PrepaidController],
-  providers: [OccurrenceStore, AmortizationStore, PrepaidService, RecurringBillingService],
+  providers: [OccurrenceStore, RecurringBillingService],
 })
 export class OverheadsModule {}

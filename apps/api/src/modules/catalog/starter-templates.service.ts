@@ -2,12 +2,14 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, DeepPartial, EntityManager } from 'typeorm';
 import {
   createProductTemplateSchema,
+  DEFAULT_COSTING_POLICY,
   findStarterTemplate,
   previewStarterTemplate,
   STARTER_TEMPLATES,
   type StarterInstallResultDto,
   type StarterTemplatePreviewDto,
 } from '@saas/shared';
+import { CostingPolicy } from './entities/costing-policy.entity';
 import { Material } from './entities/material.entity';
 import { ProductTemplate } from './entities/product-template.entity';
 import { Tooling } from './entities/tooling.entity';
@@ -161,6 +163,11 @@ export class StarterTemplatesService {
         created.tooling++;
       }
 
+      const shopOverheadPct = await this.shopOverhead(
+        manager,
+        tenantId,
+        starter.template.pricing.overheadPct ?? 0,
+      );
       const template = await this.saveTemplate(
         manager,
         tenantId,
@@ -173,8 +180,36 @@ export class StarterTemplatesService {
         templateKey: template.templateKey,
         created,
         reused,
+        shopOverheadPct,
       };
     });
+  }
+
+  /**
+   * The shop-wide overhead rate the installed template will use. A shop that
+   * never had one gets the starter's own percentage as its first rate, so it
+   * neither quotes with no overhead nor with a figure that ignores the rate it
+   * sets later. One that somebody set, 0% included, is left alone.
+   */
+  private async shopOverhead(
+    manager: EntityManager,
+    tenantId: string,
+    starterPct: number,
+  ): Promise<number> {
+    const repo = manager.getRepository(CostingPolicy);
+    const policy =
+      (await repo.findOne({ where: { tenantId } })) ??
+      repo.create({ tenantId, ...DEFAULT_COSTING_POLICY });
+    if (policy.defaultOverheadSource || Number(policy.defaultOverheadPct) > 0) {
+      return Number(policy.defaultOverheadPct);
+    }
+    if (!(starterPct > 0)) return 0;
+    policy.defaultOverheadPct = starterPct;
+    policy.defaultOverheadSource = 'STARTER';
+    policy.defaultOverheadSetAt = new Date();
+    policy.defaultOverheadBasis = null;
+    await repo.save(policy);
+    return starterPct;
   }
 
   private async saveTemplate(
@@ -218,7 +253,8 @@ export class StarterTemplatesService {
         ...line,
         toolingId: ids.tooling.get(line.toolingId),
       })),
-      pricing: template.pricing,
+      // Follows the shop rate: see `shopOverhead`.
+      pricing: { ...template.pricing, overheadPct: null },
     });
 
     const draft: DeepPartial<ProductTemplate> = {

@@ -72,14 +72,17 @@ export class CostingPolicy extends BaseEntity {
   })
   defaultOverheadPct: number;
 
-  /** `BOOKS` when accepted from the suggestion, `TYPED` when entered by hand. */
+  /**
+   * `BOOKS` when accepted from the suggestion, `TYPED` when entered by hand,
+   * `STARTER` when it came with the first starter template installed.
+   */
   @Column({
     name: 'default_overhead_source',
     type: 'varchar',
     length: 10,
     nullable: true,
   })
-  defaultOverheadSource: 'BOOKS' | 'TYPED' | null;
+  defaultOverheadSource: 'BOOKS' | 'TYPED' | 'STARTER' | null;
 
   @Column({
     name: 'default_overhead_set_at',

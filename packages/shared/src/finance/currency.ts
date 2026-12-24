@@ -188,6 +188,18 @@ export interface ProfitAndLossDto {
   totalIncome: number;
   totalExpenses: number;
   netProfit: number;
+  /** Payroll for this period that is not in the figures above yet. */
+  pendingPayroll: PendingPayrollDto[];
+  /** `netProfit` less `pendingPayroll`. */
+  netProfitAfterPending: number;
+}
+
+export interface PendingPayrollDto {
+  /** `YYYY-MM`. */
+  month: string;
+  amount: number;
+  /** Posted later in the month than the report ends, waiting as a draft, or estimated from salary packages. */
+  basis: 'POSTED_LATER' | 'DRAFT' | 'ESTIMATE';
 }
 
 export interface BalanceSheetDto {

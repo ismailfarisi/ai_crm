@@ -30,6 +30,11 @@ describe('validateBillingSchedule', () => {
     );
   });
 
+  it('refuses a trigger it does not know', () => {
+    const bad = stage(100, { kind: 'FINAL', label: 'Balance', trigger: 'ON_FULFILMENT' as never });
+    expect(validateBillingSchedule([bad]).join(' ')).toMatch(/"Balance".*ON_FULFILMENT/);
+  });
+
   it('refuses a schedule that bills more than everything', () => {
     expect(validateBillingSchedule([stage(50), stage(51, { kind: 'FINAL' })]).join(' ')).toContain('101%');
   });

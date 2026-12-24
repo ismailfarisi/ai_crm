@@ -21,6 +21,7 @@ import {
   SalesOrder,
   SalesOrderLine,
 } from '../orders/entities/sales-order.entity';
+import { boughtInCosts, deliveredStockCosts } from '../orders/bought-in-cost';
 import { WorkOrder } from '../production/entities/work-order.entity';
 import {
   CreditNote,
@@ -33,6 +34,7 @@ import { JournalEntry } from './entities/journal-entry.entity';
 import { LedgerAccount } from './entities/ledger-account.entity';
 import { baseCurrencyFor } from './fx';
 import { LedgerService } from './ledger.service';
+import { PayrollOutlookService } from './payroll-outlook.service';
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100);
 const round2 = (n: number) => cents(n) / 100;
@@ -62,6 +64,7 @@ export class ReportsService {
     private readonly workOrders: Repository<WorkOrder>,
     @InjectRepository(Quote) private readonly quotes: Repository<Quote>,
     private readonly ledger: LedgerService,
+    private readonly payroll: PayrollOutlookService,
   ) {}
 
   private async balances(tenantId: string, where: object) {
@@ -122,6 +125,10 @@ export class ReportsService {
     const expenses = lines.filter((l) => l.type === 'EXPENSE');
     const totalIncome = round2(income.reduce((s, l) => s + l.amount, 0));
     const totalExpenses = round2(expenses.reduce((s, l) => s + l.amount, 0));
+    const netProfit = round2(totalIncome - totalExpenses);
+    // Payroll posts on the last day of its month, so a report that ends
+    // before then would show a profit nobody has made.
+    const pendingPayroll = await this.payroll.pending(tenantId, from, to);
     return {
       from: from.toISOString(),
       to: to.toISOString(),
@@ -130,7 +137,11 @@ export class ReportsService {
       expenses,
       totalIncome,
       totalExpenses,
-      netProfit: round2(totalIncome - totalExpenses),
+      netProfit,
+      pendingPayroll,
+      netProfitAfterPending: round2(
+        netProfit - pendingPayroll.reduce((s, p) => s + p.amount, 0),
+      ),
     };
   }
 
@@ -297,8 +308,9 @@ export class ReportsService {
    *
    * Revenue is what was invoiced, net of tax and of credit notes, in base
    * currency. Cost is measured where it can be — a completed work order's
-   * actual cost — and quoted where it cannot, and the report says how much of
-   * each row is measured, because a margin built on estimates is a forecast.
+   * actual cost, and the stock, bills and claims charged to the order — and
+   * quoted where it cannot, and the report says how much of each row is
+   * measured, because a margin built on estimates is a forecast.
    */
   async margins(
     tenantId: string,
@@ -324,22 +336,28 @@ export class ReportsService {
     if (!orders.length) return empty;
 
     const orderIds = orders.map((o) => o.id);
-    const [lines, invoices, workOrders, quotes] = await Promise.all([
-      this.orderLines.find({ where: { tenantId, salesOrderId: In(orderIds) } }),
-      this.invoices.find({
-        where: {
-          tenantId,
-          salesOrderId: In(orderIds),
-          status: Not(InvoiceStatus.CANCELLED),
-        },
-      }),
-      this.workOrders.find({
-        where: { tenantId, salesOrderId: In(orderIds), status: 'COMPLETE' },
-      }),
-      this.quotes.find({
-        where: { tenantId, id: In(orders.map((o) => o.quoteId)) },
-      }),
-    ]);
+    const manager = this.journal.manager;
+    const [lines, invoices, workOrders, quotes, bought, delivered] =
+      await Promise.all([
+        this.orderLines.find({
+          where: { tenantId, salesOrderId: In(orderIds) },
+        }),
+        this.invoices.find({
+          where: {
+            tenantId,
+            salesOrderId: In(orderIds),
+            status: Not(InvoiceStatus.CANCELLED),
+          },
+        }),
+        this.workOrders.find({
+          where: { tenantId, salesOrderId: In(orderIds), status: 'COMPLETE' },
+        }),
+        this.quotes.find({
+          where: { tenantId, id: In(orders.map((o) => o.quoteId)) },
+        }),
+        boughtInCosts(manager, tenantId, orderIds),
+        deliveredStockCosts(manager, tenantId, orderIds),
+      ]);
     const credits = invoices.length
       ? await this.creditNotes.find({
           where: {
@@ -399,19 +417,46 @@ export class ReportsService {
       // its revenue was booked at. Measured costs are in base already.
       const quotedRate = Number(orderInvoices[0]?.fxRate ?? 1) || 1;
 
-      for (const line of orderLines) {
+      const costed = orderLines.map((line) => {
         const item = line.quoteLineId
           ? quoteItems.get(line.quoteLineId)
           : undefined;
+        const jobs = workOrders.filter(
+          (w) => w.salesOrderLineId === line.id && w.actualCost,
+        );
+        const measured = jobs.length
+          ? jobs.reduce((s, w) => s + Number(w.actualCost!.total), 0)
+          : null;
+        return {
+          line,
+          item,
+          jobs,
+          measured,
+          quoted:
+            measured == null
+              ? toBase(Number(item?.cost?.totalCost ?? 0), quotedRate)
+              : 0,
+        };
+      });
+      // Bought-in work and delivered stock are booked against the order, not
+      // a line. A line still standing at its quoted cost already has its own
+      // share of them in that figure, so they first replace it, and only what
+      // is left over is added, spread by line value.
+      const other =
+        (bought.get(order.id)?.counted ?? 0) + (delivered.get(order.id) ?? 0);
+      const quotedTotal = costed.reduce((s, c) => s + c.quoted, 0);
+      const replaced =
+        quotedTotal > 0 ? Math.min(1, Math.max(0, other) / quotedTotal) : 0;
+      const extra = other - replaced * quotedTotal;
+
+      for (const { line, item, jobs, measured, quoted } of costed) {
         // A quick-costed one-off has no template; its lines share one row.
         const oneOff = !item?.templateId && item?.cost?.source === 'QUICK';
         if (by === 'template' && !item?.templateId && !oneOff) continue;
         const share = orderNet > 0 ? Number(line.lineTotal) / orderNet : 0;
-        const wo = workOrders.find((w) => w.salesOrderLineId === line.id);
-        const measuredCost = wo?.actualCost?.total ?? null;
-        const cost =
-          measuredCost ??
-          toBase(Number(item?.cost?.totalCost ?? 0), quotedRate);
+        const extraCost =
+          extra * (orderNet > 0 ? share : 1 / orderLines.length);
+        const cost = (measured ?? quoted) + extraCost;
 
         const g =
           by === 'customer'
@@ -429,10 +474,12 @@ export class ReportsService {
                 );
         g.revenue = round2(g.revenue + revenue * share);
         g.cost = round2(g.cost + cost);
-        if (measuredCost != null)
-          g.measured = round2(g.measured + measuredCost);
+        g.measured = round2(
+          g.measured + (measured ?? quoted * replaced) + extraCost,
+        );
         g.provisional = round2(
-          g.provisional + (wo?.labourSplit?.provisional ?? 0),
+          g.provisional +
+            jobs.reduce((s, w) => s + (w.labourSplit?.provisional ?? 0), 0),
         );
         g.orderIds.add(order.id);
       }

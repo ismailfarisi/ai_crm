@@ -36,7 +36,7 @@ beforeEach(() => {
   saveSettings.mockReset();
   updateScheme.mockReset().mockResolvedValue(undefined);
   deleteScheme.mockReset().mockResolvedValue(undefined);
-  settings = { wpsEnabled: false, employerIdType: null, employerId: null, payerRoutingCode: null, annualLeaveDays: 30, monthlyStandardHours: 208 };
+  settings = { wpsEnabled: false, employerIdType: null, employerId: null, payerRoutingCode: null, annualLeaveDays: 30, monthlyStandardHours: 208, weeklyRestDay: 0 };
   schemes = [scheme({}), scheme({ id: 's2', name: 'Assigned fund', assignedCount: 3, isActive: true })];
   HTMLDialogElement.prototype.showModal ||= function (this: HTMLDialogElement) {
     this.open = true;
@@ -118,6 +118,21 @@ describe('PayrollSettingsView', () => {
     fireEvent.submit(screen.getByTestId('payroll-settings-form'));
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
     expect(saveSettings.mock.calls[0][0]).toMatchObject({ monthlyStandardHours: 200 });
+  });
+
+  it('saves the weekly rest day, and none', async () => {
+    granted.add('payroll:manage');
+    render(<PayrollSettingsView />);
+    const day = await screen.findByLabelText('Weekly rest day');
+    expect(day).toHaveValue('0');
+    fireEvent.change(day, { target: { value: '5' } });
+    fireEvent.submit(screen.getByTestId('payroll-settings-form'));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
+    expect(saveSettings.mock.calls[0][0]).toMatchObject({ weeklyRestDay: 5 });
+    fireEvent.change(day, { target: { value: '' } });
+    fireEvent.submit(screen.getByTestId('payroll-settings-form'));
+    await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
+    expect(saveSettings.mock.calls[1][0]).toMatchObject({ weeklyRestDay: null });
   });
 
   it('treats a cleared standard hours field as a validation error, not a reset to 0 or 208', async () => {

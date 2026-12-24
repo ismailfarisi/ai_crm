@@ -5,10 +5,17 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { QueryFailedError, type DataSource, type EntityManager } from 'typeorm';
+import {
+  Between,
+  QueryFailedError,
+  type DataSource,
+  type EntityManager,
+} from 'typeorm';
 import {
   computeLine,
   daysEmployed,
+  DEFAULT_WEEKLY_REST_DAY,
+  overtimeFromTimesheets,
   packageGross,
   pensionContribution,
   periodBounds,
@@ -24,10 +31,12 @@ import {
   allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
+import { TimesheetEntry } from '../job-costing/entities/timesheet-entry.entity';
 import { Organization } from '../organizations/entities/organization.entity';
 import { Employee } from './entities/employee.entity';
 import type { SalaryPackage } from './entities/salary-package.entity';
 import { PayrollRun, PayrollRunLine } from './entities/payroll-run.entity';
+import { PayrollSettings } from './entities/payroll-settings.entity';
 import { EmployeesService } from './employees.service';
 import { AdvancesService } from './advances.service';
 import { GratuityService } from './gratuity.service';
@@ -54,6 +63,8 @@ const REFRESHED_COLUMNS = [
   'gross',
   'daysEmployed',
   'daysInMonth',
+  'overtimeHours',
+  'overtimeHoursPremium',
   'unpaidLeaveDays',
   'halfPayDays',
   'annualLeaveDays',
@@ -87,6 +98,12 @@ const LEAVE_COLUMNS = [
 ] as const satisfies readonly (keyof PayrollRunLine)[];
 
 const LEAVE_INPUT_KEYS = ['unpaidLeaveDays', 'halfPayDays'] as const;
+
+const OVERTIME_COLUMNS = [
+  'overtimeHours',
+  'overtimeHoursPremium',
+  'overtimeOverridden',
+] as const satisfies readonly (keyof PayrollRunLine)[];
 
 const PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -162,6 +179,7 @@ function toLineDto(l: PayrollRunLine): PayrollRunLineDto {
     annualLeaveDays: l.annualLeaveDays ?? 0,
     leaveDaysInPeriod: l.leaveDaysInPeriod ?? 0,
     leaveOverridden: l.leaveOverridden ?? false,
+    overtimeOverridden: l.overtimeOverridden ?? false,
     advanceRecovery: l.advanceRecovery,
     otherDeductionAmount: l.otherDeductionAmount,
     otherDeductionLabel: l.otherDeductionLabel,
@@ -346,6 +364,18 @@ export class PayrollRunsService {
         line.flags = await this.flagsFor(manager, line, employee, run.period);
       }
 
+      // Overtime works the same way, against the timesheets.
+      const overtimeRestored = input.overtimeOverridden === false;
+      if (overtimeRestored) {
+        line.overtimeOverridden = false;
+        await this.fillOvertime(manager, line, run.period);
+      } else if (
+        input.overtimeHours !== undefined ||
+        input.overtimeHoursPremium !== undefined
+      ) {
+        line.overtimeOverridden = true;
+      }
+
       if (line.advanceRecovery > 0) {
         const outstanding = await this.advances.outstanding(
           manager,
@@ -375,6 +405,7 @@ export class PayrollRunsService {
       await this.writeColumns(manager, line, [
         ...typed,
         ...LEAVE_COLUMNS,
+        ...OVERTIME_COLUMNS,
         ...AMOUNT_COLUMNS,
       ]);
 
@@ -551,6 +582,40 @@ export class PayrollRunsService {
     }
     line.annualLeaveDays = pl.annualDays;
     line.leaveDaysInPeriod = pl.leaveDays;
+  }
+
+  /**
+   * Overtime hours on the line from the employee's timesheets for the month.
+   * Hours someone typed on the line are kept.
+   */
+  async fillOvertime(
+    manager: EntityManager,
+    line: PayrollRunLine,
+    period: string,
+  ): Promise<void> {
+    if (line.overtimeOverridden) return;
+    const { first, last } = periodBounds(period);
+    const [entries, settings] = await Promise.all([
+      manager.getRepository(TimesheetEntry).find({
+        where: {
+          tenantId: line.tenantId,
+          employeeId: line.employeeId,
+          workDate: Between(first, last),
+        },
+      }),
+      manager
+        .getRepository(PayrollSettings)
+        .findOne({ where: { tenantId: line.tenantId } }),
+    ]);
+    const got = overtimeFromTimesheets(
+      entries,
+      // Null is a choice (no rest day); no settings row is not.
+      settings?.weeklyRestDay === undefined
+        ? DEFAULT_WEEKLY_REST_DAY
+        : settings.weeklyRestDay,
+    );
+    line.overtimeHours = got.overtimeHours;
+    line.overtimeHoursPremium = got.overtimeHoursPremium;
   }
 
   /**
@@ -835,7 +900,7 @@ export class PayrollRunsService {
 
   /**
    * Everything a draft line takes from the employee, in order: snapshot,
-   * leave from records, pension, flags, then the amounts.
+   * leave from records, overtime from timesheets, pension, flags, then the amounts.
    */
   private async fillFromEmployee(
     manager: EntityManager,
@@ -845,6 +910,7 @@ export class PayrollRunsService {
   ): Promise<void> {
     this.snapshot(line, el, period);
     await this.fillLeave(manager, line, el.employee, period);
+    await this.fillOvertime(manager, line, period);
     await this.applyPension(manager, line, el.employee);
     line.flags = await this.flagsFor(manager, line, el.employee, period);
     this.recalcLine(line);
@@ -877,6 +943,7 @@ export class PayrollRunsService {
       annualLeaveDays: 0,
       leaveDaysInPeriod: 0,
       leaveOverridden: false,
+      overtimeOverridden: false,
       pensionSchemeId: null,
       pensionSchemeName: null,
       pensionBase: 0,

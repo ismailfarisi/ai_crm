@@ -1364,6 +1364,28 @@ What overheads posting and recurring bills leave out, and the choices behind it.
 - **With auto-approve on, only a holder of `bill:approve` can change amount,
   supplier, tax code, category, spreading, interval, start or end date.** Otherwise anyone who can edit a
   schedule could push a different bill through someone else's approval.
+- **The cash forecast counts commitments, not hopes — by design.** Accepted
+  orders less what is invoiced come in on the expected invoice day (the latest
+  open job's due date, else 30 days from the order) plus payment terms.
+  Purchase orders less what is billed go out on the expected date plus the
+  supplier's terms. Approved quotes a customer can still accept show at full
+  value in their own column and never touch the closing balance.
+- **Repeat sales are not forecast — open.** Months past the order book show
+  fixed costs with no income against them, so a falling balance there means
+  "unsold", not "loss".
+- **VAT in the forecast is an estimate — by design.** Paid on the 28th of the
+  month after each return, from VAT booked in the current and previous return
+  plus these commitments. With no VAT return settings it assumes calendar
+  quarters. A return whose due day has passed is taken as paid.
+- **Documents in a currency with no exchange rate are left out of the new
+  forecast columns — by design.** The card names them.
+- **A P&L that stops before payroll posts says so — by design.** Payroll posts
+  on the month's last day, so the report lists it as pending (posted later,
+  draft run, or an estimate from salary packages) with the profit after it.
+  The estimate is gross pay only: no overtime, employer pension, gratuity or
+  leave provision. The Reports screen opens on the end of the current month.
+- **Prepaid bills release on approval — resolved.** The nightly job still
+  releases later months and retries a release that failed.
 - **The cash forecast converts draft bills at their stored rate — open.** That
   rate is 1 until approval, so foreign-currency drafts are mis-stated.
 - **The forecast's opening balance sums cash accounts without currency
@@ -1397,6 +1419,10 @@ What payroll leaves for compliance and job costing, and the choices behind it.
 - **Off-cycle (bonus-only) runs are not supported — open.** One run per month.
 - **Payroll is base-currency only — by design.** Paying from a foreign-currency
   account is refused, because payroll is not FX-converted.
+- **Overtime comes from timesheets — by design.** Hours past 8 in a day, and all
+  hours on the weekly rest day at the premium rate. Typed overtime wins until
+  "Use timesheet hours". Two gaps: night work is not detected, and employees
+  exempt from overtime (managers) have to be cleared by hand.
 - **Payslips are printable pages — open.** No emailing or server-side PDF.
 - **The forecast projects payroll as gross on the 28th for months without a
   run — by design.** It is an estimate; a real run replaces it.
@@ -1547,6 +1573,10 @@ costed from payroll and timesheets; machine time and overhead are not posted.
 - **Machine time and the template overhead % stay management figures in
   `actualCost`; they are not posted — by design.** Neither has a cost the
   ledger can name, so posting them would invent expense.
+- **A crew's shared hours count once for the machine — by design.** Per day, the
+  machine is charged for the longest-working person. Two shifts on one press on
+  the same day are therefore under-counted. Jobs completed before this keep
+  their stored cost until something recomputes them.
 - **Clock entries are dated in UTC — open.** There is no tenant time zone yet,
   so a session that starts between 00:00 and 04:00 in the UAE (UTC+4) is dated
   the previous day. Closing it needs a tenant time zone.
@@ -1672,6 +1702,9 @@ not anyone's actual costs. The picker and the editor both say so. Nothing
 stops a shop quoting from them unchanged; the costing-accuracy review is what
 catches it after a few jobs.
 
+The template follows the shop overhead rate. If the shop never set one, the
+first install sets it to the starter's percentage and marks it a placeholder.
+
 Installing matches materials by SKU, then by name in the same unit, and work
 centres and tooling by name, case-insensitively, preferring an active row over
 an archived one. A match is reused as it is, so a shop's own rates win
@@ -1704,15 +1737,15 @@ months.
   writes `0` into any template that had no overhead key, so no live price moves
   on deploy. Only new templates, and ones switched to "Use the shop rate" in the
   editor, follow the shop rate. The shop rate starts at 0% until the owner sets
-  it.
+  it or a starter template brings a placeholder.
 - **Accepting re-runs the sum on the server — by design.** The browser sends
   only the months and the unticked accounts, never the percentage. The basis
   (months, totals, unticked accounts) is stored with the rate so the screen can
   say where it came from; typing a rate by hand clears it.
-- **Partial months are left out, and three full months are the minimum — by
-  design.** The month the books start in and the current month are skipped, so
-  a new shop sees "not enough history" with the date a suggestion will be
-  ready.
+- **Under three full months the suggestion is an early estimate — by design.**
+  It uses every month so far, part months included, and is marked as one: a
+  bill or payroll not in yet moves it a lot. From three full months on, part
+  months are left out.
 - **Classification is by account role and code range — open.** A custom
   account outside 5xxx/6xxx, or a production salary booked to 6300 without
   payroll labour absorption, is counted as it sits. The owner can untick
@@ -2245,6 +2278,11 @@ API restart mid-download or a provider outage stays failed.
 
 ## Job cost on orders (quoted vs actual, "For job")
 
+- **The margins report counts the same bought-in costs as the job card — by
+  design.** They belong to the order, not a line: they first replace the quoted
+  cost of lines with no finished job, and the rest is spread by line value. An
+  unfinished job still counts at its quoted cost there, and at its cost to date
+  on the card, so the two agree only once the jobs are done.
 - **"For job" is per document, not per line.** A purchase order, a bill with
   no purchase order, or an expense claim goes on one customer order. A mixed
   PO for two jobs has to be split. A bill against a purchase order always

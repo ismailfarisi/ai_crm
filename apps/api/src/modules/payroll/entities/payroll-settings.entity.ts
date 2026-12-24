@@ -61,6 +61,18 @@ export class PayrollSettings {
   })
   monthlyStandardHours: number;
 
+  /**
+   * The weekly rest day, 0 (Sunday) to 6 (CHECK in the migration); null when
+   * there is none. Timesheet hours on it are premium overtime.
+   */
+  @Column({
+    name: 'weekly_rest_day',
+    type: 'smallint',
+    nullable: true,
+    default: 0,
+  })
+  weeklyRestDay: number | null;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
 }
