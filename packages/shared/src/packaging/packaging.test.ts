@@ -259,7 +259,8 @@ describe('the quoting playbook', () => {
     expect(resolveQuotingPlaybook(null)).toEqual(DEFAULT_QUOTING_PLAYBOOK);
     const resolved = resolveQuotingPlaybook({ replyTerms: { payment: 'cash' }, enquiries: { ownAddresses: ['example.com'], slaDays: 3 } });
     expect(resolved.replyTerms).toEqual(QUOTE_REPLY_TERMS);
-    expect(resolved.enquiries).toEqual({ ownAddresses: ['example.com'], slaDays: 3 });
+    // A playbook saved before the switch existed gets it on.
+    expect(resolved.enquiries).toEqual({ ownAddresses: ['example.com'], slaDays: 3, autoDraft: true });
   });
 
   it('the defaults are a valid playbook', () => {

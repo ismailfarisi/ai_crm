@@ -30,7 +30,12 @@ function setup(
     subject?: string;
     body?: string;
     claimed?: boolean;
-    attachments?: { id: string; mimeType: string; sizeBytes: number; filename: string }[];
+    attachments?: {
+      id: string;
+      mimeType: string;
+      sizeBytes: number;
+      filename: string;
+    }[];
     check?: { is_rfq: boolean; confidence: number; reason: string };
     lines?: ReturnType<typeof pricedLine>[];
     customer?: { id: string; companyName: string } | null;
@@ -55,7 +60,9 @@ function setup(
   const dataSource = {
     query: jest.fn(async (sql: string) => {
       if (sql.startsWith('INSERT INTO rfq_intakes')) {
-        return options.claimed === false ? [] : [{ id: 'intake-1', attempts: 1 }];
+        return options.claimed === false
+          ? []
+          : [{ id: 'intake-1', attempts: 1 }];
       }
       if (sql.startsWith('UPDATE rfq_intakes')) {
         return [[{ id: 'intake-1', attempts: 2 }], 1];
@@ -66,9 +73,11 @@ function setup(
   const intakes = { update: jest.fn().mockResolvedValue(undefined) };
   const messages = { findOne: jest.fn().mockResolvedValue(message) };
   const threads = {
-    findOne: jest
-      .fn()
-      .mockResolvedValue({ id: THREAD, tenantId: TENANT, subject: message.subject }),
+    findOne: jest.fn().mockResolvedValue({
+      id: THREAD,
+      tenantId: TENANT,
+      subject: message.subject,
+    }),
   };
   const attachments = {
     find: jest.fn().mockResolvedValue(options.attachments ?? []),
@@ -89,7 +98,11 @@ function setup(
   const ai = {
     isConfigured: jest.fn().mockResolvedValue(options.aiConfigured ?? true),
     generateStructured: jest.fn().mockResolvedValue({
-      data: options.check ?? { is_rfq: true, confidence: 0.9, reason: 'asks for a price' },
+      data: options.check ?? {
+        is_rfq: true,
+        confidence: 0.9,
+        reason: 'asks for a price',
+      },
       model: 'anthropic/claude-haiku-5.5',
       usage: { inputTokens: 1, outputTokens: 1 },
     }),
@@ -188,13 +201,18 @@ const candidate = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const savedStatus = (intakes: { update: Mock }) =>
-  (intakes.update.mock.calls[0][1] as { status: RfqIntakeStatus; reason: string | null });
+  intakes.update.mock.calls[0][1] as {
+    status: RfqIntakeStatus;
+    reason: string | null;
+  };
 
 describe('RfqInboxService', () => {
   it('drafts a quote from a plain RFQ email and tells the people who look after quotes', async () => {
     const t = setup({ customer: { id: 'cust-1', companyName: 'Client LLC' } });
 
-    await expect(t.service.handle(candidate())).resolves.toBe(RfqIntakeStatus.DRAFTED);
+    await expect(t.service.handle(candidate())).resolves.toBe(
+      RfqIntakeStatus.DRAFTED,
+    );
 
     // The words already say it is a request for a price: no AI check.
     expect(t.ai.generateStructured).not.toHaveBeenCalled();
@@ -221,11 +239,18 @@ describe('RfqInboxService', () => {
       }),
     );
     expect(t.audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ origin: 'AI_DRAFTED', channel: 'EMAIL', subjectId: 'quote-1' }),
+      expect.objectContaining({
+        origin: 'AI_DRAFTED',
+        channel: 'EMAIL',
+        subjectId: 'quote-1',
+      }),
     );
     expect(t.intakes.update).toHaveBeenCalledWith(
       { id: 'intake-1', tenantId: TENANT },
-      expect.objectContaining({ status: RfqIntakeStatus.DRAFTED, quoteId: 'quote-1' }),
+      expect.objectContaining({
+        status: RfqIntakeStatus.DRAFTED,
+        quoteId: 'quote-1',
+      }),
     );
   });
 
@@ -262,7 +287,11 @@ describe('RfqInboxService', () => {
     const t = setup({
       subject: 'Hello',
       body: 'Our new catalogue is attached for your reference.',
-      check: { is_rfq: false, confidence: 0.95, reason: 'a supplier catalogue' },
+      check: {
+        is_rfq: false,
+        confidence: 0.95,
+        reason: 'a supplier catalogue',
+      },
     });
     await t.service.handle(candidate());
     expect(t.ai.generateStructured).toHaveBeenCalledWith(
@@ -288,9 +317,13 @@ describe('RfqInboxService', () => {
   });
 
   it('drafts from an Arabic request once the AI check agrees', async () => {
-    const t = setup({ subject: 'طلب', body: 'نرجو إرسال عرض سعر لعدد ٥٠٠ علبة' });
+    const t = setup({
+      subject: 'طلب',
+      body: 'نرجو إرسال عرض سعر لعدد ٥٠٠ علبة',
+    });
     await t.service.handle(candidate());
-    const text = t.ai.generateStructured.mock.calls[0][1].messages[0].content as string;
+    const text = t.ai.generateStructured.mock.calls[0][1].messages[0]
+      .content as string;
     expect(text).toContain('Arabic words for a price');
     expect(savedStatus(t.intakes).status).toBe(RfqIntakeStatus.DRAFTED);
   });
@@ -298,14 +331,25 @@ describe('RfqInboxService', () => {
   it('reads an attached PDF with the request', async () => {
     const t = setup({
       attachments: [
-        { id: 'att-1', mimeType: 'application/pdf', sizeBytes: 2048, filename: 'rfq.pdf' },
+        {
+          id: 'att-1',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+          filename: 'rfq.pdf',
+        },
       ],
     });
     await t.service.handle(candidate());
-    expect(t.email.fetchAttachmentForSystem).toHaveBeenCalledWith(TENANT, 'att-1');
+    expect(t.email.fetchAttachmentForSystem).toHaveBeenCalledWith(
+      TENANT,
+      'att-1',
+    );
     expect(t.rfqCosting.draftFromDocument).toHaveBeenCalledWith(
       TENANT,
-      expect.objectContaining({ type: 'document', mimeType: 'application/pdf' }),
+      expect.objectContaining({
+        type: 'document',
+        mimeType: 'application/pdf',
+      }),
       expect.stringContaining('rigid boxes'),
     );
     expect(t.rfqCosting.draftFromText).not.toHaveBeenCalled();
@@ -314,7 +358,12 @@ describe('RfqInboxService', () => {
   it('does not send a file that is too big', async () => {
     const t = setup({
       attachments: [
-        { id: 'att-1', mimeType: 'application/pdf', sizeBytes: 9 * 1024 * 1024, filename: 'big.pdf' },
+        {
+          id: 'att-1',
+          mimeType: 'application/pdf',
+          sizeBytes: 9 * 1024 * 1024,
+          filename: 'big.pdf',
+        },
       ],
     });
     await t.service.handle(candidate());
@@ -366,7 +415,9 @@ describe('RfqInboxService', () => {
         : [],
     );
     t.rfqCosting.draftFromText.mockRejectedValue(new Error('timeout'));
-    await t.service.handle(candidate({ intake_id: 'intake-1', attempts: MAX_ATTEMPTS - 1 }));
+    await t.service.handle(
+      candidate({ intake_id: 'intake-1', attempts: MAX_ATTEMPTS - 1 }),
+    );
     expect(savedStatus(t.intakes).reason).toBe('timeout');
   });
 
@@ -374,10 +425,13 @@ describe('RfqInboxService', () => {
     const t = setup();
     t.dataSource.query.mockImplementation(async (sql: string) => {
       if (sql.startsWith('SELECT')) return [candidate()];
-      if (sql.startsWith('INSERT INTO rfq_intakes')) return [{ id: 'intake-1', attempts: 1 }];
+      if (sql.startsWith('INSERT INTO rfq_intakes'))
+        return [{ id: 'intake-1', attempts: 1 }];
       return [];
     });
-    await expect(t.service.sweep(new Date('2026-12-24T09:00:00Z'))).resolves.toBe(1);
+    await expect(
+      t.service.sweep(new Date('2026-12-24T09:00:00Z')),
+    ).resolves.toBe(1);
     const select = t.dataSource.query.mock.calls[0];
     expect(select[0]).toContain("t.folder = 'INBOX'");
     expect(select[1][0]).toEqual(new Date('2026-12-22T09:00:00Z'));
@@ -393,7 +447,14 @@ describe('RfqInboxService', () => {
       subtotalAmount: 8500,
       totalAmount: 8925,
       items: [
-        { id: 'l1', type: 'product', description: 'Rigid box gold foil', quantity: 1000, unitPrice: 8.5, subtotal: 8500 },
+        {
+          id: 'l1',
+          type: 'product',
+          description: 'Rigid box gold foil',
+          quantity: 1000,
+          unitPrice: 8.5,
+          subtotal: 8500,
+        },
       ],
     };
     const reading = (overrides: Record<string, unknown> = {}) => ({
@@ -403,7 +464,14 @@ describe('RfqInboxService', () => {
       customer_name: 'Client LLC',
       quote_number: 'QT-2026-0007',
       currency: 'AED',
-      lines: [{ description: 'Rigid box gold foil', quantity: 1000, unit_price: 8.5, line_total: 8500 }],
+      lines: [
+        {
+          description: 'Rigid box gold foil',
+          quantity: 1000,
+          unit_price: 8.5,
+          line_total: 8500,
+        },
+      ],
       subtotal: 8500,
       tax: 425,
       total: 8925,
@@ -414,7 +482,12 @@ describe('RfqInboxService', () => {
     const poMail = {
       subject: 'PO-5512 for your quotation QT-2026-0007',
       body: 'Please find our purchase order attached against your quotation.',
-      check: { is_rfq: false, is_purchase_order: true, confidence: 0.9, reason: 'a PO' } as never,
+      check: {
+        is_rfq: false,
+        is_purchase_order: true,
+        confidence: 0.9,
+        reason: 'a PO',
+      } as never,
     };
 
     it('checks the PO against its quote and asks YES to raise the order', async () => {
@@ -424,7 +497,10 @@ describe('RfqInboxService', () => {
       // RFQ-like words, but the PO words send it to the AI check first.
       expect(t.ai.generateStructured).toHaveBeenCalled();
       expect(t.quotes.createQuote).not.toHaveBeenCalled();
-      expect(t.quotes.findQuoteByNumber).toHaveBeenCalledWith(TENANT, 'QT-2026-0007');
+      expect(t.quotes.findQuoteByNumber).toHaveBeenCalledWith(
+        TENANT,
+        'QT-2026-0007',
+      );
       const [, perms, notice, prompt] = t.notices.notify.mock.calls[0];
       expect(perms).toEqual([PERMISSIONS.SALES_ORDER_UPDATE]);
       expect(notice).toMatchObject({
@@ -449,14 +525,24 @@ describe('RfqInboxService', () => {
       const t = setup({
         ...poMail,
         poReading: reading({
-          lines: [{ description: 'Rigid box gold foil', quantity: 1200, unit_price: 8.5, line_total: 10200 }],
+          lines: [
+            {
+              description: 'Rigid box gold foil',
+              quantity: 1200,
+              unit_price: 8.5,
+              line_total: 10200,
+            },
+          ],
           subtotal: 10200,
           total: 10710,
         }),
         quote,
       });
       await t.service.handle(candidate());
-      const notice = t.notices.notify.mock.calls[0][2] as { title: string; body: string };
+      const notice = t.notices.notify.mock.calls[0][2] as {
+        title: string;
+        body: string;
+      };
       expect(notice.title).toContain('differs from quote');
       expect(notice.body).toContain('the PO orders 1200; the quote has 1000');
     });
@@ -475,18 +561,28 @@ describe('RfqInboxService', () => {
     });
 
     it('says so when no open quote fits', async () => {
-      const t = setup({ ...poMail, poReading: reading({ quote_number: null }), quote: null });
+      const t = setup({
+        ...poMail,
+        poReading: reading({ quote_number: null }),
+        quote: null,
+      });
       await t.service.handle(candidate());
       const [, , notice, prompt] = t.notices.notify.mock.calls[0];
       expect(prompt).toBeUndefined();
-      expect((notice as { title: string }).title).toContain('no open quote found');
+      expect((notice as { title: string }).title).toContain(
+        'no open quote found',
+      );
       expect(savedStatus(t.intakes).status).toBe(RfqIntakeStatus.PO_CHECKED);
     });
 
     it('reads a PO typed into the email when nothing is attached', async () => {
       const t = setup({ ...poMail, poReading: reading(), quote });
       await t.service.handle(candidate());
-      expect(t.poReader.read).toHaveBeenCalledWith(TENANT, null, expect.stringContaining('purchase order'));
+      expect(t.poReader.read).toHaveBeenCalledWith(
+        TENANT,
+        null,
+        expect.stringContaining('purchase order'),
+      );
     });
   });
 });

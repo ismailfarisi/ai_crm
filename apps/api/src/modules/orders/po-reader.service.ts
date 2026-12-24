@@ -39,7 +39,12 @@ export function poFileContent(
 ): AiDocumentContent | AiImageContent {
   const base64 = data.toString('base64');
   if (mimeType === 'application/pdf') {
-    return { type: 'document', mimeType: 'application/pdf', data: base64, filename };
+    return {
+      type: 'document',
+      mimeType: 'application/pdf',
+      data: base64,
+      filename,
+    };
   }
   return {
     type: 'image',
@@ -64,7 +69,9 @@ export function quoteForPoCheck(quote: Quote): PoCheckQuote {
         description: String(item.description ?? ''),
         quantity,
         // What the customer pays for one, after the line's discount.
-        unitPrice: quantity ? quoteLineSubtotal(item) / quantity : Number(item.unitPrice) || 0,
+        unitPrice: quantity
+          ? quoteLineSubtotal(item) / quantity
+          : Number(item.unitPrice) || 0,
       };
     }),
   };
@@ -104,7 +111,7 @@ export class PoReaderService {
             ],
           },
         ],
-        jsonSchema: PO_READING_JSON_SCHEMA as unknown as Record<string, unknown>,
+        jsonSchema: PO_READING_JSON_SCHEMA,
         schemaName: 'purchase_order',
         maxTokens: 8000,
         effort: 'low',
@@ -112,6 +119,9 @@ export class PoReaderService {
       { organizationId: tenantId, userId },
     );
     const parsed = poReadingSchema.safeParse(response.data);
-    return { reading: parsed.success ? parsed.data : null, model: response.model };
+    return {
+      reading: parsed.success ? parsed.data : null,
+      model: response.model,
+    };
   }
 }

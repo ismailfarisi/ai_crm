@@ -49,25 +49,40 @@ function setup(options: { live?: boolean; identities?: number } = {}) {
   };
   const channels = { sendMessage: jest.fn().mockResolvedValue(undefined) };
   const config = { get: jest.fn().mockReturnValue('https://app.example.com') };
-  const service = new StaffNoticeService(dataSource as never, channels as never, config as never);
+  const service = new StaffNoticeService(
+    dataSource as never,
+    channels as never,
+    config as never,
+  );
   return { service, dataSource, channels, queries };
 }
 
 describe('StaffNoticeService', () => {
   beforeEach(() => {
     jest.mocked(approvalRecipients).mockResolvedValue(['u1', 'u2']);
-    jest.mocked(effectivePreferences).mockReturnValue({ approvalChannels: ['IN_APP', 'CHAT'] } as never);
+    jest
+      .mocked(effectivePreferences)
+      .mockReturnValue({ approvalChannels: ['IN_APP', 'CHAT'] } as never);
     jest.mocked(quietUntil).mockReturnValue(null);
   });
 
   it('writes a bell item for everyone who can act, and a chat message with the YES prompt', async () => {
     const t = setup();
-    const result = await t.service.notify(TENANT, ['invoice:manage' as never], notice, prompt);
+    const result = await t.service.notify(
+      TENANT,
+      ['invoice:manage'],
+      notice,
+      prompt,
+    );
 
     expect(result).toEqual({ bell: 2, chat: 2 });
-    const bells = t.queries.filter((q) => q.sql.includes('INSERT INTO "notifications"'));
+    const bells = t.queries.filter((q) =>
+      q.sql.includes('INSERT INTO "notifications"'),
+    );
     expect(bells.map((b) => b.params[1])).toEqual(['u1', 'u2']);
-    const opened = t.queries.filter((q) => q.sql.includes('INSERT INTO "channel_conversations"'));
+    const opened = t.queries.filter((q) =>
+      q.sql.includes('INSERT INTO "channel_conversations"'),
+    );
     expect(opened).toHaveLength(2);
     expect(opened[0].params[4]).toBe('chaser.send');
     expect(JSON.parse(opened[0].params[5] as string)).toEqual({
@@ -83,30 +98,50 @@ describe('StaffNoticeService', () => {
   it('does not ask YES of someone in the middle of another command', async () => {
     const t = setup({ live: true });
     await t.service.notify(TENANT, [], notice, prompt);
-    expect(t.queries.some((q) => q.sql.includes('INSERT INTO "channel_conversations"'))).toBe(false);
-    expect(t.channels.sendMessage.mock.calls[0][2].body).not.toContain('Reply YES');
+    expect(
+      t.queries.some((q) =>
+        q.sql.includes('INSERT INTO "channel_conversations"'),
+      ),
+    ).toBe(false);
+    expect(t.channels.sendMessage.mock.calls[0][2].body).not.toContain(
+      'Reply YES',
+    );
   });
 
   it('keeps to the bell for people who chose no chat, or are in quiet hours', async () => {
-    jest.mocked(effectivePreferences).mockReturnValue({ approvalChannels: ['IN_APP'] } as never);
+    jest
+      .mocked(effectivePreferences)
+      .mockReturnValue({ approvalChannels: ['IN_APP'] } as never);
     const off = setup();
-    await expect(off.service.notify(TENANT, [], notice, prompt)).resolves.toEqual({ bell: 2, chat: 0 });
+    await expect(
+      off.service.notify(TENANT, [], notice, prompt),
+    ).resolves.toEqual({ bell: 2, chat: 0 });
 
-    jest.mocked(effectivePreferences).mockReturnValue({ approvalChannels: ['CHAT'] } as never);
-    jest.mocked(quietUntil).mockReturnValue(new Date() as never);
+    jest
+      .mocked(effectivePreferences)
+      .mockReturnValue({ approvalChannels: ['CHAT'] } as never);
+    jest.mocked(quietUntil).mockReturnValue(new Date());
     const quiet = setup();
-    await expect(quiet.service.notify(TENANT, [], notice, prompt)).resolves.toEqual({ bell: 2, chat: 0 });
+    await expect(
+      quiet.service.notify(TENANT, [], notice, prompt),
+    ).resolves.toEqual({ bell: 2, chat: 0 });
     expect(quiet.channels.sendMessage).not.toHaveBeenCalled();
   });
 
   it('never fails the work that called it', async () => {
     jest.mocked(approvalRecipients).mockRejectedValue(new Error('db down'));
     const t = setup();
-    await expect(t.service.notify(TENANT, [], notice)).resolves.toEqual({ bell: 0, chat: 0 });
+    await expect(t.service.notify(TENANT, [], notice)).resolves.toEqual({
+      bell: 0,
+      chat: 0,
+    });
 
     jest.mocked(approvalRecipients).mockResolvedValue(['u1']);
     const failing = setup();
     failing.channels.sendMessage.mockRejectedValue(new Error('whatsapp down'));
-    await expect(failing.service.notify(TENANT, [], notice)).resolves.toEqual({ bell: 1, chat: 0 });
+    await expect(failing.service.notify(TENANT, [], notice)).resolves.toEqual({
+      bell: 1,
+      chat: 0,
+    });
   });
 });

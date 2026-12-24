@@ -31,7 +31,9 @@ export class RfqIntakes1792660000000 implements MigrationInterface {
     await queryRunner.query(
       `ALTER TABLE "rfq_intakes" ENABLE ROW LEVEL SECURITY`,
     );
-    await queryRunner.query(`ALTER TABLE "rfq_intakes" FORCE ROW LEVEL SECURITY`);
+    await queryRunner.query(
+      `ALTER TABLE "rfq_intakes" FORCE ROW LEVEL SECURITY`,
+    );
     await queryRunner.query(
       `CREATE POLICY tenant_isolation_policy ON "rfq_intakes" FOR ALL ` +
         `USING (current_setting('app.bypass_rls', true) = 'on' OR "tenant_id" = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) ` +

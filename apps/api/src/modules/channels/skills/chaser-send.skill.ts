@@ -16,7 +16,11 @@ export const CHASER_SENDER = 'CHASER_SENDER';
 
 export interface ChaserSender {
   /** Sends one drafted follow-up, re-checking that it still should go. */
-  send(tenantId: string, chaserId: string, userId: string): Promise<SkillOutcome>;
+  send(
+    tenantId: string,
+    chaserId: string,
+    userId: string,
+  ): Promise<SkillOutcome>;
   /** The permission sending that follow-up needs, or null when it is gone. */
   permissionFor(tenantId: string, chaserId: string): Promise<Permission | null>;
 }
@@ -45,7 +49,11 @@ export class ChaserSendSkill implements ChannelSkill<ResolvedChaserSend> {
   // Seeing quotes is the least anyone answering a quote follow-up has; the
   // sender checks the permission for the follow-up's own kind before it goes.
   readonly requiredPermissions = [PERMISSIONS.QUOTE_READ];
-  readonly jsonSchema = { type: 'object', properties: {}, additionalProperties: false };
+  readonly jsonSchema = {
+    type: 'object',
+    properties: {},
+    additionalProperties: false,
+  };
   readonly slotSchema = slotSchema;
   readonly promptVersion = 'chaser-send/1';
   readonly isMutating = true;
@@ -74,9 +82,14 @@ export class ChaserSendSkill implements ChannelSkill<ResolvedChaserSend> {
     if (!sender) {
       throw new Error('Follow-ups cannot be sent from here.');
     }
-    const needed = await sender.permissionFor(ctx.organizationId, resolved.chaserId);
+    const needed = await sender.permissionFor(
+      ctx.organizationId,
+      resolved.chaserId,
+    );
     if (!needed) {
-      return { reply: 'That follow-up is no longer there, so nothing was sent.' };
+      return {
+        reply: 'That follow-up is no longer there, so nothing was sent.',
+      };
     }
     if (!ctx.permissions.includes(needed)) {
       return { reply: 'You do not have permission to send that follow-up.' };

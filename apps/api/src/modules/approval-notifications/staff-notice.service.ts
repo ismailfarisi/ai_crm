@@ -71,7 +71,11 @@ export class StaffNoticeService {
     const result = { bell: 0, chat: 0 };
     let recipients: string[];
     try {
-      recipients = await approvalRecipients(this.dataSource.manager, tenantId, permissions);
+      recipients = await approvalRecipients(
+        this.dataSource.manager,
+        tenantId,
+        permissions,
+      );
     } catch (err) {
       this.logger.warn(`Could not find who to tell: ${message(err)}`);
       return result;
@@ -94,7 +98,8 @@ export class StaffNoticeService {
           ],
         );
         result.bell++;
-        if (await this.sendChat(tenantId, userId, notice, prompt)) result.chat++;
+        if (await this.sendChat(tenantId, userId, notice, prompt))
+          result.chat++;
       } catch (err) {
         this.logger.warn(`Could not tell user ${userId}: ${message(err)}`);
       }
@@ -112,19 +117,23 @@ export class StaffNoticeService {
     if (!prefs.approvalChannels.includes('CHAT')) return false;
     if (quietUntil(prefs, new Date())) return false;
 
-    const identities: Array<{ provider: ChannelProviderType; identifier: string }> =
-      await this.dataSource.query(
-        `SELECT i."provider", i."identifier"
+    const identities: Array<{
+      provider: ChannelProviderType;
+      identifier: string;
+    }> = await this.dataSource.query(
+      `SELECT i."provider", i."identifier"
            FROM "staff_channel_identities" i
            JOIN "channel_configs" c
              ON c."organizationId" = i."organizationId" AND c."provider"::text = i."provider"::text
           WHERE i."organizationId" = $1 AND i."userId" = $2
             AND i."provider"::text = ANY($3::text[]) AND c."isEnabled"`,
-        [tenantId, userId, CHAT_PROVIDERS],
-      );
+      [tenantId, userId, CHAT_PROVIDERS],
+    );
     let sent = false;
     for (const identity of identities) {
-      const asking = prompt ? await this.openPrompt(tenantId, userId, identity, notice, prompt) : false;
+      const asking = prompt
+        ? await this.openPrompt(tenantId, userId, identity, notice, prompt)
+        : false;
       const lines = [notice.title];
       if (notice.body) lines.push(notice.body);
       if (asking) lines.push(prompt!.ask);
@@ -169,7 +178,10 @@ export class StaffNoticeService {
         identity.provider,
         identity.identifier,
         prompt.skillName,
-        JSON.stringify({ _resolved: prompt.resolved, [NOTICE_PROMPT_SLOT]: true }),
+        JSON.stringify({
+          _resolved: prompt.resolved,
+          [NOTICE_PROMPT_SLOT]: true,
+        }),
         notice.title.slice(0, 500),
         new Date(Date.now() + PROMPT_TTL_MS),
       ],

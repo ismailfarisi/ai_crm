@@ -30,8 +30,12 @@ export class AiChasers1792670000000 implements MigrationInterface {
     await queryRunner.query(
       `CREATE UNIQUE INDEX "uq_ai_chasers_subject_stage" ON "ai_chasers" ("tenant_id", "subject_type", "subject_id", "stage")`,
     );
-    await queryRunner.query(`ALTER TABLE "ai_chasers" ENABLE ROW LEVEL SECURITY`);
-    await queryRunner.query(`ALTER TABLE "ai_chasers" FORCE ROW LEVEL SECURITY`);
+    await queryRunner.query(
+      `ALTER TABLE "ai_chasers" ENABLE ROW LEVEL SECURITY`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "ai_chasers" FORCE ROW LEVEL SECURITY`,
+    );
     await queryRunner.query(
       `CREATE POLICY tenant_isolation_policy ON "ai_chasers" FOR ALL ` +
         `USING (current_setting('app.bypass_rls', true) = 'on' OR "tenant_id" = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid) ` +

@@ -275,8 +275,8 @@ export class RfqInboxService {
     candidate: Candidate,
   ): Promise<{ id: string; attempts: number } | null> {
     if (!candidate.intake_id) {
-      const rows: { id: string; attempts: number }[] = await this.dataSource
-        .query(
+      const rows: { id: string; attempts: number }[] =
+        await this.dataSource.query(
           `INSERT INTO rfq_intakes (tenant_id, email_thread_id, email_message_id, status, attempts) ` +
             `VALUES ($1, $2, $3, 'PENDING', 1) ` +
             `ON CONFLICT (tenant_id, email_thread_id) DO NOTHING ` +
@@ -285,19 +285,18 @@ export class RfqInboxService {
         );
       return rows[0] ?? null;
     }
-    const [rows] = (await this.dataSource.query(
+    const [rows] = await this.dataSource.query<
+      [{ id: string; attempts: number }[], number]
+    >(
       `UPDATE rfq_intakes SET status = 'PENDING', attempts = attempts + 1, updated_at = now() ` +
         `WHERE id = $1 AND tenant_id = $2 AND attempts = $3 ` +
         `RETURNING id, attempts`,
       [candidate.intake_id, candidate.tenant_id, candidate.attempts ?? 0],
-    )) as [{ id: string; attempts: number }[], number];
+    );
     return rows?.[0] ?? null;
   }
 
-  private async read(
-    tenantId: string,
-    candidate: Candidate,
-  ): Promise<Outcome> {
+  private async read(tenantId: string, candidate: Candidate): Promise<Outcome> {
     const playbook = await this.playbooks.get(tenantId);
     if (!playbook.enquiries.autoDraft) {
       return { status: RfqIntakeStatus.SKIPPED, reason: 'switched off' };
@@ -319,7 +318,10 @@ export class RfqInboxService {
     const ownAddresses = await this.ownAddresses(tenantId, playbook);
     const sender = message.fromEmail.toLowerCase();
     if (isOwnAddress(sender, ownAddresses) || AUTOMATED_SENDER.test(sender)) {
-      return { status: RfqIntakeStatus.NOT_RFQ, reason: 'sent by the shop or a system' };
+      return {
+        status: RfqIntakeStatus.NOT_RFQ,
+        reason: 'sent by the shop or a system',
+      };
     }
 
     const file = await this.firstReadableFile(tenantId, message);
@@ -352,9 +354,19 @@ export class RfqInboxService {
         check.result.is_purchase_order &&
         check.result.confidence >= RFQ_CHECK_MIN_CONFIDENCE
       ) {
-        return this.checkPurchaseOrder(tenantId, message, subject, body, file, model);
+        return this.checkPurchaseOrder(
+          tenantId,
+          message,
+          subject,
+          body,
+          file,
+          model,
+        );
       }
-      if (!check.result.is_rfq || check.result.confidence < RFQ_CHECK_MIN_CONFIDENCE) {
+      if (
+        !check.result.is_rfq ||
+        check.result.confidence < RFQ_CHECK_MIN_CONFIDENCE
+      ) {
         return {
           status: RfqIntakeStatus.NOT_RFQ,
           reason: check.result.reason,
@@ -383,7 +395,10 @@ export class RfqInboxService {
     const quote = await this.quotes.createQuote(
       tenantId,
       {
-        title: (subject || `Request from ${message.fromName || sender}`).slice(0, 200),
+        title: (subject || `Request from ${message.fromName || sender}`).slice(
+          0,
+          200,
+        ),
         ...(customer ? { customerId: customer.id } : {}),
         customerName: customer?.companyName || message.fromName || sender,
         customerEmail: sender,
@@ -398,7 +413,11 @@ export class RfqInboxService {
       action: 'rfq_inbox.draft',
       subjectType: 'QUOTE',
       subjectId: quote.id,
-      summary: `Drafted ${quote.quoteNumber} from an email from ${sender}`.slice(0, 200),
+      summary:
+        `Drafted ${quote.quoteNumber} from an email from ${sender}`.slice(
+          0,
+          200,
+        ),
       after: { emailThreadId: thread.id, emailMessageId: message.id },
       origin: 'AI_DRAFTED',
       channel: 'EMAIL',
@@ -459,13 +478,19 @@ export class RfqInboxService {
         title: `${poRef} from ${from}: no open quote found`,
         body:
           `It came by email ("${subject.slice(0, 120)}")` +
-          (reading.total != null ? `, total ${reading.total} ${reading.currency ?? ''}`.trimEnd() : '') +
+          (reading.total != null
+            ? `, total ${reading.total} ${reading.currency ?? ''}`.trimEnd()
+            : '') +
           '. Find the quote it answers, or send it on the staff chat to raise a new one.',
         link: null,
         entityType: 'EMAIL_MESSAGE',
         entityId: message.id,
       });
-      return { status: RfqIntakeStatus.PO_CHECKED, reason: 'no open quote found', model };
+      return {
+        status: RfqIntakeStatus.PO_CHECKED,
+        reason: 'no open quote found',
+        model,
+      };
     }
 
     const differences = comparePoToQuote(reading, quoteForPoCheck(quote)).map(
@@ -502,8 +527,12 @@ export class RfqInboxService {
           (differences.length
             ? differences.map((d) => `• ${d}`).join('\n')
             : 'Same lines, quantities, prices and total.') +
-          (reading.delivery_date ? `\nDelivery asked for: ${reading.delivery_date}.` : '') +
-          (open ? '' : `\nQuote ${resolved.quoteNumber} is no longer open, so nothing was raised.`),
+          (reading.delivery_date
+            ? `\nDelivery asked for: ${reading.delivery_date}.`
+            : '') +
+          (open
+            ? ''
+            : `\nQuote ${resolved.quoteNumber} is no longer open, so nothing was raised.`),
         link: `/quotes/${quote.id}`,
         entityType: 'QUOTE',
         entityId: quote.id,
@@ -522,7 +551,11 @@ export class RfqInboxService {
       action: 'rfq_inbox.po_checked',
       subjectType: 'QUOTE',
       subjectId: quote.id,
-      summary: `${poRef} from ${sender} checked against ${resolved.quoteNumber}: ${differences.length} difference(s)`.slice(0, 200),
+      summary:
+        `${poRef} from ${sender} checked against ${resolved.quoteNumber}: ${differences.length} difference(s)`.slice(
+          0,
+          200,
+        ),
       after: { emailMessageId: message.id, differences },
       origin: 'AI_ASSISTED',
       channel: 'EMAIL',
@@ -533,7 +566,9 @@ export class RfqInboxService {
     return {
       status: RfqIntakeStatus.PO_CHECKED,
       quoteId: quote.id,
-      reason: differences.length ? `${differences.length} difference(s)` : 'matches the quote',
+      reason: differences.length
+        ? `${differences.length} difference(s)`
+        : 'matches the quote',
       model,
     };
   }
@@ -541,11 +576,18 @@ export class RfqInboxService {
   /** The quote a PO answers: by the number it quotes, else the customer's one open quote. */
   private async quoteForPo(tenantId: string, reading: PoReading) {
     if (reading.quote_number) {
-      const byNumber = await this.quotes.findQuoteByNumber(tenantId, reading.quote_number);
+      const byNumber = await this.quotes.findQuoteByNumber(
+        tenantId,
+        reading.quote_number,
+      );
       if (byNumber) return byNumber;
     }
     if (reading.customer_name) {
-      const open = await this.quotes.findOpenQuotesForCustomer(tenantId, reading.customer_name, 2);
+      const open = await this.quotes.findOpenQuotesForCustomer(
+        tenantId,
+        reading.customer_name,
+        2,
+      );
       if (open.length === 1) return open[0];
     }
     return null;
@@ -579,13 +621,23 @@ export class RfqInboxService {
       },
       order: { createdAt: 'ASC' },
     });
-    const file = files.find((f) => f.sizeBytes > 0 && f.sizeBytes <= MAX_FILE_BYTES);
+    const file = files.find(
+      (f) => f.sizeBytes > 0 && f.sizeBytes <= MAX_FILE_BYTES,
+    );
     if (!file) return null;
-    const fetched = await this.email.fetchAttachmentForSystem(tenantId, file.id);
+    const fetched = await this.email.fetchAttachmentForSystem(
+      tenantId,
+      file.id,
+    );
     if (!fetched || fetched.data.length > MAX_FILE_BYTES) return null;
     const data = fetched.data.toString('base64');
     if (file.mimeType === 'application/pdf') {
-      return { type: 'document', mimeType: 'application/pdf', data, filename: file.filename };
+      return {
+        type: 'document',
+        mimeType: 'application/pdf',
+        data,
+        filename: file.filename,
+      };
     }
     return {
       type: 'image',
@@ -603,7 +655,9 @@ export class RfqInboxService {
   ): Promise<{ result: RfqCheck; model: string }> {
     const text =
       `Subject: ${subject}\n\n${body.slice(0, CHECK_BODY_CHARS)}` +
-      (file ? `\n\n[The email has an attached ${file.type === 'document' ? 'PDF' : 'picture'}.]` : '') +
+      (file
+        ? `\n\n[The email has an attached ${file.type === 'document' ? 'PDF' : 'picture'}.]`
+        : '') +
       (ARABIC_QUOTE_WORDS.test(`${subject} ${body}`)
         ? '\n\n[The email uses Arabic words for a price or quotation.]'
         : '');
@@ -612,7 +666,7 @@ export class RfqInboxService {
       {
         system: RFQ_CHECK_SYSTEM,
         messages: [{ role: 'user', content: text }],
-        jsonSchema: RFQ_CHECK_SCHEMA as unknown as Record<string, unknown>,
+        jsonSchema: RFQ_CHECK_SCHEMA,
         schemaName: 'rfq_check',
         maxTokens: 1500,
         effort: 'low',

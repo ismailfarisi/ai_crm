@@ -91,7 +91,9 @@ function setup(
   const messages = { createQueryBuilder: jest.fn(() => messageQuery) };
   const organizations = {
     find: jest.fn().mockResolvedValue([{ id: TENANT }]),
-    findOne: jest.fn().mockResolvedValue({ id: TENANT, name: 'Habllen Packaging' }),
+    findOne: jest
+      .fn()
+      .mockResolvedValue({ id: TENANT, name: 'Habllen Packaging' }),
   };
   const tenantContext = {
     runAsSystem: jest.fn((fn: () => Promise<unknown>) => fn()),
@@ -123,7 +125,18 @@ function setup(
     notices as never,
     audit as never,
   );
-  return { service, dataSource, chasers, quotes, invoices, ai, mail, notices, audit, messageQuery };
+  return {
+    service,
+    dataSource,
+    chasers,
+    quotes,
+    invoices,
+    ai,
+    mail,
+    notices,
+    audit,
+    messageQuery,
+  };
 }
 
 describe('follow-up steps', () => {
@@ -148,7 +161,12 @@ describe('follow-up steps', () => {
 
   it('works out what is still owed', () => {
     expect(
-      invoiceBalance({ amount: 5000, paidAmount: 1000, creditedAmount: 500, refundedAmount: 100 }),
+      invoiceBalance({
+        amount: 5000,
+        paidAmount: 1000,
+        creditedAmount: 500,
+        refundedAmount: 100,
+      }),
     ).toBe(3600);
   });
 });
@@ -164,7 +182,10 @@ describe('AiChasersService.draftForTenant', () => {
     expect(payload.messages[0].content).toContain('Habllen Packaging');
     expect(t.chasers.update).toHaveBeenCalledWith(
       { id: 'chaser-1', tenantId: TENANT },
-      expect.objectContaining({ status: ChaserStatus.DRAFTED, subject: 'Following up on QT-2026-0010' }),
+      expect.objectContaining({
+        status: ChaserStatus.DRAFTED,
+        subject: 'Following up on QT-2026-0010',
+      }),
     );
     const [, perms, notice, prompt] = t.notices.notify.mock.calls[0];
     expect(perms).toEqual([PERMISSIONS.QUOTE_UPDATE]);
@@ -184,10 +205,13 @@ describe('AiChasersService.draftForTenant', () => {
   it('drafts an overdue reminder for what is still owed, for people who manage invoices', async () => {
     const t = setup({ invoices: [invoice()] });
     await t.service.draftForTenant(TENANT, NOW);
-    const content = t.ai.generateStructured.mock.calls[0][1].messages[0].content as string;
+    const content = t.ai.generateStructured.mock.calls[0][1].messages[0]
+      .content as string;
     expect(content).toContain('4,000.00 AED');
     expect(content).toContain('"reminder": "2 of 3"');
-    expect(t.notices.notify.mock.calls[0][1]).toEqual([PERMISSIONS.INVOICE_MANAGE]);
+    expect(t.notices.notify.mock.calls[0][1]).toEqual([
+      PERMISSIONS.INVOICE_MANAGE,
+    ]);
   });
 
   it('skips a paid invoice', async () => {
@@ -204,7 +228,9 @@ describe('AiChasersService.draftForTenant', () => {
   it('never drafts the same step twice', async () => {
     const t = setup({
       quotes: [quote()],
-      earlier: [{ id: 'old', stage: 2, status: ChaserStatus.SENT, sentAt: daysAgo(1) }],
+      earlier: [
+        { id: 'old', stage: 2, status: ChaserStatus.SENT, sentAt: daysAgo(1) },
+      ],
     });
     await expect(t.service.draftForTenant(TENANT, NOW)).resolves.toBe(0);
   });
@@ -212,11 +238,16 @@ describe('AiChasersService.draftForTenant', () => {
   it('replaces an earlier step nobody sent', async () => {
     const t = setup({
       quotes: [quote()],
-      earlier: [{ id: 'old', stage: 1, status: ChaserStatus.DRAFTED, sentAt: null }],
+      earlier: [
+        { id: 'old', stage: 1, status: ChaserStatus.DRAFTED, sentAt: null },
+      ],
     });
     await t.service.draftForTenant(TENANT, NOW);
     expect(t.chasers.update).toHaveBeenCalledWith(
-      expect.objectContaining({ tenantId: TENANT, status: ChaserStatus.DRAFTED }),
+      expect.objectContaining({
+        tenantId: TENANT,
+        status: ChaserStatus.DRAFTED,
+      }),
       { status: ChaserStatus.STOPPED, reason: 'replaced by a later follow-up' },
     );
   });
@@ -225,7 +256,10 @@ describe('AiChasersService.draftForTenant', () => {
     const t = setup({ quotes: [quote()] });
     t.ai.generateStructured.mockRejectedValue(new Error('provider down'));
     await expect(t.service.draftForTenant(TENANT, NOW)).resolves.toBe(0);
-    expect(t.chasers.delete).toHaveBeenCalledWith({ id: 'chaser-1', tenantId: TENANT });
+    expect(t.chasers.delete).toHaveBeenCalledWith({
+      id: 'chaser-1',
+      tenantId: TENANT,
+    });
     expect(t.notices.notify).not.toHaveBeenCalled();
   });
 
@@ -236,9 +270,13 @@ describe('AiChasersService.draftForTenant', () => {
   });
 
   it('drafts at most a set number a day', async () => {
-    const many = Array.from({ length: DAILY_LIMIT + 5 }, (_, i) => quote({ id: `q-${i}` }));
+    const many = Array.from({ length: DAILY_LIMIT + 5 }, (_, i) =>
+      quote({ id: `q-${i}` }),
+    );
     const t = setup({ quotes: many });
-    await expect(t.service.draftForTenant(TENANT, NOW)).resolves.toBe(DAILY_LIMIT);
+    await expect(t.service.draftForTenant(TENANT, NOW)).resolves.toBe(
+      DAILY_LIMIT,
+    );
   });
 });
 
@@ -272,13 +310,20 @@ describe('AiChasersService.send', () => {
       expect.objectContaining({ status: ChaserStatus.SENT, sentBy: 'user-1' }),
     );
     expect(t.audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'ai_chaser.send', actorId: 'user-1', origin: 'AI_DRAFTED' }),
+      expect.objectContaining({
+        action: 'ai_chaser.send',
+        actorId: 'user-1',
+        origin: 'AI_DRAFTED',
+      }),
     );
     expect(outcome.reply).toBe('Sent the follow-up to ap@latepayer.ae.');
   });
 
   it('does not send a reminder for an invoice paid since it was drafted', async () => {
-    const t = setup({ chaser: drafted(), invoices: [invoice({ paidAmount: 5000, status: 'PAID' })] });
+    const t = setup({
+      chaser: drafted(),
+      invoices: [invoice({ paidAmount: 5000, status: 'PAID' })],
+    });
     const outcome = await t.service.send(TENANT, 'chaser-1', 'user-1');
     expect(t.mail.sendMail).not.toHaveBeenCalled();
     expect(outcome.reply).toContain('I did not send it');
@@ -308,7 +353,9 @@ describe('AiChasersService.send', () => {
   it('puts the draft back when the mail fails', async () => {
     const t = setup({ chaser: drafted(), invoices: [invoice()] });
     t.mail.sendMail.mockRejectedValue(new Error('smtp down'));
-    await expect(t.service.send(TENANT, 'chaser-1', 'user-1')).rejects.toThrow('smtp down');
+    await expect(t.service.send(TENANT, 'chaser-1', 'user-1')).rejects.toThrow(
+      'smtp down',
+    );
     expect(t.chasers.update).toHaveBeenLastCalledWith(
       { id: 'chaser-1', tenantId: TENANT },
       { status: ChaserStatus.DRAFTED },
@@ -317,6 +364,8 @@ describe('AiChasersService.send', () => {
 
   it('names the permission each kind needs', async () => {
     const t = setup({ chaser: drafted() });
-    await expect(t.service.permissionFor(TENANT, 'chaser-1')).resolves.toBe(PERMISSIONS.INVOICE_MANAGE);
+    await expect(t.service.permissionFor(TENANT, 'chaser-1')).resolves.toBe(
+      PERMISSIONS.INVOICE_MANAGE,
+    );
   });
 });

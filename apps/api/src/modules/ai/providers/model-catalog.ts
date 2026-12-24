@@ -80,16 +80,26 @@ let loading: Promise<void> | null = null;
 
 /** USD per token as OpenRouter writes it ("0.000003"), as USD per million. */
 function perMillion(value: unknown): number | undefined {
-  const n = typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : NaN;
+  const n =
+    typeof value === 'string'
+      ? Number(value)
+      : typeof value === 'number'
+        ? value
+        : NaN;
   return Number.isFinite(n) && n >= 0 ? n * 1_000_000 : undefined;
 }
 
-export function parseOpenRouterModel(model: OpenRouterModel): CatalogEntry | null {
+export function parseOpenRouterModel(
+  model: OpenRouterModel,
+): CatalogEntry | null {
   if (!model.id) return null;
   const input = perMillion(model.pricing?.prompt);
   const output = perMillion(model.pricing?.completion);
   const discount = Number(model.pricing?.discount ?? 0);
-  const factor = Number.isFinite(discount) && discount > 0 && discount <= 1 ? 1 - discount : 1;
+  const factor =
+    Number.isFinite(discount) && discount > 0 && discount <= 1
+      ? 1 - discount
+      : 1;
   const cacheRead = perMillion(model.pricing?.input_cache_read);
   const cacheWrite = perMillion(model.pricing?.input_cache_write);
   return {
@@ -99,19 +109,28 @@ export function parseOpenRouterModel(model: OpenRouterModel): CatalogEntry | nul
         : {
             input: input * factor,
             output: output * factor,
-            ...(cacheRead !== undefined ? { cacheRead: cacheRead * factor } : {}),
-            ...(cacheWrite !== undefined ? { cacheWrite: cacheWrite * factor } : {}),
+            ...(cacheRead !== undefined
+              ? { cacheRead: cacheRead * factor }
+              : {}),
+            ...(cacheWrite !== undefined
+              ? { cacheWrite: cacheWrite * factor }
+              : {}),
           },
     capabilities: {
       supportedParameters: new Set(model.supported_parameters ?? []),
-      inputModalities: new Set(model.architecture?.input_modalities ?? ['text']),
+      inputModalities: new Set(
+        model.architecture?.input_modalities ?? ['text'],
+      ),
       maxCompletionTokens: model.top_provider?.max_completion_tokens ?? null,
     },
   };
 }
 
 /** Replaces the cached OpenRouter list; exported for tests. */
-export function setOpenRouterCatalog(models: OpenRouterModel[], at = Date.now()): void {
+export function setOpenRouterCatalog(
+  models: OpenRouterModel[],
+  at = Date.now(),
+): void {
   const next = new Map<string, CatalogEntry>();
   for (const model of models) {
     const entry = parseOpenRouterModel(model);
@@ -168,7 +187,9 @@ function anthropicKey(model: string): string {
 export function pricingFor(model: string): ModelPricing | null {
   const listed = catalog.get(model)?.pricing;
   if (listed) return listed;
-  return ANTHROPIC_PRICING[model] ?? ANTHROPIC_PRICING[anthropicKey(model)] ?? null;
+  return (
+    ANTHROPIC_PRICING[model] ?? ANTHROPIC_PRICING[anthropicKey(model)] ?? null
+  );
 }
 
 /** What an OpenRouter model accepts, or null when the list has not been read. */

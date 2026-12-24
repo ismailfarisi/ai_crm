@@ -17,7 +17,13 @@ import { AiChasersService } from './ai-chasers.service';
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AiChaser, Quote, Invoice, EmailMessage, Organization]),
+    TypeOrmModule.forFeature([
+      AiChaser,
+      Quote,
+      Invoice,
+      EmailMessage,
+      Organization,
+    ]),
     AiModule,
     ApprovalNotificationsModule,
     MailModule,
