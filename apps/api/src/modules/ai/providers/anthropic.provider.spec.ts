@@ -146,6 +146,57 @@ describe('AnthropicProvider', () => {
   });
 
   describe('generateStructured', () => {
+    it('sends effort alongside the output format on models that take it', async () => {
+      mockCreate.mockResolvedValue({
+        content: [{ type: 'text', text: '{"a":1}' }],
+        usage: { input_tokens: 1, output_tokens: 1 },
+        model: 'claude-opus-5-6',
+        stop_reason: 'end_turn',
+      });
+      await provider.generateStructured({
+        model: 'claude-opus-5-6',
+        effort: 'low',
+        messages: [{ role: 'user', content: 'x' }],
+        jsonSchema: { type: 'object', properties: {} },
+        schemaName: 's',
+      });
+      expect(mockCreate.mock.calls[0][0].output_config).toMatchObject({
+        effort: 'low',
+        format: { type: 'json_schema' },
+      });
+
+      mockCreate.mockClear();
+      await provider.generateText({
+        model: 'claude-haiku-4-5',
+        effort: 'low',
+        messages: [{ role: 'user', content: 'x' }],
+      });
+      expect(mockCreate.mock.calls[0][0].output_config).toBeUndefined();
+    });
+
+    it('asks once more when the model could not keep to the schema', async () => {
+      mockCreate
+        .mockResolvedValueOnce({
+          content: [],
+          usage: { input_tokens: 1, output_tokens: 1 },
+          model: 'claude-opus-5-6',
+          stop_reason: 'schema_enforcement_failed',
+        })
+        .mockResolvedValueOnce({
+          content: [{ type: 'text', text: '{"ok":true}' }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+          model: 'claude-opus-5-6',
+          stop_reason: 'end_turn',
+        });
+      const result = await provider.generateStructured({
+        messages: [{ role: 'user', content: 'x' }],
+        jsonSchema: { type: 'object', properties: {} },
+        schemaName: 's',
+      });
+      expect(result.data).toEqual({ ok: true });
+      expect(mockCreate).toHaveBeenCalledTimes(2);
+    });
+
     it('asks for a JSON-schema output format instead of forcing a tool, and parses the text', async () => {
       mockCreate.mockResolvedValue({
         content: [

@@ -56,6 +56,8 @@ export class IntentClassifierAgent {
           })),
           jsonSchema: channelIntentJsonSchema,
           schemaName: 'channel_intent',
+          maxTokens: 3000,
+          effort: 'low',
           // Left undefined when the agent names no model or provider, so the
           // organization's defaults apply.
           model: modelOverride,

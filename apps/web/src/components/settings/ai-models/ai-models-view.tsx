@@ -8,9 +8,19 @@ import { api, queryKeys } from '@/lib/api/endpoints';
 import { ApiError } from '@/lib/api/client';
 import { SaveButton } from '@/components/ui/save-button';
 import { PageHeader, Skeleton } from '@/components/ui/primitives';
+import { Input } from '@/components/ui/field';
 import { ModelPicker, type ModelChoice } from './model-picker';
 
 const EMPTY: ModelChoice = { provider: '', model: '' };
+
+/** "a, b ,c" as a list of model ids, at most three, blanks dropped. */
+export function parseBackups(text: string | undefined): string[] {
+  return (text ?? '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
 
 /** The form's starting values for the saved settings. */
 function toForm(settings: AiSettingsDto) {
@@ -22,14 +32,29 @@ function toForm(settings: AiSettingsDto) {
         { provider: choice.provider ?? '', model: choice.model },
       ]),
     ) as Record<string, ModelChoice>,
+    backups: Object.fromEntries(
+      Object.entries(settings.featureModels).map(([key, choice]) => [
+        key,
+        (choice.fallbacks ?? []).join(', '),
+      ]),
+    ) as Record<string, string>,
   };
 }
 
 /** Compares two forms, leaving out features that only follow the default. */
-function fingerprint(form: { defaultModel: string; features: Record<string, ModelChoice> }): string {
+function fingerprint(form: {
+  defaultModel: string;
+  features: Record<string, ModelChoice>;
+  backups: Record<string, string>;
+}): string {
   const chosen = Object.entries(form.features)
     .filter(([, choice]) => choice.model.trim())
-    .map(([key, choice]) => [key, choice.provider, choice.model.trim()])
+    .map(([key, choice]) => [
+      key,
+      choice.provider,
+      choice.model.trim(),
+      parseBackups(form.backups[key]).join(','),
+    ])
     .sort(([a], [b]) => a.localeCompare(b));
   return JSON.stringify([form.defaultModel.trim(), chosen]);
 }
@@ -47,6 +72,7 @@ export function AiModelsView() {
 
   const [defaultModel, setDefaultModel] = useState('');
   const [features, setFeatures] = useState<Record<string, ModelChoice>>({});
+  const [backups, setBackups] = useState<Record<string, string>>({});
 
   // Adjusted during render, same pattern as ai-budget-view.tsx.
   const [lastSynced, setLastSynced] = useState<AiSettingsDto | null>(null);
@@ -55,6 +81,7 @@ export function AiModelsView() {
     const form = toForm(settings);
     setDefaultModel(form.defaultModel);
     setFeatures(form.features);
+    setBackups(form.backups);
   }
 
   const save = useMutation({
@@ -69,6 +96,9 @@ export function AiModelsView() {
               {
                 provider: (choice.provider || null) as 'OPENAI' | 'ANTHROPIC' | 'OPENROUTER' | null,
                 model: choice.model.trim(),
+                fallbacks: parseBackups(backups[key]).length
+                  ? parseBackups(backups[key])
+                  : undefined,
               },
             ]),
         ),
@@ -97,7 +127,8 @@ export function AiModelsView() {
     );
   }
 
-  const dirty = !settings || fingerprint({ defaultModel, features }) !== fingerprint(toForm(settings));
+  const dirty =
+    !settings || fingerprint({ defaultModel, features, backups }) !== fingerprint(toForm(settings));
   const fallback = defaultModel.trim() || 'the default model';
 
   return (
@@ -137,6 +168,16 @@ export function AiModelsView() {
                 onChange={(choice) => setFeatures((prev) => ({ ...prev, [feature.key]: choice }))}
                 placeholder={`Default (${fallback})`}
               />
+              {features[feature.key]?.model.trim() ? (
+                <Input
+                  label="Backup models"
+                  value={backups[feature.key] ?? ''}
+                  placeholder="e.g. google/gemini-3-pro, qwen/qwen3-max"
+                  hint="OpenRouter only. Tried in order when the model above is down or refuses. Up to three, separated by commas."
+                  autoComplete="off"
+                  onChange={(e) => setBackups((prev) => ({ ...prev, [feature.key]: e.target.value }))}
+                />
+              ) : null}
             </div>
           ))}
         </div>

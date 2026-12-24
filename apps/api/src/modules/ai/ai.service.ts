@@ -11,6 +11,11 @@ import { AiProviderType } from './entities/ai-config.entity';
 import { transcribeOpus, voiceSeconds, VOICE_MODEL, VOICE_USD_PER_MINUTE } from './providers/voice-transcription';
 import { getAiProvider } from './ai-provider.factory';
 import {
+  DEFAULT_PRICING,
+  pricingFor,
+  refreshOpenRouterCatalog,
+} from './providers/model-catalog';
+import {
   AiGenerateOptions,
   AiGenerateResult,
   AiProvider,
@@ -33,39 +38,34 @@ export interface AiActor {
   userId?: string;
 }
 
-/**
- * $ per million tokens, by model id. Hand-maintained — update when Anthropic's
- * pricing changes. Unknown models fall back to a conservative estimate rather
- * than throwing, since cost tracking shouldn't block a successful AI call.
- * `cacheRead` is listed where it differs from the usual tenth of the input rate.
- */
-const PRICING_PER_MILLION_TOKENS: Record<
-  string,
-  { input: number; output: number; cacheRead?: number }
-> = {
-  'claude-fable-5-1': { input: 10, output: 50, cacheRead: 0.25 },
-  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
-  'claude-opus-5': { input: 5, output: 25 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2 },
-  'claude-sonnet-5': { input: 2, output: 10 },
-  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
-  'claude-haiku-4-5': { input: 1, output: 5 },
-};
-const DEFAULT_PRICING = { input: 3, output: 15 };
-/** Cache reads and writes, relative to the model's input rate. */
+/** Cache reads and writes, relative to the model's input rate, when no rate is listed. */
 const CACHE_READ_MULTIPLIER = 0.1;
 const CACHE_WRITE_MULTIPLIER = 1.25;
+
+const unpriced = new Set<string>();
 
 export function estimateCostUsd(model: string, usage: AiUsage): number {
   if (model === VOICE_MODEL && usage.audioSeconds !== undefined) {
     return usage.audioSeconds * VOICE_USD_PER_MINUTE / 60;
   }
-  const pricing = PRICING_PER_MILLION_TOKENS[model] || DEFAULT_PRICING;
+  // The provider's own figure, where it gives one, is the bill itself.
+  if (typeof usage.costUsd === 'number' && Number.isFinite(usage.costUsd)) {
+    return usage.costUsd;
+  }
+  const listed = pricingFor(model);
+  if (!listed && !unpriced.has(model)) {
+    unpriced.add(model);
+    new Logger('AiCost').warn(
+      `No price is known for model "${model}"; counting it at the default rate`,
+    );
+  }
+  const pricing = listed ?? DEFAULT_PRICING;
   const cacheRead = pricing.cacheRead ?? pricing.input * CACHE_READ_MULTIPLIER;
+  const cacheWrite = pricing.cacheWrite ?? pricing.input * CACHE_WRITE_MULTIPLIER;
   return (
     (usage.inputTokens * pricing.input +
       (usage.cacheReadInputTokens ?? 0) * cacheRead +
-      (usage.cacheCreationInputTokens ?? 0) * pricing.input * CACHE_WRITE_MULTIPLIER +
+      (usage.cacheCreationInputTokens ?? 0) * cacheWrite +
       usage.outputTokens * pricing.output) /
     1_000_000
   );
@@ -175,6 +175,13 @@ export class AiService {
       { provider: options.provider, model: options.model },
     );
     const provider = getAiProvider(providerConfig);
+    // OpenRouter's own list gives the price of whatever model was picked.
+    if (providerConfig.provider === 'openrouter') {
+      await refreshOpenRouterCatalog();
+    }
+    if (!options.fallbackModels?.length && providerConfig.fallbackModels?.length) {
+      options.fallbackModels = providerConfig.fallbackModels;
+    }
     let reservation:
       | { reservedAmount: number; periodKey: string }
       | undefined;

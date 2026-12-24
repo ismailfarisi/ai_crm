@@ -15,6 +15,23 @@ import {
   AiUsage,
 } from '../interfaces/ai-provider.interface';
 import { fromProviderToolName, toProviderToolName } from './tool-names';
+import { capabilitiesFor } from './model-catalog';
+import { toStructuredOutputSchema } from './structured-output-schema';
+
+/**
+ * Ways to get JSON that matches a schema. Models differ in which they take:
+ * Claude 5.5 and later reject a forced tool call, some open models have no
+ * structured outputs, and a few take tools only when the model may choose.
+ */
+export type StructuredStrategy = 'json_schema' | 'forced_tool' | 'auto_tool';
+
+/** The way that last worked for each model, so a refusal is paid for once, not every call. */
+const workingStrategy = new Map<string, StructuredStrategy>();
+
+/** Exported for tests. */
+export function resetStructuredStrategies(): void {
+  workingStrategy.clear();
+}
 
 /** Kept low: OpenRouter proxies models whose output cap is far below OpenAI's. */
 const DEFAULT_MAX_TOKENS = 4096;
@@ -41,7 +58,9 @@ interface OpenAiChatCompletionResponse {
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
-    prompt_tokens_details?: { cached_tokens?: number };
+    prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+    /** OpenRouter: what the call cost, in USD credits. */
+    cost?: number;
   };
   choices?: Array<{
     finish_reason?: string;
@@ -77,13 +96,12 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 
   async generateText(options: AiGenerateOptions): Promise<AiGenerateResult> {
-    const json = await this.request<OpenAiChatCompletionResponse>({
-      model: options.model || this.defaultModel,
-      max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
-      messages: this.buildMessages(options),
-    });
+    const json = await this.request<OpenAiChatCompletionResponse>(
+      this.baseBody(options),
+    );
 
     const choice = json.choices?.[0];
+    this.assertNotErrored(choice?.finish_reason);
     return {
       text: choice?.message?.content ?? '',
       usage: this.usageOf(json),
@@ -93,53 +111,160 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 
   /**
-   * A forced function call rather than `response_format: json_schema`:
-   * function calling is the more widely supported of the two across the
-   * models OpenRouter proxies.
+   * OpenAI direct gets a forced function call, which every OpenAI model
+   * takes. OpenRouter models differ, so the ways are tried in turn — the
+   * model's own parameter list decides the order when it is known — and the
+   * one that works is remembered for that model.
    */
   async generateStructured<T>(
     options: AiStructuredOptions,
   ): Promise<AiStructuredResult<T>> {
-    const json = await this.request<OpenAiChatCompletionResponse>({
-      model: options.model || this.defaultModel,
-      max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
-      messages: this.buildMessages(options),
-      tools: [
-        {
-          type: 'function',
-          function: {
+    const model = options.model || this.defaultModel;
+    const strategies = this.structuredStrategies(model);
+    let lastError: unknown;
+    for (const strategy of strategies) {
+      try {
+        const result = await this.structuredWith<T>(strategy, options);
+        if (strategies.length > 1) workingStrategy.set(model, strategy);
+        return result;
+      } catch (err) {
+        lastError = err;
+        // Only a request the model rejected outright is worth another way;
+        // an outage or a refusal would fail the same way again.
+        if (!(err instanceof AiProviderError) || err.status !== 400) throw err;
+        if (workingStrategy.get(model) === strategy) workingStrategy.delete(model);
+      }
+    }
+    throw lastError;
+  }
+
+  private structuredStrategies(model: string): StructuredStrategy[] {
+    if (this.name !== 'openrouter') return ['forced_tool'];
+    const remembered = workingStrategy.get(model);
+    const params = capabilitiesFor(model)?.supportedParameters;
+    let order: StructuredStrategy[];
+    if (!params) {
+      order = ['json_schema', 'forced_tool', 'auto_tool'];
+    } else {
+      order = [];
+      if (params.has('structured_outputs') || params.has('response_format')) order.push('json_schema');
+      if (params.has('tool_choice')) order.push('forced_tool');
+      if (params.has('tools')) order.push('auto_tool');
+      if (!order.length) order.push('json_schema');
+    }
+    return remembered ? [remembered, ...order.filter((s) => s !== remembered)] : order;
+  }
+
+  private async structuredWith<T>(
+    strategy: StructuredStrategy,
+    options: AiStructuredOptions,
+  ): Promise<AiStructuredResult<T>> {
+    const base = this.baseBody(options);
+    let body: Record<string, unknown>;
+    if (strategy === 'json_schema') {
+      body = {
+        ...base,
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
             name: options.schemaName,
-            parameters: options.jsonSchema,
+            strict: true,
+            schema: toStructuredOutputSchema(options.jsonSchema),
           },
         },
-      ],
-      tool_choice: {
+        // Only endpoints that honour the schema; others would answer freely.
+        provider: { ...(base.provider as object), require_parameters: true },
+      };
+    } else {
+      const tool = {
         type: 'function',
-        function: { name: options.schemaName },
-      },
-    });
+        function: { name: options.schemaName, parameters: options.jsonSchema },
+      };
+      body =
+        strategy === 'forced_tool'
+          ? {
+              ...base,
+              tools: [tool],
+              tool_choice: { type: 'function', function: { name: options.schemaName } },
+            }
+          : {
+              ...base,
+              messages: this.buildMessages({
+                ...options,
+                system: [
+                  options.system,
+                  `Answer only by calling the ${options.schemaName} tool once.`,
+                ]
+                  .filter(Boolean)
+                  .join('\n\n'),
+              }),
+              tools: [tool],
+            };
+    }
 
+    const json = await this.request<OpenAiChatCompletionResponse>(body);
     const choice = json.choices?.[0];
     this.assertComplete(choice?.finish_reason);
+
     const toolCall = choice?.message?.tool_calls?.[0];
-    if (!toolCall) {
+    let data: unknown;
+    if (toolCall) {
+      data = this.parseArguments(toolCall);
+    } else if (strategy !== 'forced_tool' && choice?.message?.content) {
+      data = this.parseJsonText(choice.message.content);
+    } else {
       throw new AiProviderError(
         'AI response did not include the expected structured output',
       );
     }
 
     return {
-      data: this.parseArguments(toolCall) as T,
+      data: data as T,
       usage: this.usageOf(json),
-      model: json.model ?? this.defaultModel,
+      model: json.model ?? options.model ?? this.defaultModel,
     };
+  }
+
+  /** JSON written as the reply, allowing for a fenced code block around it. */
+  private parseJsonText(text: string): Record<string, unknown> {
+    const trimmed = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    try {
+      return JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      throw new AiProviderError('AI response structured output was not valid JSON', false);
+    }
+  }
+
+  /**
+   * What every request carries. On OpenRouter: the cost in the reply, backup
+   * models, the effort where the model takes one, and prompt caching for
+   * Claude models, which cache only when asked.
+   */
+  private baseBody(options: AiGenerateOptions): Record<string, unknown> {
+    const model = options.model || this.defaultModel;
+    const body: Record<string, unknown> = {
+      model,
+      max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
+      messages: this.buildMessages(options),
+    };
+    if (this.name !== 'openrouter') return body;
+
+    body.usage = { include: true };
+    const fallbacks = (options.fallbackModels ?? []).filter((m) => m && m !== model);
+    if (fallbacks.length) body.models = [model, ...fallbacks];
+    const params = capabilitiesFor(model)?.supportedParameters;
+    if (options.effort && (params?.has('reasoning') || params?.has('reasoning_effort'))) {
+      body.reasoning = { effort: options.effort };
+    }
+    if (options.cache && /^~?anthropic\//.test(model)) {
+      body.cache_control = { type: 'ephemeral' };
+    }
+    return body;
   }
 
   async generateWithTools(options: AiToolOptions): Promise<AiToolResult> {
     const json = await this.request<OpenAiChatCompletionResponse>({
-      model: options.model || this.defaultModel,
-      max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
-      messages: this.buildMessages(options),
+      ...this.baseBody(options),
       ...(options.tools.length
         ? {
             tools: options.tools.map((tool) => ({
@@ -155,6 +280,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     });
 
     const choice = json.choices?.[0];
+    this.assertNotErrored(choice?.finish_reason);
     if (choice?.finish_reason === 'length') {
       // A tool call's arguments may be half-written; never act on them.
       throw new AiProviderError('AI response was cut off before it was complete', false);
@@ -193,7 +319,15 @@ export class OpenAiCompatibleProvider implements AiProvider {
     };
   }
 
+  /** OpenRouter reports an upstream failure as a finish reason, not a status. */
+  private assertNotErrored(finishReason: string | undefined): void {
+    if (finishReason === 'error') {
+      throw new AiProviderError(`${this.name} reported an error from the model's host`);
+    }
+  }
+
   private assertComplete(finishReason: string | undefined): void {
+    this.assertNotErrored(finishReason);
     if (finishReason === 'length') {
       throw new AiProviderError(
         'AI response was cut off before the structured output was complete',
@@ -219,11 +353,14 @@ export class OpenAiCompatibleProvider implements AiProvider {
   /** `prompt_tokens` includes cached tokens; split them out to match AiUsage. */
   private usageOf(json: OpenAiChatCompletionResponse): AiUsage {
     const cached = json.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+    const written = json.usage?.prompt_tokens_details?.cache_write_tokens ?? 0;
+    const cost = json.usage?.cost;
     return {
-      inputTokens: (json.usage?.prompt_tokens ?? 0) - cached,
+      inputTokens: Math.max(0, (json.usage?.prompt_tokens ?? 0) - cached - written),
       outputTokens: json.usage?.completion_tokens ?? 0,
       cacheReadInputTokens: cached,
-      cacheCreationInputTokens: 0,
+      cacheCreationInputTokens: written,
+      ...(typeof cost === 'number' && Number.isFinite(cost) ? { costUsd: cost } : {}),
     };
   }
 
@@ -339,6 +476,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
       throw new AiProviderError(
         `${this.name} API error (${response.status}): ${errorBody || response.statusText}`,
         response.status >= 500 || RETRYABLE_STATUSES.has(response.status),
+        response.status,
       );
     }
 

@@ -272,6 +272,14 @@ export class AiConfigService {
             {
               provider: choice.provider || null,
               model: choice.model.trim(),
+              ...(choice.fallbacks?.length
+                ? {
+                    fallbacks: choice.fallbacks
+                      .map((m) => m.trim())
+                      .filter(Boolean)
+                      .slice(0, 3),
+                  }
+                : {}),
             },
           ]),
       );
@@ -372,7 +380,13 @@ export class AiConfigService {
         'No AI model is chosen. Pick a default model under Settings → AI.',
       );
     }
-    return { ...config, model };
+    return {
+      ...config,
+      model,
+      ...(forFeature?.fallbacks?.length && !explicit.model
+        ? { fallbackModels: forFeature.fallbacks }
+        : {}),
+    };
   }
 
   /** Runtime resolution used by AiService — never returns masked credentials. */

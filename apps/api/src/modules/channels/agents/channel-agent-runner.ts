@@ -193,6 +193,8 @@ export class ChannelAgentRunner {
           additionalProperties: false,
         },
         schemaName: 'agent_route',
+        maxTokens: 2000,
+        effort: 'low',
       },
       { organizationId },
     );
@@ -297,6 +299,9 @@ export class ChannelAgentRunner {
           system: systemPrompt(agent, others),
           tools: toolsFor(agent, others),
           messages,
+          maxTokens: 4000,
+          // Each round resends the same instructions, tools and conversation.
+          cache: true,
           // Left undefined when the agent names none, so the organization's
           // defaults apply.
           model: agent.model ?? undefined,

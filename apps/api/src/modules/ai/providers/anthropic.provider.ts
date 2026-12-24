@@ -24,6 +24,13 @@ import {
 } from '../interfaces/ai-provider.interface';
 import { fromProviderToolName, toProviderToolName } from './tool-names';
 import { toStructuredOutputSchema } from './structured-output-schema';
+import { anthropicSupportsEffort } from './model-catalog';
+
+/**
+ * Claude 5.6 models can stop a structured reply this way when they could not
+ * keep to the schema. The request was fine; sending it again usually works.
+ */
+const SCHEMA_ENFORCEMENT_FAILED = 'schema_enforcement_failed';
 
 /** Rejected on retry too: the request itself is wrong, not the connection. */
 const NON_RETRYABLE_STATUSES = new Set([400, 401, 403, 404, 413, 422]);
@@ -62,14 +69,20 @@ export class AnthropicProvider implements AiProvider {
   async generateStructured<T>(
     options: AiStructuredOptions,
   ): Promise<AiStructuredResult<T>> {
-    const response = await this.create(options, {
-      output_config: {
-        format: {
-          type: 'json_schema',
-          schema: toStructuredOutputSchema(options.jsonSchema),
-        },
-      },
-    });
+    const format = {
+      type: 'json_schema' as const,
+      schema: toStructuredOutputSchema(options.jsonSchema),
+    };
+    let response = await this.create(options, { output_config: { format } });
+    if ((response.stop_reason as string) === SCHEMA_ENFORCEMENT_FAILED) {
+      response = await this.create(options, { output_config: { format } });
+    }
+    if ((response.stop_reason as string) === SCHEMA_ENFORCEMENT_FAILED) {
+      throw new AiProviderError(
+        'The AI could not produce output in the expected shape',
+        false,
+      );
+    }
     if (response.stop_reason === 'refusal') {
       throw new AiProviderError('The AI provider declined to answer this request', false);
     }
@@ -129,9 +142,15 @@ export class AnthropicProvider implements AiProvider {
     options: AiGenerateOptions,
     extra: Partial<MessageCreateParamsNonStreaming> = {},
   ): Promise<Message> {
+    const model = options.model || this.defaultModel;
+    // Effort shares output_config with a structured-output format.
+    const effort =
+      options.effort && anthropicSupportsEffort(model) ? options.effort : undefined;
+    const extraConfig = (extra.output_config ?? {}) as Record<string, unknown>;
+    const outputConfig = effort ? { ...extraConfig, effort } : extra.output_config;
     try {
       return await this.client.messages.create({
-        model: options.model || this.defaultModel,
+        model,
         max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
         system: options.system,
         messages: options.messages.map((m) => this.mapMessage(m)),
@@ -139,6 +158,7 @@ export class AnthropicProvider implements AiProvider {
         // so the next request of an agent loop reads it back at a discount.
         ...(options.cache ? { cache_control: { type: 'ephemeral' as const } } : {}),
         ...extra,
+        ...(outputConfig ? { output_config: outputConfig } : {}),
       });
     } catch (err) {
       throw this.normalizeError(err);
@@ -222,7 +242,11 @@ export class AnthropicProvider implements AiProvider {
     if (err instanceof APIError) {
       const retryable =
         typeof err.status !== 'number' || !NON_RETRYABLE_STATUSES.has(err.status);
-      return new AiProviderError(`Anthropic API error: ${err.message}`, retryable);
+      return new AiProviderError(
+        `Anthropic API error: ${err.message}`,
+        retryable,
+        typeof err.status === 'number' ? err.status : undefined,
+      );
     }
     const message = err instanceof Error ? err.message : String(err);
     return new AiProviderError(`Failed to call Anthropic: ${message}`);

@@ -160,7 +160,9 @@ export class QuoteHistoryController {
               additionalProperties: false,
             },
             schemaName: 'quote_history_terms',
-            maxTokens: 150,
+            // Thinking shares this cap on current Claude models.
+            maxTokens: 1000,
+            effort: 'low',
           },
           { organizationId: user.organizationId, userId: user.id },
         );
