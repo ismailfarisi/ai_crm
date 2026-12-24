@@ -6,6 +6,7 @@ import {
   fitParametersToTemplate,
   mapRfqItemToTemplate,
   rfqExtractionSchema,
+  rfqItemSpecSchema,
   type RfqItemSpec,
 } from './rfq';
 import { findStarterTemplate } from './templates/starters';
@@ -39,6 +40,14 @@ const blank: RfqItemSpec = {
   freight_per_order: null,
   covering: null,
   extras: null,
+  gusset_mm: null,
+  bag_material: null,
+  handle: null,
+  closure: null,
+  label_material: null,
+  label_shape: null,
+  quantities: null,
+  alternative_of: null,
 };
 
 // The Lumen Botanicals request, as the model should read it.
@@ -191,5 +200,98 @@ describe('reading an RFQ into a template', () => {
     expect(fitted.assumptions).toEqual([]);
     const result = costTemplate(starter.template, starter.catalog, fitted.parameters, 500);
     expect(result.price.unitPrice).toBeGreaterThan(0);
+  });
+
+  it('prices paper bags, reading W x H x D as width, height and gusset', () => {
+    const mapping = mapRfqItemToTemplate({
+      ...blank,
+      kind: 'paper_bag',
+      description: 'Shopping bag',
+      quantity: 1000,
+      width_mm: 250,
+      height_mm: 320,
+      gusset_mm: 100,
+      bag_material: 'kraft paper',
+      handle: 'rope',
+      print_colours: 1,
+    });
+    expect(mapping.templateKey).toBe('paper-bag');
+    expect(mapping.missing).toEqual([]);
+    expect(mapping.parameters).toMatchObject({
+      width_mm: 250,
+      height_mm: 320,
+      gusset_mm: 100,
+      paper: 'kraft 120gsm',
+      handle: 'cotton rope',
+      print: '1 colour',
+    });
+    const starter = findStarterTemplate('paper-bag')!;
+    const fitted = fitParametersToTemplate(mapping.parameters, starter.template.parameters);
+    expect(costTemplate(starter.template, starter.catalog, fitted.parameters, 1000).price.unitPrice).toBeGreaterThan(0);
+  });
+
+  it('asks for the gusset of a paper bag rather than guessing it', () => {
+    const mapping = mapRfqItemToTemplate({ ...blank, kind: 'paper_bag', description: 'Bag', quantity: 500, width_mm: 200, height_mm: 250 });
+    expect(mapping.missing.map((m) => m.field)).toEqual(['dimensions']);
+  });
+
+  it('prices dust bags as fabric bags with a drawstring', () => {
+    const mapping = mapRfqItemToTemplate({
+      ...blank,
+      kind: 'fabric_bag',
+      description: 'Cotton dust bag',
+      quantity: 300,
+      width_mm: 350,
+      height_mm: 450,
+      bag_material: 'cotton',
+      closure: 'drawstring',
+      print_colours: 3,
+    });
+    expect(mapping.templateKey).toBe('fabric-bag');
+    expect(mapping.parameters).toMatchObject({ fabric: 'cotton', closure: 'drawstring', print: '2 colour', gusset_mm: 0, handles: false });
+    expect(mapping.assumptions.join(' ')).toContain('two-colour');
+    const starter = findStarterTemplate('fabric-bag')!;
+    const fitted = fitParametersToTemplate(mapping.parameters, starter.template.parameters);
+    expect(costTemplate(starter.template, starter.catalog, fitted.parameters, 300).price.unitPrice).toBeGreaterThan(0);
+  });
+
+  it('prices labels on the label template', () => {
+    const mapping = mapRfqItemToTemplate({
+      ...blank,
+      kind: 'label',
+      description: 'Round sticker',
+      quantity: 5000,
+      diameter_mm: 50,
+      label_material: 'clear',
+      label_shape: 'custom',
+      lamination: 'gloss',
+    });
+    expect(mapping.templateKey).toBe('label-run');
+    expect(mapping.parameters).toMatchObject({ label_w_mm: 50, label_h_mm: 50, stock: 'clear PP', shape: 'custom die', finish: 'gloss laminate' });
+  });
+
+  it('prices a bought-in item from the supplier price, or asks for it', () => {
+    const asked = mapRfqItemToTemplate({ ...blank, kind: 'bought_in', description: 'Strawberry punnet 250 g', quantity: 50000 });
+    expect(asked.templateKey).toBe('bought-in-item');
+    expect(asked.missing.map((m) => m.field)).toEqual(['supplier_price']);
+
+    const priced = mapRfqItemToTemplate({
+      ...blank,
+      kind: 'bought_in',
+      description: 'Leno bag 10 kg',
+      quantity: 20000,
+      supplier_unit_price: 0.32,
+      freight_per_order: 900,
+    });
+    expect(priced.missing).toEqual([]);
+    const starter = findStarterTemplate('bought-in-item')!;
+    const unit = costTemplate(starter.template, starter.catalog, priced.parameters, 20000).price.unitPrice;
+    // Supplier price plus freight per piece, before overhead and margin.
+    expect(unit).toBeGreaterThan(0.32 + 900 / 20000);
+  });
+
+  it('keeps extra quantities and alternatives in the schema', () => {
+    const parsed = rfqItemSpecSchema.safeParse({ ...cylinder, quantities: [1000, 2000], alternative_of: 0 });
+    expect(parsed.success).toBe(true);
   });
 });

@@ -21,7 +21,16 @@ import {
   RIGID_CYLINDER_TEMPLATE,
 } from './luxury-packaging';
 import { HANDMADE_RIGID_BOX_CATALOG, HANDMADE_RIGID_BOX_TEMPLATE } from './handmade-packaging';
+import {
+  BOUGHT_IN_ITEM_CATALOG,
+  BOUGHT_IN_ITEM_TEMPLATE,
+  FABRIC_BAG_CATALOG,
+  FABRIC_BAG_TEMPLATE,
+  PAPER_BAG_CATALOG,
+  PAPER_BAG_TEMPLATE,
+} from './bags-and-bought-in';
 
+export * from './bags-and-bought-in';
 export * from './dto';
 export * from './fabrication';
 export * from './handmade-packaging';
@@ -35,7 +44,12 @@ export * from './signage';
 export type StarterIndustry = 'PACKAGING' | 'PRINT' | 'SIGNAGE' | 'FABRICATION' | 'JOINERY';
 
 export const STARTER_INDUSTRIES: { id: StarterIndustry; label: string; description: string }[] = [
-  { id: 'PACKAGING', label: 'Packaging', description: 'Rigid boxes and cylinders, mailers, cartons and insert cards.' },
+  {
+    id: 'PACKAGING',
+    label: 'Packaging',
+    description:
+      'Rigid boxes and cylinders, mailers, cartons, insert cards, paper and fabric bags, and bought-in items.',
+  },
   { id: 'PRINT', label: 'Print', description: 'Labels and short digital runs.' },
   { id: 'SIGNAGE', label: 'Signage', description: 'Acrylic panels and 3D letters.' },
   { id: 'FABRICATION', label: 'Fabrication', description: 'Laser-cut and bent sheet metal.' },
@@ -143,6 +157,45 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         insert: 'board',
         deboss: true,
       },
+    },
+  },
+  {
+    key: 'paper-bag',
+    industry: 'PACKAGING',
+    template: PAPER_BAG_TEMPLATE,
+    catalog: PAPER_BAG_CATALOG,
+    example: {
+      quantity: 500,
+      parameters: {
+        width_mm: 250,
+        gusset_mm: 100,
+        height_mm: 300,
+        paper: 'art paper 210gsm',
+        print: '1 colour',
+        lamination: 'matt',
+        handle: 'cotton rope',
+        foil: true,
+      },
+    },
+  },
+  {
+    key: 'fabric-bag',
+    industry: 'PACKAGING',
+    template: FABRIC_BAG_TEMPLATE,
+    catalog: FABRIC_BAG_CATALOG,
+    example: {
+      quantity: 500,
+      parameters: { width_mm: 300, height_mm: 400, fabric: 'cotton', closure: 'drawstring', print: '1 colour' },
+    },
+  },
+  {
+    key: 'bought-in-item',
+    industry: 'PACKAGING',
+    template: BOUGHT_IN_ITEM_TEMPLATE,
+    catalog: BOUGHT_IN_ITEM_CATALOG,
+    example: {
+      quantity: 10000,
+      parameters: { supplier_unit_price: 0.35, freight_per_order: 600, repack: false },
     },
   },
   {

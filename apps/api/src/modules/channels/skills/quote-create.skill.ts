@@ -427,9 +427,12 @@ export class QuoteCreateSkill implements ChannelSkill<ResolvedQuoteCreate> {
         ).filter((flag) => flag.itemIndex === undefined)
       : [];
     const points = reviewPoints(costed, jobFlags);
-    const review = showCost
-      ? [...points.prices, ...points.parts, ...points.cheaper]
-      : [];
+    // Prices for the other quantities asked are selling prices, so anyone
+    // drafting the quote may see them; costs stay with those allowed.
+    const review = [
+      ...(showCost ? [...points.prices, ...points.parts, ...points.cheaper] : []),
+      ...points.quantities,
+    ];
 
     return {
       kind: 'resolved',

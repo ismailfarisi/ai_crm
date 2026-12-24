@@ -150,8 +150,10 @@ export class QuotesService {
         prompt,
         userId,
       );
+      // Options the customer asked about go in the review notes, not on the quote.
       const priced = draft.lines.filter(
-        (line) => line.status === 'priced' && line.item,
+        (line) =>
+          line.status === 'priced' && line.item && line.alternativeOf == null,
       );
       // A quote has one currency: lines costed in another are left for a person to price.
       const currency = priced[0]?.currency;

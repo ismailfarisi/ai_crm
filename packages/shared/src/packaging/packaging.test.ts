@@ -269,6 +269,9 @@ describe('the quoting playbook', () => {
   it('knows which kind of item each packaging template prices', () => {
     expect(kindForTemplateKey('handmade-rigid-box')).toBe('rigid_box');
     expect(kindForTemplateKey('eflute-mailer')).toBe('shipping_mailer');
-    expect(kindForTemplateKey('label-run')).toBeNull();
+    expect(kindForTemplateKey('label-run')).toBe('label');
+    expect(kindForTemplateKey('paper-bag')).toBe('paper_bag');
+    expect(kindForTemplateKey('bought-in-item')).toBe('bought_in');
+    expect(kindForTemplateKey('sheet-metal-part')).toBeNull();
   });
 });

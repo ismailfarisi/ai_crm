@@ -147,6 +147,14 @@ export function kindForTemplateKey(templateKey: string | null | undefined): RfqP
       return 'folded_card';
     case 'rsc-carton':
       return 'carton';
+    case 'paper-bag':
+      return 'paper_bag';
+    case 'fabric-bag':
+      return 'fabric_bag';
+    case 'label-run':
+      return 'label';
+    case 'bought-in-item':
+      return 'bought_in';
     default:
       return null;
   }
