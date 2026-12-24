@@ -8,7 +8,7 @@ The box has 1 GB of RAM and 2 GB of swap, so nothing is built on it. Images are 
 
 The env file is the SecureString SSM parameter `/ai-crm/production/env` (the instance role can read `/ai-crm/*` only). `deploy.sh` writes it to `/opt/ai_crm/.env.production` on every deploy. Back the parameter up before editing it: it holds `PAYROLL_DATA_KEY`. Mail is `console` until SES is set up for the domain.
 
-Every push to `master` deploys (`.github/workflows/deploy.yml`, also runnable by hand from the Actions tab). It assumes the `ai-crm-github-actions` role (trusted for this repo's `master` only), builds the three images with the public URLs baked in, pushes them, then runs `deploy/ec2/deploy.sh` on the box over SSM Run Command: fetch the env, pull, migrate, recreate the app services, wait for `/api/v1/health`. Postgres, Redis and Temporal are never recreated. To redeploy a tag that is already in ECR, from a shell on the box:
+Deploys are started by hand; merging to `master` does not deploy. In the Actions tab, open "Deploy (EC2)" and choose Run workflow on `master`, or run `gh workflow run deploy.yml --ref master` (`.github/workflows/deploy.yml`). It runs the CI checks, assumes the `ai-crm-github-actions` role (trusted for this repo's `master` only), builds the three images with the public URLs baked in, pushes them, then runs `deploy/ec2/deploy.sh` on the box over SSM Run Command: fetch the env, pull, migrate, recreate the app services, wait for `/api/v1/health`. Postgres, Redis and Temporal are never recreated. To redeploy a tag that is already in ECR, from a shell on the box:
 
 ```bash
 cd /opt/ai_crm && git fetch && git checkout --force <sha> && IMAGE_TAG=<short sha> REF=<sha> bash deploy/ec2/deploy.sh

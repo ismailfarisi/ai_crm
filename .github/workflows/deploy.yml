@@ -2,10 +2,9 @@ name: Deploy (EC2)
 
 # Builds the api, web and marketing images, pushes them to ECR and deploys
 # them to the switeaz.com host (see docs/DEPLOYMENT.md, "AWS EC2"). The AWS
-# role trusts this repo's master branch only.
+# role trusts this repo's master branch only. Runs by hand only: merging to
+# master does not deploy.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 
 concurrency:
