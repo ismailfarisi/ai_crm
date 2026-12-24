@@ -5,6 +5,7 @@ import { StaffChannelIdentity } from '../channels/entities/staff-channel-identit
 import { MailModule } from '../mail/mail.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ApprovalNotifierModule } from './approval-notifier.module';
+import { StaffNoticeService } from './staff-notice.service';
 import { ApprovalNoticeDispatcherService } from './approval-notice-dispatcher.service';
 import { ApprovalDelivery } from './entities/approval-delivery.entity';
 import { ApprovalRequest } from './entities/approval-request.entity';
@@ -30,6 +31,11 @@ import { NotificationPreferencesService } from './notification-preferences.servi
     NotificationsModule,
   ],
   controllers: [NotificationPreferencesController],
-  providers: [ApprovalNoticeDispatcherService, NotificationPreferencesService],
+  providers: [
+    ApprovalNoticeDispatcherService,
+    NotificationPreferencesService,
+    StaffNoticeService,
+  ],
+  exports: [StaffNoticeService],
 })
 export class ApprovalNotificationsModule {}

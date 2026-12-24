@@ -19,6 +19,7 @@ import { SkillRegistry } from '../skills/skill.registry';
 import {
   ApprovalReplyService,
   approvalSlotOf,
+  NOTICE_PROMPT_SLOT,
   parseApprovalReply,
 } from './approval-reply.service';
 import {
@@ -323,6 +324,15 @@ export class ChannelCommandService {
       if (answer !== null) return this.reply(ctx, answer);
     }
     if (live?.status === 'AWAITING_CONFIRM') {
+      const said = message.toLowerCase();
+      if (
+        live.slots?.[NOTICE_PROMPT_SLOT] &&
+        !AFFIRMATIVE_REPLIES.has(said) &&
+        !NEGATIVE_REPLIES.has(said)
+      ) {
+        await this.close(live, 'EXPIRED');
+        return this.startFresh(ctx);
+      }
       return this.handleConfirmation(live, ctx);
     }
     if (live?.status === 'COLLECTING') {

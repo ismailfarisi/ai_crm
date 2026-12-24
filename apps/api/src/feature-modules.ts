@@ -37,6 +37,7 @@ import { AssistantModule } from '@/modules/assistant/assistant.module';
 import { OverheadsModule } from '@/modules/overheads/overheads.module';
 import { PayrollModule } from '@/modules/payroll/payroll.module';
 import { JobCostingModule } from '@/modules/job-costing/job-costing.module';
+import { RfqInboxModule } from '@/modules/rfq-inbox/rfq-inbox.module';
 
 /**
  * The feature module registry, kept out of `app.module.ts` and
@@ -95,6 +96,8 @@ export const FEATURE_MODULES = [
   PayrollModule,
   // Timesheets and the actual labour cost of jobs.
   JobCostingModule,
+  // New RFQ emails become costed draft quotes; runs on @Cron, so API process only.
+  RfqInboxModule,
 ];
 
 /**

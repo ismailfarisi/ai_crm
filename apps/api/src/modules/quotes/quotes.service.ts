@@ -54,7 +54,10 @@ import {
 } from './workflows/interfaces';
 import { AutomationEventBridgeService } from '../automations/services/automation-event-bridge.service';
 import { CostingService } from '../catalog/costing.service';
-import { RfqCostingService } from '../catalog/rfq-costing.service';
+import {
+  RfqCostingService,
+  type RfqDraft,
+} from '../catalog/rfq-costing.service';
 import { draftQuestions, draftReviewNotes } from '../catalog/rfq-draft-notes';
 import { RbacService } from '../rbac/rbac.service';
 import { TaxService } from '../tax/tax.service';
@@ -93,6 +96,11 @@ export interface CreateQuoteOptions extends CostVisibility {
    * order the customer already priced must keep the caller's lines.
    */
   draftFromPrompt?: boolean;
+  /**
+   * A request already read and costed (an RFQ email, say), used instead of
+   * reading the prompt again. Only with `draftFromPrompt`.
+   */
+  draft?: RfqDraft;
 }
 
 @Injectable()
@@ -135,6 +143,7 @@ export class QuotesService {
     tenantId: string,
     prompt: string,
     userId?: string,
+    given?: RfqDraft,
   ): Promise<{
     items: QuoteLineItem[];
     notes: string | null;
@@ -143,13 +152,11 @@ export class QuotesService {
     currency?: string;
     customerName?: string;
   } | null> {
-    if (!this.rfqCosting) return null;
+    if (!this.rfqCosting && !given) return null;
     try {
-      const draft = await this.rfqCosting.draftFromText(
-        tenantId,
-        prompt,
-        userId,
-      );
+      const draft =
+        given ??
+        (await this.rfqCosting!.draftFromText(tenantId, prompt, userId));
       // Options the customer asked about go in the review notes, not on the quote.
       const priced = draft.lines.filter(
         (line) =>
@@ -410,6 +417,7 @@ export class QuotesService {
             tenantId,
             payload.prompt,
             (payload as { actorUserId?: string }).actorUserId,
+            options.draft,
           )
         : null;
     // What the caller left out comes from the customer record, then the

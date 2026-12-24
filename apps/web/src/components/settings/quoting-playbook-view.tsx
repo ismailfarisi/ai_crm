@@ -392,8 +392,9 @@ function EnquiriesSection({
 }) {
   const [addresses, setAddresses] = useState(value.ownAddresses.join('\n'));
   const [sla, setSla] = useState(String(value.slaDays));
+  const [autoDraft, setAutoDraft] = useState(value.autoDraft ?? true);
   const [error, setError] = useState<string>();
-  const dirty = useChanged([addresses, sla]);
+  const dirty = useChanged([addresses, sla, autoDraft]);
 
   return (
     <form
@@ -411,7 +412,7 @@ function EnquiriesSection({
         );
         if (bad) return setError(`"${bad}" is not an email address or a domain`);
         setError(undefined);
-        onSave({ ownAddresses, slaDays });
+        onSave({ ownAddresses, slaDays, autoDraft });
       }}
     >
       <SectionTitle
@@ -436,6 +437,22 @@ function EnquiriesSection({
         value={sla}
         onChange={(e) => setSla(e.target.value)}
       />
+      <label className="flex items-start gap-2 text-sm text-ink">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          disabled={!canEdit}
+          checked={autoDraft}
+          onChange={(e) => setAutoDraft(e.target.checked)}
+        />
+        <span>
+          Draft a quote from each new RFQ email
+          <span className="block text-xs text-ink-subtle">
+            The AI reads the email and any PDF or photo with it, prices what it can, and leaves the questions for you.
+            The draft waits for you to check it; nothing is sent to the customer.
+          </span>
+        </span>
+      </label>
       <SaveRow canEdit={canEdit} saving={saving} dirty={dirty} error={error} />
     </form>
   );

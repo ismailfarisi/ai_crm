@@ -112,7 +112,10 @@ export type NotificationType =
   | 'CONVERSATION_HANDOVER'
   | 'JOB_OVER_BUDGET'
   | 'BALANCE_READY'
-  | 'AUTOMATION';
+  | 'AUTOMATION'
+  | 'RFQ_DRAFTED'
+  | 'PO_CHECKED'
+  | 'CHASER_READY';
 
 export interface NotificationDto {
   id: string;

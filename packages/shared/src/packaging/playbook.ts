@@ -25,6 +25,8 @@ export interface QuotingPlaybook {
     ownAddresses: string[];
     /** Days a request may wait before it counts as overdue. */
     slaDays: number;
+    /** Draft a costed quote from each new RFQ email, for a person to check. */
+    autoDraft: boolean;
   };
 }
 
@@ -33,7 +35,7 @@ export const DEFAULT_QUOTING_PLAYBOOK: QuotingPlaybook = {
   benchmarks: [],
   replyTerms: QUOTE_REPLY_TERMS,
   boughtInParts: DEFAULT_BOUGHT_IN_PARTS,
-  enquiries: { ownAddresses: [], slaDays: 2 },
+  enquiries: { ownAddresses: [], slaDays: 2, autoDraft: true },
 };
 
 const money = z.number().nonnegative().max(10_000_000);
@@ -106,6 +108,11 @@ export const quotingPlaybookSchema = z.object({
   enquiries: z.object({
     ownAddresses: z.array(ownAddress).max(20),
     slaDays: z.number().int().min(0).max(60),
+    /**
+     * Read each new RFQ email as it arrives and draft a costed quote for a
+     * person to check. Nothing is sent to the customer.
+     */
+    autoDraft: z.boolean().default(true),
   }),
 });
 
