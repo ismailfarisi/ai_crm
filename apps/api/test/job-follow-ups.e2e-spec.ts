@@ -303,6 +303,40 @@ describe('Job follow-ups', () => {
     ]);
   }, 30_000);
 
+  it('sends the owner one report a night, even when the AI is down', async () => {
+    await shop(ChannelProviderType.TELEGRAM, {
+      botToken: 't',
+      staffCheckIns: true,
+    });
+    ai.mockRejectedValue(new Error('down'));
+    await service.sweep(at(9)); // 19:00 in Dubai
+    expect(telegram).not.toHaveBeenCalled();
+    await service.sweep(at(10));
+    await service.sweep(at(11));
+    expect(telegram).toHaveBeenCalledTimes(1);
+    expect(telegram.mock.calls[0][1].body).toContain(
+      'Progress report: 1 active job\n\nWO-2026-0001 (Gift boxes)',
+    );
+    await service.sweep(at(34));
+    expect(telegram).toHaveBeenCalledTimes(2);
+  }, 30_000);
+
+  it('sends the report headline in the WhatsApp template outside the 24 hours', async () => {
+    await shop(ChannelProviderType.WHATSAPP_META, {
+      phoneNumberId: 'p',
+      accessToken: 'a',
+      staffCheckIns: true,
+      checkInTemplateName: 'job_question',
+    });
+    ai.mockResolvedValue(plan());
+    await service.sweep(at(10));
+    expect(whatsapp).toHaveBeenCalledTimes(1);
+    expect(whatsapp.mock.calls[0][1].template?.parameters).toEqual([
+      'Daily progress report',
+      '1 active job. Reply "progress report" for the details.',
+    ]);
+  }, 30_000);
+
   it('uses the WhatsApp template when the person has not written for a day', async () => {
     const s = await shop(ChannelProviderType.WHATSAPP_META, {
       phoneNumberId: 'p',

@@ -6,7 +6,9 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThan, Repository } from 'typeorm';
 import {
+  DOCUMENT_TIME_ZONE,
   PERMISSIONS,
+  SYSTEM_ROLES,
   type WorkOrderDto,
   type WorkOrderQueryPayload,
   formatDisplayDate,
@@ -33,6 +35,7 @@ import {
   lastWhatsAppMessageFrom,
 } from '../whatsapp-window';
 import { ChannelCryptoService } from './channel-crypto.service';
+import { ChannelIdempotencyService } from './channel-idempotency.service';
 import {
   JOB_PLAN_FEATURE,
   JOB_REPLY_FEATURE,
@@ -53,6 +56,10 @@ const MAX_PLAN_HOURS = 7 * 24;
 /** Limits the model cannot talk its way past. */
 const MIN_GAP_MS = 2 * HOUR_MS;
 const MAX_ASKS_PER_PERSON_PER_DAY = 5;
+/** From this hour (DOCUMENT_TIME_ZONE) the owner gets the day's report. */
+const REPORT_HOUR = 20;
+/** Telegram and WhatsApp refuse a message over 4096 characters. */
+const MAX_REPORT_CHARS = 3500;
 const REPLY_WAIT_MS = 24 * HOUR_MS;
 /** After an AI failure (budget, outage) the organisation is left alone this long. */
 const AI_BACKOFF_MS = HOUR_MS;
@@ -86,6 +93,21 @@ export function toWorkingTime(
   if (hour >= endHourUtc) next.setUTCDate(next.getUTCDate() + 1);
   next.setUTCHours(startHourUtc, 0, 0, 0);
   return next;
+}
+
+/** The calendar day and hour where the business is. */
+export function localDayAndHour(at: Date): { day: string; hour: number } {
+  const [day, hour] = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: DOCUMENT_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  })
+    .format(at)
+    .split(' ');
+  return { day, hour: Number(hour) };
 }
 
 /** Changes when the board does, not as a clock runs. */
@@ -131,6 +153,7 @@ export class JobFollowUpService {
     private readonly crypto: ChannelCryptoService,
     private readonly tenantContext: TenantContextService,
     private readonly config: ConfigService<AppConfig, true>,
+    private readonly once: ChannelIdempotencyService,
     // ChannelsService depends, via the command service, on this one.
     private readonly moduleRef: ModuleRef,
     @InjectRepository(JobFollowUp)
@@ -196,8 +219,68 @@ export class JobFollowUpService {
     ).flat();
 
     await this.closeFinished(orgId, jobs, now);
+    // Before planning, so an AI outage does not cost the owner the report.
+    await this.sendNightlyReport(orgId, channels, jobs, now);
     await this.plan(orgId, jobs, now);
     await this.askDue(orgId, channels, jobs, now);
+  }
+
+  /**
+   * The day's progress report, to each owner on the chat they linked. Once a
+   * day: a sweep missed at the hour is made up later the same evening.
+   */
+  private async sendNightlyReport(
+    orgId: string,
+    channels: FollowUpChannel[],
+    jobs: WorkOrderDto[],
+    now: Date,
+  ): Promise<void> {
+    const { day, hour } = localDayAndHour(now);
+    if (hour < REPORT_HOUR || !jobs.length) return;
+    try {
+      await this.once.runOnce(orgId, `job-report:${day}`, async () => {
+        const owners: Array<{ id: string }> = await this.followUps.query(
+          `SELECT DISTINCT u."id" FROM "users" u
+             JOIN "user_roles" ur ON ur."userId" = u."id"
+             JOIN "roles" r ON r."id" = ur."roleId"
+            WHERE u."tenant_id" = $1 AND u."isActive" AND r."slug" = $2`,
+          [orgId, SYSTEM_ROLES.OWNER],
+        );
+        if (!owners.length) return;
+        const identities = await this.identities.find({
+          where: {
+            organizationId: orgId,
+            userId: In(owners.map((o) => o.id)),
+            provider: In(channels.map((c) => c.provider)),
+          },
+          order: { createdAt: 'ASC' },
+        });
+        const report = await this.buildReport(orgId, jobs);
+        for (const { id } of owners) {
+          for (const channel of channels) {
+            const identity = identities.find(
+              (i) => i.userId === id && i.provider === channel.provider,
+            );
+            if (!identity) continue;
+            const sent = await this.send(
+              orgId,
+              channel,
+              identity,
+              report.text,
+              [
+                'Daily progress report',
+                `${report.headline}. Reply "progress report" for the details.`,
+              ],
+            );
+            if (sent) break;
+          }
+        }
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Nightly job report for ${orgId} failed: ${errorText(err)}`,
+      );
+    }
   }
 
   /** Closes open rows that no longer need an answer, so the job is planned anew. */
@@ -431,7 +514,16 @@ export class JobFollowUpService {
         if (!identity || (await this.isMidCommand(orgId, identity, now))) {
           continue;
         }
-        if (await this.send(orgId, channel, identity, job, row.question!)) {
+        const about = `${job.woNumber} (${job.description})`;
+        if (
+          await this.send(
+            orgId,
+            channel,
+            identity,
+            `${about}\n${row.question}`,
+            [about, row.question!],
+          )
+        ) {
           return identity;
         }
       }
@@ -477,10 +569,10 @@ export class JobFollowUpService {
     orgId: string,
     channel: FollowUpChannel,
     identity: StaffChannelIdentity,
-    job: WorkOrderDto,
-    question: string,
+    body: string,
+    /** What fills the WhatsApp template when free text is not allowed. */
+    blanks: [string, string],
   ): Promise<boolean> {
-    const about = `${job.woNumber} (${job.description})`;
     let template: OutboundPayload['template'];
     if (channel.provider === ChannelProviderType.WHATSAPP_META) {
       const last = await lastWhatsAppMessageFrom(
@@ -491,14 +583,14 @@ export class JobFollowUpService {
       if (!insideWhatsAppWindow(last)) {
         if (!channel.template) {
           this.logger.warn(
-            `No WhatsApp template for job questions in org ${orgId}; user ${identity.userId} last wrote over 24 hours ago`,
+            `No WhatsApp job template in org ${orgId}; user ${identity.userId} last wrote over 24 hours ago`,
           );
           return false;
         }
         template = {
           ...channel.template,
           // A template blank cannot hold a line break.
-          parameters: [about, question].map((p) => p.replace(/\s+/g, ' ')),
+          parameters: blanks.map((p) => p.replace(/\s+/g, ' ')),
         };
       }
     }
@@ -508,13 +600,13 @@ export class JobFollowUpService {
         .sendMessage(orgId, 'system:job-follow-up', {
           provider: identity.provider,
           recipient: identity.identifier,
-          body: `${about}\n${question}`,
+          body: template ? blanks.join('\n') : body,
           ...(template ? { template } : {}),
         });
       return true;
     } catch (err) {
       this.logger.warn(
-        `Could not ask user ${identity.userId} on ${identity.provider}: ${errorText(err)}`,
+        `Could not message user ${identity.userId} on ${identity.provider}: ${errorText(err)}`,
       );
       return false;
     }
@@ -609,6 +701,13 @@ export class JobFollowUpService {
       await this.production.list(orgId, {} as WorkOrderQueryPayload, false)
     ).filter(isActive);
     if (!jobs.length) return 'No jobs are in production.';
+    return (await this.buildReport(orgId, jobs)).text;
+  }
+
+  private async buildReport(
+    orgId: string,
+    jobs: WorkOrderDto[],
+  ): Promise<{ headline: string; text: string }> {
     const rows = await this.followUps.find({
       where: { tenantId: orgId, workOrderId: In(jobs.map((j) => j.id)) },
       order: { createdAt: 'DESC' },
@@ -662,14 +761,34 @@ export class JobFollowUpService {
       }
       return parts.join('\n  ');
     });
-    // Chat apps cut or refuse very long messages.
-    const shown = lines.slice(0, 15);
-    const more = lines.length - shown.length;
-    return (
-      `Progress report: ${jobs.length} active ${jobs.length === 1 ? 'job' : 'jobs'}\n\n` +
-      shown.join('\n\n') +
-      (more > 0 ? `\n\n…and ${more} more on the Production board.` : '')
-    );
+    let shown = 0;
+    let length = 0;
+    while (shown < lines.length) {
+      length += lines[shown].length + 2;
+      if (length > MAX_REPORT_CHARS) break;
+      shown++;
+    }
+    const more = lines.length - shown;
+
+    const count = (health: JobHealth) =>
+      entries.filter((e) => e.answer?.health === health).length;
+    const headline = [
+      `${jobs.length} active ${jobs.length === 1 ? 'job' : 'jobs'}`,
+      ...[
+        [count('BLOCKED'), 'blocked'] as const,
+        [count('AT_RISK'), 'at risk'] as const,
+        [entries.filter((e) => e.overdue).length, 'overdue'] as const,
+      ]
+        .filter(([n]) => n > 0)
+        .map(([n, label]) => `${n} ${label}`),
+    ].join(', ');
+    return {
+      headline,
+      text:
+        `Progress report: ${headline}\n\n` +
+        lines.slice(0, shown).join('\n\n') +
+        (more > 0 ? `\n\n…and ${more} more on the Production board.` : ''),
+    };
   }
 
   private enabledChannels(configs: ChannelConfig[]): FollowUpChannel[] {

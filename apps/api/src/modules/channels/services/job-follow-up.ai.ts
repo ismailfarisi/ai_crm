@@ -105,7 +105,11 @@ export const replySchema = z.object({
     .string()
     .nullable()
     .transform((d) => (z.iso.date().safeParse(d).success ? d : null)),
-  summary: z.string().trim().min(1),
+  summary: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((s) => s.slice(0, 500)),
   boardAction: z.enum(['NONE', 'START', 'STOP', 'FINISH', 'COMPLETE']),
 });
 export type ReadReply = z.output<typeof replySchema>;

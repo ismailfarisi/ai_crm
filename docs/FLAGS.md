@@ -1832,8 +1832,12 @@ a change on the board closes the plan, and the job is planned again.
 - A reply is recorded at once. A change it implies on the board still goes
   through the work order skill's own YES.
 - A blocked or at-risk reply raises a bell notification only, not a chat
-  message. "Progress report" in staff chat or the assistant gives the summary;
-  there is no report page and no scheduled report yet.
+  message.
+- Owners get the progress report on their linked chat once a night, from 20:00
+  UAE time (fixed in code), when any job is active. "Progress report" in staff
+  chat or the assistant gives it at any time. Outside WhatsApp's 24 hours only
+  the headline fits the template; replying "progress report" brings the rest.
+  There is no report page yet.
 
 ---
 
