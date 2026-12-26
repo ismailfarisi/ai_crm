@@ -57,6 +57,8 @@ export interface ChannelCommandResult {
 export interface InboundDelivery {
   signed?: boolean;
   sharedChat?: boolean;
+  /** The person tapped a button instead of writing. */
+  buttonId?: string;
 }
 
 /** Sent to a linked staff member whose command arrived on an unsigned webhook. */
@@ -292,6 +294,16 @@ export class ChannelCommandService {
       ...(attachment ? { attachment } : {}),
     };
 
+    if (delivery.buttonId && this.jobFollowUps) {
+      const answer = await this.jobFollowUps.takeTap(
+        organizationId,
+        userId,
+        provider,
+        delivery.buttonId,
+      );
+      if (answer) return this.reply(ctx, answer);
+    }
+
     await this.expireStale(organizationId, provider, senderIdentifier);
 
     // A file is always a new command. It cannot be a YES, and answering an
@@ -427,7 +439,7 @@ export class ChannelCommandService {
   }
 
   /**
-   * The answer to a question the AI asked about a job, when one is waiting.
+   * The answer to what the AI asked about one or more jobs, when it is waiting.
    * What it says is recorded at once; a change it implies on the board goes
    * through the work order skill's own preview and YES.
    */
@@ -436,31 +448,48 @@ export class ChannelCommandService {
   ): Promise<ChannelCommandResult | null> {
     // "approve QT-0001" is a command whatever else is waiting.
     if (parsePlainQuoteCommand(ctx.message)) return null;
-    const answer = await this.jobFollowUps?.readReply(
+    const read = await this.jobFollowUps?.readReply(
       ctx.organizationId,
       ctx.userId,
       ctx.provider,
       ctx.message,
     );
-    if (!answer) return null;
-    const noted = `Noted for ${answer.woNumber}: ${answer.summary}`;
+    if (!read) return null;
+    const parts = [
+      read.answers
+        .map((a) => `Noted for ${a.woNumber}: ${a.summary}`)
+        .join('\n'),
+    ];
+    if (read.waiting.length) {
+      parts.push(`Still waiting to hear about ${read.waiting.join(', ')}.`);
+    }
     const skill = this.registry
       .permittedFor(ctx.permissions, 'channel')
       .find((s) => s.name === CHANNEL_SKILLS.WORK_ORDER_MANAGE);
-    if (answer.boardAction === 'NONE' || !skill) return this.reply(ctx, noted);
-    const next = await this.advance(
-      skill,
-      {
-        workOrderNumber: answer.woNumber,
-        action: answer.boardAction,
-        ...(answer.operationLabel && answer.boardAction !== 'COMPLETE'
-          ? { operationQuery: answer.operationLabel }
-          : {}),
-      },
-      ctx,
-      null,
+    const [change, ...others] = read.answers.filter(
+      (a) => a.boardAction !== 'NONE',
     );
-    return this.reply(ctx, [noted, next.reply?.body].filter(Boolean).join('\n\n'));
+    if (skill && change) {
+      if (others.length) {
+        parts.push(
+          `I can update one job on the board at a time. Message me again about ${others.map((a) => a.woNumber).join(', ')} after this one.`,
+        );
+      }
+      const next = await this.advance(
+        skill,
+        {
+          workOrderNumber: change.woNumber,
+          action: change.boardAction,
+          ...(change.operationLabel && change.boardAction !== 'COMPLETE'
+            ? { operationQuery: change.operationLabel }
+            : {}),
+        },
+        ctx,
+        null,
+      );
+      if (next.reply?.body) parts.push(next.reply.body);
+    }
+    return this.reply(ctx, parts.join('\n\n'));
   }
 
   /** Answers a confirmation that has no live conversation behind it. */

@@ -1,10 +1,7 @@
 import { createHmac } from 'crypto';
 import * as nodemailer from 'nodemailer';
 import { Resend } from 'resend';
-import {
-  TELEGRAM_SECRET_REGISTERED,
-  TelegramDriver,
-} from './telegram.driver';
+import { TELEGRAM_SECRET_REGISTERED, TelegramDriver } from './telegram.driver';
 import { MetaWhatsAppDriver } from './meta-whatsapp.driver';
 import { EmailSmtpDriver } from './email-smtp.driver';
 import { EmailResendDriver } from './email-resend.driver';
@@ -1283,6 +1280,116 @@ describe('Channel Drivers', () => {
         driver.downloadMedia({ accessToken: 'tok' }, 'media-9', 1000),
       ).rejects.toThrow('too large');
       expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('reply buttons', () => {
+    const button = (id: string) => ({ id, label: id.toUpperCase() });
+    const sent = async (
+      driver: TelegramDriver | MetaWhatsAppDriver,
+      payload: object,
+    ) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ ok: true, result: {}, messages: [{ id: '1' }] }),
+      });
+      await driver.sendMessage(
+        { botToken: 't', phoneNumberId: 'p', accessToken: 'a' },
+        { recipient: '1', body: 'Q?', ...payload },
+      );
+      return JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    };
+
+    it('Telegram: sends them under the message and reads a tap', async () => {
+      const driver = new TelegramDriver();
+      const body = await sent(driver, {
+        buttons: [[button('a'), button('b')]],
+      });
+      expect(body.reply_markup).toEqual({
+        inline_keyboard: [
+          [
+            { text: 'A', callback_data: 'a' },
+            { text: 'B', callback_data: 'b' },
+          ],
+        ],
+      });
+      const tap = {
+        update_id: 1,
+        callback_query: {
+          id: '77',
+          from: { id: 5, first_name: 'Ahmed' },
+          data: 'b',
+          message: {
+            chat: { id: 5, type: 'private' },
+            reply_markup: body.reply_markup,
+          },
+        },
+      };
+      const parsed = await driver.parseWebhookPayload({}, {}, tap);
+      expect(parsed).toMatchObject({
+        senderIdentifier: '5',
+        body: 'B',
+        buttonId: 'b',
+        externalMessageId: 'tap:77',
+      });
+      await driver.acknowledge({ botToken: 't' }, parsed!);
+      expect(global.fetch).toHaveBeenLastCalledWith(
+        'https://api.telegram.org/bott/answerCallbackQuery',
+        expect.objectContaining({ body: '{"callback_query_id":"77"}' }),
+      );
+    });
+
+    it('WhatsApp: sends up to three, else plain text, and reads a tap', async () => {
+      const driver = new MetaWhatsAppDriver();
+      const three = [[button('a'), button('b'), button('c')]];
+      expect(await sent(driver, { buttons: three })).toMatchObject({
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: 'Q?' },
+          action: {
+            buttons: [
+              { type: 'reply', reply: { id: 'a', title: 'A' } },
+              { type: 'reply', reply: { id: 'b', title: 'B' } },
+              { type: 'reply', reply: { id: 'c', title: 'C' } },
+            ],
+          },
+        },
+      });
+      const four = [...three, [button('d')]];
+      expect(await sent(driver, { buttons: four })).toMatchObject({
+        type: 'text',
+        text: { body: 'Q?' },
+      });
+      const [parsed] = await driver.parseWebhookMessages(
+        {},
+        {},
+        {
+          entry: [
+            {
+              changes: [
+                {
+                  value: {
+                    messages: [
+                      {
+                        id: 'wamid.1',
+                        from: '971500000000',
+                        type: 'interactive',
+                        interactive: {
+                          type: 'button_reply',
+                          button_reply: { id: 'b', title: 'B' },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      );
+      expect(parsed).toMatchObject({ body: 'B', buttonId: 'b' });
     });
   });
 });

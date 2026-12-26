@@ -17,6 +17,9 @@ const PLACEHOLDER: Record<(typeof FILE_KINDS)[number], string> = {
   sticker: 'Sticker',
 };
 
+/** WhatsApp's limit for the text above reply buttons; plain text takes 4096. */
+const INTERACTIVE_BODY_MAX = 1024;
+
 export class MetaWhatsAppDriver implements ChannelDriver {
   async testConnection(
     credentials: Record<string, any>,
@@ -60,6 +63,11 @@ export class MetaWhatsAppDriver implements ChannelDriver {
     if (!credentials?.phoneNumberId || !credentials?.accessToken) {
       throw new Error('Missing phoneNumberId or accessToken in credentials');
     }
+    const buttons = payload.buttons?.flat() ?? [];
+    const tappable =
+      buttons.length > 0 &&
+      buttons.length <= 3 &&
+      payload.body.length <= INTERACTIVE_BODY_MAX;
     const res = await fetch(
       `https://graph.facebook.com/v19.0/${credentials.phoneNumberId}/messages`,
       {
@@ -88,7 +96,21 @@ export class MetaWhatsAppDriver implements ChannelDriver {
                   ],
                 },
               }
-            : { type: 'text', text: { body: payload.body } }),
+            : tappable
+              ? {
+                  type: 'interactive',
+                  interactive: {
+                    type: 'button',
+                    body: { text: payload.body },
+                    action: {
+                      buttons: buttons.map(({ id, label }) => ({
+                        type: 'reply',
+                        reply: { id, title: label },
+                      })),
+                    },
+                  },
+                }
+              : { type: 'text', text: { body: payload.body } }),
         }),
       },
     );
@@ -202,10 +224,15 @@ export class MetaWhatsAppDriver implements ChannelDriver {
         : undefined;
     // Only a picture or a document can be a receipt or an invoice.
     const media = kind === 'image' || kind === 'document' ? kept : undefined;
+    const tapped = msg.interactive?.button_reply;
     return {
       senderIdentifier: String(msg.from),
+      ...(tapped?.id ? { buttonId: String(tapped.id) } : {}),
       body:
         msg.text?.body ||
+        tapped?.title ||
+        // A quick-reply button that is part of an approved template.
+        msg.button?.text ||
         kept?.caption ||
         (kept
           ? kept.filename
@@ -273,4 +300,3 @@ interface WhatsAppProfileContact {
   wa_id?: unknown;
   profile?: { name?: unknown };
 }
-

@@ -55,6 +55,10 @@ export class JobFollowUp {
   @Column({ type: 'text', nullable: true })
   reason: string | null;
 
+  /** A person wrote the question or picked its time, so the AI leaves it alone. */
+  @Column({ type: 'boolean', default: false })
+  edited: boolean;
+
   /** The job's state on the board when this was planned; see `boardState`. */
   @Column({ name: 'board_state', type: 'varchar', length: 64 })
   boardState: string;

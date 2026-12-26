@@ -1843,8 +1843,8 @@ a change on the board closes the plan, and the job is planned again.
   With both on, Telegram is tried first.
 - Code, not the model, enforces: working days, hours and holidays
   (`organizations.work_week`, set in Settings → Company; Monday to Saturday,
-  08:00 to 19:00 until changed), one open question per person, five a day per
-  person, two hours between questions on a job. Times are UAE time for every
+  08:00 to 19:00 until changed), one unanswered message per person, five
+  messages a day per person, two hours between questions on a job. Times are UAE time for every
   organisation, like document dates.
 - Who is asked: the person given the step, else the job
   (`work_orders.assignee_id`, `work_order_operations.assignee_id`), then the
@@ -1853,6 +1853,27 @@ a change on the board closes the plan, and the job is planned again.
   Anyone with a leave record covering today is passed over, which needs their
   employee record linked to their login. An assignee who has not linked a chat
   is passed over silently; nothing on the job says so.
+- **One message for several jobs.** Questions for the same person that are due,
+  or due within two hours, go in one numbered message: five jobs at most, and
+  fewer when the text would not fit a WhatsApp template. One reply can answer
+  any of them.
+- **Buttons.** "On track", "Delayed" and "Blocked" are handled without the
+  model. After the last two, the person's next message within two hours is read
+  as the reason. Telegram shows a row per job. WhatsApp allows three buttons
+  and none on a template sent this way, so a message about several jobs, or
+  outside the 24 hours, is plain text there.
+- **Usual pace** compares recorded with estimated time on steps finished in the
+  last 180 days, per work centre, and per template where at least three jobs
+  used it. Steps closed without recorded time are left out, so a floor that
+  never starts the clock teaches it nothing.
+- **Likely late** is the date staff gave, else the work left at that pace,
+  spread over working hours one step at a time. It ignores other jobs waiting
+  for the same machine, so it is optimistic. Managers are told once per due
+  date, unless staff have already called the job late or blocked.
+- **Production → Follow-ups** shows the plan. A question edited there is asked
+  even if the board changes. "Ask now" sets aside working hours, the daily cap
+  and the one-message rule, but not leave. "Skip" has the AI look at the job
+  again after a working day.
 - Holidays are typed in by hand; there is no public-holiday calendar.
 - WhatsApp needs an approved two-blank template (the job, the question) for
   staff who last wrote over 24 hours ago. Without it they are not asked there.

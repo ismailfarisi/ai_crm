@@ -56,6 +56,7 @@ import { CatalogItem } from '../catalog/entities/catalog-item.entity';
 import { Material } from '../catalog/entities/material.entity';
 import { StockItem } from '../inventory/entities/stock-item.entity';
 import { WhatsAppSendController } from './whatsapp-send.controller';
+import { JobFollowUpsController } from './job-follow-ups.controller';
 import { CustomerSendersController } from './customer-senders.controller';
 import { Customer } from '../customers/entities/customer.entity';
 import { Organization } from '../organizations/entities/organization.entity';
@@ -118,10 +119,13 @@ import { DeliveryNote } from '../credits/entities/credit-note.entity';
     ChannelsController,
     ChannelsWebhookController,
     CustomerSendersController,
+    JobFollowUpsController,
     WhatsAppSendController,
   ],
   providers: [
-    BusinessService, BusinessScheduler, BusinessSpecialists,
+    BusinessService,
+    BusinessScheduler,
+    BusinessSpecialists,
     ChannelsService,
     ChannelAiPreviewService,
     ChannelThreadService,

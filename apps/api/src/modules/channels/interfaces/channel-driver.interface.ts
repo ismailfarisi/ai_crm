@@ -7,6 +7,19 @@ export interface OutboundPayload {
    * customer outside the 24-hour window. `body` is still what is recorded.
    */
   template?: { name: string; language: string; parameters: string[] };
+  /**
+   * One-tap answers, in rows. Telegram shows every row; WhatsApp takes three
+   * buttons at most and none with a template, and is sent plain text beyond
+   * that. Other channels ignore them, so `body` must make sense alone.
+   */
+  buttons?: ReplyButton[][];
+}
+
+export interface ReplyButton {
+  /** Comes back as `buttonId`. Telegram allows 64 bytes. */
+  id: string;
+  /** WhatsApp allows 20 characters. */
+  label: string;
 }
 
 /**
@@ -44,6 +57,8 @@ export interface ParsedWebhookMessage {
   /** What the inbox shows. For a file, its caption or a placeholder naming it. */
   body: string;
   externalMessageId?: string;
+  /** Set when the person tapped a button; `body` is then its label. */
+  buttonId?: string;
   rawPayload: Record<string, any>;
   /**
    * The one file a chat command can act on (a receipt, a supplier invoice):
@@ -114,6 +129,11 @@ export interface ChannelDriver {
     /** Sent back by the provider on every delivery, so it can be checked. */
     secretToken?: string,
   ): Promise<{ success: boolean; message: string }>;
+  /** Tells the provider a tap arrived, where it waits to hear (Telegram). */
+  acknowledge?(
+    credentials: Record<string, any>,
+    message: ParsedWebhookMessage,
+  ): Promise<void>;
   /** Providers that deliver files by reference implement this. */
   downloadMedia?(
     credentials: Record<string, any>,

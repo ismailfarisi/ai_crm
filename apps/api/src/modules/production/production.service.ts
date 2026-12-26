@@ -75,6 +75,15 @@ const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 /** UTC calendar day: the platform has no tenant time zone. */
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
+export interface OperationPace {
+  workCenterId: string;
+  /** Null: every template on that work centre together. */
+  templateName: string | null;
+  jobs: number;
+  /** 1.4 means 40% longer than estimated. */
+  ratio: number;
+}
+
 export interface CreateWorkOrdersResult {
   created: WorkOrderDto[];
   skipped: { salesOrderLineId: string; description: string; reason: string }[];
@@ -1354,6 +1363,28 @@ export class ProductionService {
   /* ------------------------------------------------------------------ *
    * The report
    * ------------------------------------------------------------------ */
+
+  /**
+   * How long finished steps took against their estimate, per work centre and,
+   * where there is enough history, per template on it. Steps closed without
+   * any recorded time say nothing about pace and are left out.
+   */
+  async operationPace(tenantId: string, since: Date): Promise<OperationPace[]> {
+    return this.workOrders.query(
+      `SELECT op."work_center_id" AS "workCenterId",
+              CASE WHEN GROUPING(wo."template_name") = 0 THEN wo."template_name" END AS "templateName",
+              count(DISTINCT wo."id")::int AS "jobs",
+              (sum(op."actual_minutes") / sum(op."estimated_setup_minutes" + op."estimated_run_minutes"))::float AS "ratio"
+         FROM "work_order_operations" op
+         JOIN "work_orders" wo ON wo."id" = op."work_order_id"
+        WHERE wo."tenant_id" = $1 AND wo."status" = 'COMPLETE' AND wo."completed_at" >= $2
+          AND op."status" = 'DONE' AND op."actual_minutes" > 0
+          AND op."estimated_setup_minutes" + op."estimated_run_minutes" > 0
+        GROUP BY GROUPING SETS ((op."work_center_id", wo."template_name"), (op."work_center_id"))
+       HAVING GROUPING(wo."template_name") = 1 OR wo."template_name" IS NOT NULL`,
+      [tenantId, since],
+    );
+  }
 
   /**
    * Estimated against actual minutes for every finished operation on a

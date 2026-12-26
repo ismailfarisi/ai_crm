@@ -143,6 +143,19 @@ describe('Job follow-ups', () => {
       },
     ],
   });
+  /** What the AI reads in a reply, one entry per job. */
+  const said = (...jobs: Array<Record<string, unknown>>) => ({
+    answersQuestion: true,
+    jobs: jobs.map((job) => ({
+      job: 'WO-2026-0001',
+      health: 'ON_TRACK',
+      progressPct: null,
+      expectedFinish: null,
+      summary: 'Fine.',
+      boardAction: 'NONE',
+      ...job,
+    })),
+  });
   const rows = (org: string) =>
     sql(
       'SELECT * FROM job_follow_ups WHERE tenant_id = $1 ORDER BY created_at',
@@ -183,14 +196,12 @@ describe('Job follow-ups', () => {
       );
     ai.mockImplementation((feature: string) =>
       feature === 'production.follow_up_reply'
-        ? {
-            answersQuestion: true,
+        ? said({
             health: 'BLOCKED',
             progressPct: 40,
             expectedFinish: 'soon',
             summary: 'The die is broken and a new one comes tomorrow.',
-            boardAction: 'NONE',
-          }
+          })
         : plan({ hoursFromNow: 20 }),
     );
     const reply = await say('die is broken, new one tomorrow');
@@ -226,14 +237,7 @@ describe('Job follow-ups', () => {
     });
     ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
     await service.sweep(at(0));
-    ai.mockResolvedValue({
-      answersQuestion: false,
-      health: 'UNKNOWN',
-      progressPct: null,
-      expectedFinish: null,
-      summary: 'x',
-      boardAction: 'NONE',
-    });
+    ai.mockResolvedValue({ answersQuestion: false, jobs: [] });
     const answer = await context.runWithTenant(s.org, () =>
       service.readReply(
         s.org,
@@ -253,14 +257,14 @@ describe('Job follow-ups', () => {
     });
     ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
     await service.sweep(at(0));
-    ai.mockResolvedValue({
-      answersQuestion: true,
-      health: 'DONE',
-      progressPct: 100,
-      expectedFinish: null,
-      summary: 'The job is finished.',
-      boardAction: 'COMPLETE',
-    });
+    ai.mockResolvedValue(
+      said({
+        health: 'DONE',
+        progressPct: 100,
+        summary: 'The job is finished.',
+        boardAction: 'COMPLETE',
+      }),
+    );
     const result = await context.runWithTenant(s.org, () =>
       app
         .get(ChannelCommandService)
@@ -545,14 +549,7 @@ describe('Job follow-ups', () => {
       ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
       await service.sweep(at(hours));
       telegram.mockClear();
-      ai.mockResolvedValue({
-        answersQuestion: true,
-        health,
-        progressPct: null,
-        expectedFinish: null,
-        summary: 'The die is broken.',
-        boardAction: 'NONE',
-      });
+      ai.mockResolvedValue(said({ health, summary: 'The die is broken.' }));
       await context.runWithTenant(s.org, () =>
         service.readReply(s.org, worker, ChannelProviderType.TELEGRAM, 'x'),
       );
@@ -576,6 +573,254 @@ describe('Job follow-ups', () => {
     // Newly at risk is worth a message; still at risk is not.
     expect(await report('AT_RISK', 3)).toHaveLength(2);
     expect(await report('AT_RISK', 6)).toHaveLength(0);
+  }, 30_000);
+
+  const telegramShop = () =>
+    shop(ChannelProviderType.TELEGRAM, { botToken: 't', staffCheckIns: true });
+  const hear = (
+    s: { org: string; identifier: string },
+    message: string,
+    buttonId?: string,
+  ) =>
+    context.runWithTenant(s.org, () =>
+      app
+        .get(ChannelCommandService)
+        .handleInboundMessage(
+          s.org,
+          ChannelProviderType.TELEGRAM,
+          s.identifier,
+          message,
+          undefined,
+          { buttonId },
+        ),
+    );
+  /** A step of `estimate` minutes; with `actual`, on a job finished last week. */
+  async function step(
+    s: { org: string; jobId: string },
+    workCenter: string,
+    estimate: number,
+    actual?: number,
+  ) {
+    let jobId = s.jobId;
+    if (actual) {
+      const [job] = await sql(
+        `INSERT INTO work_orders(tenant_id, wo_number, status, description, qty, completed_at)
+         VALUES ($1,$2,'COMPLETE','Old job',1,$3) RETURNING id`,
+        [s.org, `WO-OLD-${randomUUID().slice(0, 8)}`, at(-24 * 7)],
+      );
+      jobId = job.id;
+    }
+    await sql(
+      `INSERT INTO work_order_operations(tenant_id, work_order_id, sequence, label, work_center_id, work_center_name, status, estimated_run_minutes, actual_minutes)
+       VALUES ($1,$2,1,'Die cutting',$3,'Cutter',$4,$5,$6)`,
+      [
+        s.org,
+        jobId,
+        workCenter,
+        actual ? 'DONE' : 'PENDING',
+        estimate,
+        actual ?? 0,
+      ],
+    );
+  }
+
+  it('learns how long steps really take, and warns once before a job is late', async () => {
+    const s = await telegramShop();
+    const cutter = randomUUID();
+    // 22 hours of work: two working days by the estimate, four at the usual pace.
+    await step(s, cutter, 22 * 60);
+    ai.mockResolvedValue(plan());
+    await service.sweep(at(0));
+    expect(telegram).not.toHaveBeenCalled();
+    expect(ai.mock.calls[0][1]).toContain('"usualPace":null');
+
+    for (let i = 0; i < 3; i++) await step(s, cutter, 60, 120);
+    await sql(`UPDATE job_follow_ups SET status = 'SKIPPED'`);
+    await service.sweep(at(1));
+    await service.sweep(at(2));
+    expect(ai.mock.lastCall![1]).toContain('"usualPace":2');
+    expect(ai.mock.lastCall![1]).toContain('"likelyLate":true');
+    expect(telegram).toHaveBeenCalledTimes(1);
+    expect(telegram.mock.calls[0][1].body).toContain(
+      'WO-2026-0001 (Gift boxes) is likely to be late.',
+    );
+    const report = await context.runWithTenant(s.org, () =>
+      service.progressReport(s.org),
+    );
+    expect(report).toContain('1 likely late');
+    expect(report).toContain('Likely late: the work left runs to about');
+  }, 30_000);
+
+  it('asks about several jobs in one message and reads one reply for them', async () => {
+    const s = await telegramShop();
+    await sql(
+      `INSERT INTO work_orders(tenant_id, wo_number, status, description, qty)
+       VALUES ($1,'WO-2026-0002','RELEASED','Signs',5), ($1,'WO-2026-0003','RELEASED','Labels',9)`,
+      [s.org],
+    );
+    const [first] = plan().plans;
+    ai.mockResolvedValue({
+      plans: [
+        { ...first, hoursFromNow: 1 },
+        { ...first, hoursFromNow: 2, job: 'WO-2026-0002', question: 'Cut?' },
+        { ...first, hoursFromNow: 9, job: 'WO-2026-0003', question: 'Ink?' },
+      ],
+    });
+    await service.sweep(at(0));
+    await service.sweep(at(1));
+    await service.sweep(at(2));
+    expect(telegram).toHaveBeenCalledTimes(1);
+    const sent = telegram.mock.calls[0][1];
+    expect(sent.body).toBe(
+      'About 2 jobs. You can answer them all in one message.\n\n1. WO-2026-0001 (Gift boxes): Has the die cutting finished?\n\n2. WO-2026-0002 (Signs): Cut?',
+    );
+    expect(sent.buttons!.map((r) => r.map((b) => b.label))).toEqual([
+      ['1. On track', '1. Delayed', '1. Blocked'],
+      ['2. On track', '2. Delayed', '2. Blocked'],
+    ]);
+
+    ai.mockResolvedValueOnce(said({ summary: 'Cutting is done.' }));
+    expect((await hear(s, 'first one is cut')).reply?.body).toBe(
+      'Noted for WO-2026-0001: Cutting is done.\n\nStill waiting to hear about WO-2026-0002.',
+    );
+    ai.mockResolvedValueOnce(
+      said({ job: 'WO-2026-0002', summary: 'Not yet cut.' }),
+    );
+    expect((await hear(s, 'second not yet')).reply?.body).toBe(
+      'Noted for WO-2026-0002: Not yet cut.',
+    );
+  }, 30_000);
+
+  it('takes a tap without the AI, then reads the reason that follows', async () => {
+    const s = await telegramShop();
+    const manager = await colleague(s.org, 'manager');
+    await sql('UPDATE work_orders SET assignee_id = $2 WHERE id = $1', [
+      s.jobId,
+      s.userId,
+    ]);
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    const [ok, , stuck] = telegram.mock.calls[0][1].buttons![0];
+    telegram.mockClear();
+    ai.mockClear();
+
+    expect((await hear(s, ok.label, ok.id)).reply?.body).toBe(
+      'Noted: WO-2026-0001 is on track.',
+    );
+    // Changed their mind; and a second tap on the same button changes nothing.
+    await hear(s, stuck.label, stuck.id);
+    expect((await hear(s, stuck.label, stuck.id)).reply?.body).toContain(
+      'What is the reason',
+    );
+    expect(ai).not.toHaveBeenCalled();
+    expect(telegram.mock.calls.map((c) => c[1].recipient)).toEqual([manager]);
+
+    ai.mockResolvedValue(said({ health: 'UNKNOWN', summary: 'No board.' }));
+    await hear(s, 'no board in stock');
+    expect(ai.mock.lastCall![1]).toContain('"alreadySaid":"Blocked"');
+    expect((await rows(s.org))[0]).toMatchObject({
+      status: 'ANSWERED',
+      health: 'BLOCKED',
+      summary: 'No board.',
+    });
+    // Someone else's button does nothing.
+    const other = { ...s, identifier: manager };
+    expect((await hear(other, ok.label, ok.id)).reply?.body).toContain(
+      'closed',
+    );
+    // Once the reason is in, so does this one.
+    expect((await hear(s, ok.label, ok.id)).reply?.body).toContain('closed');
+  }, 30_000);
+
+  it('lets people see, edit, skip and send planned questions', async () => {
+    const s = await telegramShop();
+    ai.mockResolvedValue(plan());
+    await service.sweep(at(0));
+    const [{ email }] = await sql('SELECT email FROM users WHERE id = $1', [
+      s.userId,
+    ]);
+    const agent = request.agent(app.getHttpServer());
+    await agent
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'Password123!' })
+      .expect(200);
+    const url = '/api/v1/job-follow-ups';
+    const list = await agent.get(url).expect(200);
+    expect(list.body).toMatchObject({
+      enabled: true,
+      open: [
+        { woNumber: 'WO-2026-0001', reason: 'It should be done by then.' },
+      ],
+      recent: [],
+    });
+    const { id } = list.body.open[0];
+
+    const day = at(24).toISOString().slice(0, 10);
+    const edited = await agent
+      .patch(`${url}/${id}`)
+      .send({ question: 'Is it packed?', day, time: '10:00' })
+      .expect(200);
+    expect(edited.body).toMatchObject({
+      question: 'Is it packed?',
+      askAt: at(24).toISOString(),
+      edited: true,
+    });
+    await agent.patch(`${url}/${id}`).send({ question: '' }).expect(400);
+    // A change on the board does not throw away what a person wrote.
+    await sql('UPDATE work_orders SET due_date = $2 WHERE id = $1', [
+      s.jobId,
+      at(72),
+    ]);
+    await service.sweep(at(1));
+    expect(await rows(s.org)).toHaveLength(1);
+
+    const skipped = await agent.post(`${url}/${id}/skip`).expect(200);
+    expect(skipped.body).toMatchObject({
+      question: null,
+      reason: 'Sam Floor skipped the planned question.',
+    });
+
+    const sent = await agent.post(`${url}/${id}/ask`).expect(200);
+    expect(sent.body).toMatchObject({ status: 'ASKED', person: 'Sam Floor' });
+    expect(telegram).toHaveBeenCalledTimes(1);
+    await agent.post(`${url}/${id}/ask`).expect(409);
+    await agent.post(`${url}/${randomUUID()}/ask`).expect(404);
+
+    const audited = await sql(
+      `SELECT action FROM audit_logs WHERE tenant_id = $1 AND subject_type = 'JOB_FOLLOW_UP' ORDER BY created_at`,
+      [s.org],
+    );
+    expect(audited.map((a) => a.action)).toEqual([
+      'job_follow_up.update',
+      'job_follow_up.skip',
+      'job_follow_up.ask',
+    ]);
+
+    // Another organisation sees none of it.
+    const elsewhere = await telegramShop();
+    await context.runWithTenant(elsewhere.org, async () => {
+      expect((await service.list(elsewhere.org)).open).toEqual([]);
+      await expect(service.askNow(elsewhere.org, id)).rejects.toThrow(
+        'not found',
+      );
+    });
+  }, 30_000);
+
+  it('passes the jobs on when the first person cannot be reached', async () => {
+    const s = await telegramShop();
+    const manager = await colleague(s.org, 'manager');
+    await sql('UPDATE work_orders SET assignee_id = $2 WHERE id = $1', [
+      s.jobId,
+      s.userId,
+    ]);
+    telegram.mockRejectedValueOnce(new Error('bot was blocked'));
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    expect([askedOn(0), askedOn(1)]).toEqual([s.identifier, manager]);
+    expect((await rows(s.org))[0]).toMatchObject({
+      status: 'ASKED',
+      user_id: manager,
+    });
   }, 30_000);
 
   it('re-encrypts credentials saved before APP_SECRET was set', async () => {

@@ -7,6 +7,7 @@ import { Supplier } from '../purchasing/entities/supplier.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { Contact } from '../contacts/entities/contact.entity';
 import { SalesOrder } from '../orders/entities/sales-order.entity';
+import { JobFollowUp } from '../channels/entities/job-follow-up.entity';
 import { WorkOrder } from '../production/entities/work-order.entity';
 import {
   CreditNote,
@@ -74,6 +75,7 @@ export const AUDIT_SUBJECTS: Record<string, AuditSubject> = {
   imports: { subject: 'IMPORT', entity: ImportRun },
   'sales-orders': { subject: 'SALES_ORDER', entity: SalesOrder },
   'work-orders': { subject: 'WORK_ORDER', entity: WorkOrder },
+  'job-follow-ups': { subject: 'JOB_FOLLOW_UP', entity: JobFollowUp },
   'credit-notes': { subject: 'CREDIT_NOTE', entity: CreditNote },
   'delivery-notes': { subject: 'DELIVERY_NOTE', entity: DeliveryNote },
   users: { subject: 'USER', entity: User },

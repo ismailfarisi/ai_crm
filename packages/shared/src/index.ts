@@ -69,6 +69,7 @@ export * from './orders/po-check';
 export * from './schemas/sales-order';
 export * from './production/work-orders';
 export * from './production/board-columns';
+export * from './production/job-follow-ups';
 export * from './schemas/work-order';
 export * from './tax/tax';
 export * from './tax/uae';

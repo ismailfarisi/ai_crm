@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_WORK_WEEK, isWorkingDay, nextWorkingTime, oneWorkingDayLater, workWeekSchema } from './work-week';
+import { addWorkingMinutes, DEFAULT_WORK_WEEK, isWorkingDay, nextWorkingTime, oneWorkingDayLater, workWeekSchema } from './work-week';
 
 // 2027-01-02 is a Saturday. The business is in Dubai, four hours ahead of UTC.
 const at = (iso: string) => new Date(iso);
@@ -24,6 +24,14 @@ describe('work week', () => {
   it('does not count days off when waiting a day', () => {
     expect(oneWorkingDayLater(DEFAULT_WORK_WEEK, at('2027-01-02T10:00:00Z')).toISOString()).toBe('2027-01-04T10:00:00.000Z');
     expect(oneWorkingDayLater(DEFAULT_WORK_WEEK, at('2027-01-01T10:00:00Z')).toISOString()).toBe('2027-01-02T10:00:00.000Z');
+  });
+
+  it('spreads work over opening hours only', () => {
+    const ends = (iso: string, minutes: number) =>
+      addWorkingMinutes(DEFAULT_WORK_WEEK, at(iso), minutes).toISOString();
+    expect(ends('2027-01-02T10:00:00Z', 60)).toBe('2027-01-02T11:00:00.000Z');
+    // Saturday 18:00 in Dubai: an hour today, Sunday off, an hour on Monday.
+    expect(ends('2027-01-02T14:00:00Z', 120)).toBe('2027-01-04T05:00:00.000Z');
   });
 
   it('refuses a week that never opens', () => {

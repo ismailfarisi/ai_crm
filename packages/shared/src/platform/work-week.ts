@@ -42,21 +42,38 @@ export function isWorkingDay(week: WorkWeek, day: string): boolean {
   return week.days.includes(new Date(`${day}T00:00:00Z`).getUTCDay()) && !week.holidays.includes(day);
 }
 
+/** `time` (HH:mm) on the calendar day `day`, where the business is. */
+export function businessTime(day: string, time: string): Date {
+  const [h, m] = time.split(':').map(Number);
+  return new Date(startOfDocumentDate(day).getTime() + (h * 60 + m) * 60_000);
+}
+
 /** `at` itself when it falls in working time, else the next opening time. */
 export function nextWorkingTime(week: WorkWeek, at: Date): Date {
-  const instant = (day: string, time: string) => {
-    const [h, m] = time.split(':').map(Number);
-    return new Date(startOfDocumentDate(day).getTime() + (h * 60 + m) * 60_000);
-  };
   let day = documentDay(at);
   // One working day a week and 100 holidays still opens within this many days.
   for (let i = 0; i < 800; i++, day = addCalendarDays(day, 1)) {
     if (!isWorkingDay(week, day)) continue;
-    const opens = instant(day, week.start);
+    const opens = businessTime(day, week.start);
     if (at < opens) return opens;
-    if (at < instant(day, week.end)) return at;
+    if (at < businessTime(day, week.end)) return at;
   }
   throw new Error('This work week never opens');
+}
+
+/** When work of this length ends, started at `from` and done in working hours only. */
+export function addWorkingMinutes(week: WorkWeek, from: Date, minutes: number): Date {
+  let at = nextWorkingTime(week, from);
+  let left = minutes * 60_000;
+  // Ten years of days: past that the answer is only "very late".
+  for (let i = 0; i < 3650; i++) {
+    const closes = businessTime(documentDay(at), week.end);
+    const today = closes.getTime() - at.getTime();
+    if (left <= today) return new Date(at.getTime() + left);
+    left -= today;
+    at = nextWorkingTime(week, closes);
+  }
+  return at;
 }
 
 /** A day after `at`, not counting days nobody works. */
