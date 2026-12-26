@@ -823,6 +823,37 @@ describe('Job follow-ups', () => {
     });
   }, 30_000);
 
+  it('sends the report on request with the AI down, even with a question open', async () => {
+    const s = await telegramShop();
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    ai.mockReset().mockRejectedValue(new Error('down'));
+    expect((await hear(s, 'Progress report')).reply?.body).toContain(
+      'Progress report: 1 active job',
+    );
+    expect(ai).not.toHaveBeenCalled();
+    expect((await rows(s.org))[0].status).toBe('ASKED');
+  }, 30_000);
+
+  it('tells someone who links their chat only what they can do', async () => {
+    const s = await telegramShop();
+    const link = async (userId: string) => {
+      const { code } = await app
+        .get(ChannelCommandService)
+        .createLinkCode(s.org, userId);
+      return (await hear({ org: s.org, identifier: randomUUID() }, code)).reply
+        ?.body;
+    };
+    const operator = await context.runWithTenant(s.org, async () =>
+      link(await colleague(s.org, 'member')),
+    );
+    expect(operator).toContain('Questions about your jobs may come here');
+    expect(operator).not.toContain('approve');
+    expect(await context.runWithTenant(s.org, () => link(s.userId))).toContain(
+      '"approve <quote number>"',
+    );
+  }, 30_000);
+
   it('re-encrypts credentials saved before APP_SECRET was set', async () => {
     const s = await shop(ChannelProviderType.TELEGRAM, { botToken: 'old' });
     const crypto = new ChannelCryptoService(

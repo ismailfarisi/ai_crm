@@ -101,8 +101,12 @@ export interface PlainQuoteCommand {
   reason?: string;
 }
 
+/** "progress report", the words the nightly message tells people to send. */
+const asksForReport = (message: string) =>
+  /^progress report[.!?]*$/i.test(message.trim());
+
 /**
- * Reads the two commands that need no AI: "approve <quote number>" and
+ * Reads the two quote commands that need no AI: "approve <quote number>" and
  * "reject <quote number>", the latter optionally followed by a reason
  * ("reject QT-0001: price too low"). Anything more ("approve the Acme quote
  * and send it") is left to the AI router. The number is any word with a
@@ -447,7 +451,9 @@ export class ChannelCommandService {
     ctx: SkillContext,
   ): Promise<ChannelCommandResult | null> {
     // "approve QT-0001" is a command whatever else is waiting.
-    if (parsePlainQuoteCommand(ctx.message)) return null;
+    if (parsePlainQuoteCommand(ctx.message) || asksForReport(ctx.message)) {
+      return null;
+    }
     const read = await this.jobFollowUps?.readReply(
       ctx.organizationId,
       ctx.userId,
@@ -616,9 +622,43 @@ export class ChannelCommandService {
       handled: true,
       userId: candidate.userId,
       reply: {
-        body: `This channel is now linked to your Kerf account. ${alerts}Try "approve <quote number>" or "order 500 sheets of 350gsm board from Papertree".`,
+        body: await this.welcome(organizationId, candidate.userId, alerts),
       },
     };
+  }
+
+  /** Says only what this person can do: a machine operator approves nothing. */
+  private async welcome(
+    organizationId: string,
+    userId: string,
+    alerts: string,
+  ): Promise<string> {
+    const { permissions } = await this.rbacService.resolveAccess(
+      userId,
+      organizationId,
+    );
+    const can = new Set(
+      this.registry.permittedFor(permissions, 'channel').map((s) => s.name),
+    );
+    const decides = can.has(CHANNEL_SKILLS.QUOTE_APPROVE);
+    const jobs = can.has(CHANNEL_SKILLS.WORK_ORDER_QUERY);
+    const tries = [
+      ...(decides ? ['"approve <quote number>"'] : []),
+      ...(can.has(CHANNEL_SKILLS.PURCHASE_ORDER_CREATE)
+        ? ['"order 500 sheets of 350gsm board from Papertree"']
+        : []),
+      ...(jobs ? ['"progress report"'] : []),
+    ].slice(0, 3);
+    return [
+      'This channel is now linked to your Kerf account.',
+      decides ? alerts.trim() : '',
+      jobs
+        ? 'Questions about your jobs may come here: tap a button or answer in your own words.'
+        : '',
+      tries.length ? `Try ${tries.join(' or ')}.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
 
   /**
@@ -850,7 +890,9 @@ export class ChannelCommandService {
     // "approve <number>" and "reject <number>" need no model: they go
     // straight to the quote approval skill's own lookup, preview and YES,
     // so they work when the AI is not set up, down or out of budget.
-    const plain = await this.startPlainQuoteCommand(ctx);
+    const plain =
+      (await this.startPlainQuoteCommand(ctx)) ??
+      (await this.startPlainReport(ctx));
     if (plain) return plain;
 
     // A skill that needs a file has nothing to do with text alone; offering
@@ -928,6 +970,29 @@ export class ChannelCommandService {
       .find((s) => s.name === CHANNEL_SKILLS.QUOTE_APPROVE);
     if (!skill) return null;
     return this.advance(skill, { ...command }, ctx, null, null, 1);
+  }
+
+  /** The report is worked out from saved answers, so it needs no model either. */
+  private async startPlainReport(
+    ctx: SkillContext,
+  ): Promise<ChannelCommandResult | null> {
+    if (!asksForReport(ctx.message)) return null;
+    const skill = this.permitted(ctx, CHANNEL_SKILLS.WORK_ORDER_QUERY);
+    if (!skill) return null;
+    return this.advance(
+      skill,
+      { queryType: 'PROGRESS_REPORT' },
+      ctx,
+      null,
+      null,
+      1,
+    );
+  }
+
+  private permitted(ctx: SkillContext, name: string) {
+    return this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .find((s) => s.name === name);
   }
 
   /**
@@ -1109,6 +1174,13 @@ export class ChannelCommandService {
       return this.reply(ctx, resolution.question);
     }
 
+    // Looking something up changes nothing, so there is nothing to confirm.
+    if (skill.isMutating === false) {
+      if (existing) await this.close(existing, 'CONFIRMED');
+      const { reply } = await skill.execute(resolution.value, ctx);
+      return this.reply(ctx, reply);
+    }
+
     const preview = await skill.preview(resolution.value, ctx);
     await this.persist(
       ctx,
@@ -1231,7 +1303,7 @@ export class ChannelCommandService {
 
   private async close(
     conversation: ChannelConversation,
-    status: 'CANCELLED' | 'EXPIRED',
+    status: 'CONFIRMED' | 'CANCELLED' | 'EXPIRED',
   ): Promise<void> {
     await this.conversations.update(conversation.id, {
       status,
@@ -1262,13 +1334,13 @@ export class ChannelCommandService {
 
   /** Lists only what still works with the AI unavailable, for this person. */
   private degradedMessage(ctx: SkillContext): string {
-    const canDecideQuotes = this.registry
-      .permittedFor(ctx.permissions, 'channel')
-      .some((s) => s.name === CHANNEL_SKILLS.QUOTE_APPROVE);
     const lines = [
       'The AI isn’t available right now, so I can only take these exact commands:',
-      ...(canDecideQuotes
+      ...(this.permitted(ctx, CHANNEL_SKILLS.QUOTE_APPROVE)
         ? ['• approve <quote number>', '• reject <quote number>: reason']
+        : []),
+      ...(this.permitted(ctx, CHANNEL_SKILLS.WORK_ORDER_QUERY)
+        ? ['• progress report']
         : []),
       '• YES or NO in reply to an approval request',
     ];
