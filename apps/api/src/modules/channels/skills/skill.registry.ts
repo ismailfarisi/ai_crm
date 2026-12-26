@@ -24,6 +24,7 @@ import { WorkOrderQuerySkill } from './work-order-query.skill';
 import { ContactsService } from '../../contacts/contacts.service';
 import { RfqCostingService } from '../../catalog/rfq-costing.service';
 import { CustomersService } from '../../customers/customers.service';
+import { JobFollowUpService } from '../services/job-follow-up.service';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
@@ -92,8 +93,10 @@ export class SkillRegistry {
       new WorkOrderManageSkill(
         production,
       ) as unknown as ChannelSkill<never>,
-      new WorkOrderQuerySkill(
-        production,
+      new WorkOrderQuerySkill(production, (orgId) =>
+        moduleRef
+          .get(JobFollowUpService, { strict: false })
+          .progressReport(orgId),
       ) as unknown as ChannelSkill<never>,
       new DeliveryDispatchSkill(
         deliveryNotes,

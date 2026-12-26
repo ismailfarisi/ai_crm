@@ -269,6 +269,28 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
               value={formData.documentTemplateLanguage || ''}
               onChange={(e) => updateField('documentTemplateLanguage', e.target.value)}
             />
+            <StaffCheckInsField
+              app="WhatsApp"
+              checked={formData.staffCheckIns === true}
+              onChange={(on) => updateField('staffCheckIns', on)}
+            />
+            {formData.staffCheckIns === true && (
+              <>
+                <Input
+                  label="Template for job questions"
+                  placeholder="e.g. job_check_in"
+                  value={formData.checkInTemplateName || ''}
+                  onChange={(e) => updateField('checkInTemplateName', e.target.value)}
+                  hint="An approved Meta template with two blanks: the job, then the question. Without it, staff who have not written in the last 24 hours are not asked on WhatsApp."
+                />
+                <Input
+                  label="Job question template language"
+                  placeholder="en"
+                  value={formData.checkInTemplateLanguage || ''}
+                  onChange={(e) => updateField('checkInTemplateLanguage', e.target.value)}
+                />
+              </>
+            )}
           </div>
         )}
 
@@ -290,6 +312,11 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
               error={errors.botUsername}
               onChange={(e) => updateField('botUsername', e.target.value)}
               required
+            />
+            <StaffCheckInsField
+              app="Telegram"
+              checked={formData.staffCheckIns === true}
+              onChange={(on) => updateField('staffCheckIns', on)}
             />
           </div>
         )}
@@ -427,6 +454,34 @@ export function ChannelConfigModal({ open, onClose, config }: ChannelConfigModal
         )}
       </form>
     </Dialog>
+  );
+}
+
+function StaffCheckInsField({
+  app,
+  checked,
+  onChange,
+}: {
+  app: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <label className="flex items-start gap-2 text-sm text-ink">
+      <input
+        type="checkbox"
+        className="mt-0.5"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        <span className="font-medium">Let the AI ask staff about jobs on {app}</span>
+        <span className="block text-xs text-ink-subtle">
+          The AI decides when each production job needs an update, asks the person working on it, and
+          records the reply. Only staff who linked their {app} are asked. If Telegram and WhatsApp are both on, Telegram is tried first.
+        </span>
+      </span>
+    </label>
   );
 }
 

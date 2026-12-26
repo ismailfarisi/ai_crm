@@ -28,11 +28,21 @@ export const metaWhatsAppConfigSchema = z.object({
    */
   documentTemplateName: z.string().trim().max(512).optional(),
   documentTemplateLanguage: z.string().trim().max(15).optional(),
+  /** Let the AI ask staff who linked their WhatsApp about production jobs. */
+  staffCheckIns: z.boolean().optional(),
+  /**
+   * An approved template for a job question to staff who last wrote more than 24
+   * hours ago. Two blanks: {{1}} the job, {{2}} the question.
+   */
+  checkInTemplateName: z.string().trim().max(512).optional(),
+  checkInTemplateLanguage: z.string().trim().max(15).optional(),
 });
 
 export const telegramConfigSchema = z.object({
   botToken: z.string().min(1, 'Bot Token is required'),
   botUsername: z.string().min(1, 'Bot Username is required'),
+  /** Let the AI ask staff who linked their Telegram about production jobs. */
+  staffCheckIns: z.boolean().optional(),
 });
 
 export const emailSmtpConfigSchema = z.object({

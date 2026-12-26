@@ -115,7 +115,8 @@ export type NotificationType =
   | 'AUTOMATION'
   | 'RFQ_DRAFTED'
   | 'PO_CHECKED'
-  | 'CHASER_READY';
+  | 'CHASER_READY'
+  | 'JOB_PROGRESS';
 
 export interface NotificationDto {
   id: string;

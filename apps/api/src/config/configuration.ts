@@ -116,9 +116,10 @@ const envSchema = z.object({
   THROTTLE_LIMIT: z.coerce.number().int().positive().default(120),
   AUTH_THROTTLE_LIMIT: z.coerce.number().int().positive().default(10),
 
-  // Automated production check-ins use UTC until organizations have timezone settings.
-  PRODUCTION_CHECK_IN_START_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(7),
-  PRODUCTION_CHECK_IN_END_HOUR_UTC: z.coerce.number().int().min(1).max(24).default(19),
+  // When the AI may ask staff about jobs, in UTC until organizations have
+  // timezone settings. The defaults are 08:00 to 19:00 in the UAE.
+  PRODUCTION_CHECK_IN_START_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(4),
+  PRODUCTION_CHECK_IN_END_HOUR_UTC: z.coerce.number().int().min(1).max(24).default(15),
 
   // Google OAuth for the per-user Gmail client (see modules/email). Created
   // in Google Cloud Console → APIs & Services → Credentials; the consent

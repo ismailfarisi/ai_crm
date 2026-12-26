@@ -31,7 +31,8 @@ import { ApprovalReplyService } from './services/approval-reply.service';
 import { ChannelIdempotencyService } from './services/channel-idempotency.service';
 import { AiAgentService } from './services/ai-agent.service';
 import { IntentAgentConfigService } from './services/intent-agent-config.service';
-import { ProductionCheckInService } from './services/production-check-in.service';
+import { JobFollowUp } from './entities/job-follow-up.entity';
+import { JobFollowUpService } from './services/job-follow-up.service';
 import { SkillActorService } from './services/skill-actor.service';
 import { ChannelsService } from './channels.service';
 import { CHANNEL_SENDER } from './skills/channel-sender.token';
@@ -75,6 +76,7 @@ import { DeliveryNote } from '../credits/entities/credit-note.entity';
       ChannelLinkCode,
       ChannelConversation,
       ChannelIdempotencyRecord,
+      JobFollowUp,
       AiAgent,
       IntentAgentConfig,
       ChannelThread,
@@ -138,7 +140,7 @@ import { DeliveryNote } from '../credits/entities/credit-note.entity';
     SkillRouterService,
     AiAgentService,
     IntentAgentConfigService,
-    ProductionCheckInService,
+    JobFollowUpService,
   ],
   exports: [
     ChannelsService,
@@ -149,7 +151,6 @@ import { DeliveryNote } from '../credits/entities/credit-note.entity';
     CatalogLookupService,
     ChannelCryptoService,
     AiAgentService,
-    ProductionCheckInService,
     SkillRegistry,
     ChannelIdempotencyService,
     SkillActorService,

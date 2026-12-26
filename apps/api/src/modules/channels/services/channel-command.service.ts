@@ -1,3 +1,4 @@
+import { JobFollowUpService } from './job-follow-up.service';
 import { BusinessService } from '../business/business.service';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -157,6 +158,7 @@ export class ChannelCommandService {
     @Optional() private readonly agents?: ChannelAgentService,
     @Optional() private readonly ai?: AiService,
     @Optional() private readonly business?: BusinessService,
+    @Optional() private readonly jobFollowUps?: JobFollowUpService,
   ) {}
 
   // ---- Settings-facing API (linking codes + identity management) ----
@@ -339,6 +341,9 @@ export class ChannelCommandService {
       return this.continueCollecting(live, ctx);
     }
 
+    const update = await this.takeJobUpdate(ctx);
+    if (update) return update;
+
     // A bare "yes" with nothing pending is almost always a provider
     // redelivering a confirmation it already delivered, or a person replying
     // to a message that has since expired. Routing it as a fresh command
@@ -418,7 +423,44 @@ export class ChannelCommandService {
     }
     return live?.status === 'COLLECTING'
       ? this.continueCollecting(live, ctx)
-      : this.startFresh(ctx);
+      : ((await this.takeJobUpdate(ctx)) ?? this.startFresh(ctx));
+  }
+
+  /**
+   * The answer to a question the AI asked about a job, when one is waiting.
+   * What it says is recorded at once; a change it implies on the board goes
+   * through the work order skill's own preview and YES.
+   */
+  private async takeJobUpdate(
+    ctx: SkillContext,
+  ): Promise<ChannelCommandResult | null> {
+    // "approve QT-0001" is a command whatever else is waiting.
+    if (parsePlainQuoteCommand(ctx.message)) return null;
+    const answer = await this.jobFollowUps?.readReply(
+      ctx.organizationId,
+      ctx.userId,
+      ctx.provider,
+      ctx.message,
+    );
+    if (!answer) return null;
+    const noted = `Noted for ${answer.woNumber}: ${answer.summary}`;
+    const skill = this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .find((s) => s.name === CHANNEL_SKILLS.WORK_ORDER_MANAGE);
+    if (answer.boardAction === 'NONE' || !skill) return this.reply(ctx, noted);
+    const next = await this.advance(
+      skill,
+      {
+        workOrderNumber: answer.woNumber,
+        action: answer.boardAction,
+        ...(answer.operationLabel && answer.boardAction !== 'COMPLETE'
+          ? { operationQuery: answer.operationLabel }
+          : {}),
+      },
+      ctx,
+      null,
+    );
+    return this.reply(ctx, [noted, next.reply?.body].filter(Boolean).join('\n\n'));
   }
 
   /** Answers a confirmation that has no live conversation behind it. */

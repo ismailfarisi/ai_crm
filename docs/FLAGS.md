@@ -1809,6 +1809,34 @@ inputs in `quickCost`.
 
 ---
 
+## Production follow-ups
+
+### The AI decides when to ask staff about a job — by design
+
+`JobFollowUpService` replaced the fixed production check-ins, which never ran
+in production: their cron read `channel_configs` with no tenant or system
+context, so row-level security returned nothing. The sweep runs every five
+minutes but only looks at saved plans (`job_follow_ups`). The model is called
+when a job has no open plan, and to read a reply. A reply, a day of silence or
+a change on the board closes the plan, and the job is planned again.
+
+- **Off until switched on per channel**, in the Telegram or WhatsApp settings.
+  With both on, Telegram is tried first.
+- Code, not the model, enforces: working hours (`PRODUCTION_CHECK_IN_*_HOUR_UTC`,
+  one window for the whole server, every day of the week), one open question
+  per person, five a day per person, two hours between questions on a job.
+- The current step's operator is asked first, then people with
+  `work_order:update`. Whoever left the last question unanswered goes last.
+- WhatsApp needs an approved two-blank template (the job, the question) for
+  staff who last wrote over 24 hours ago. Without it they are not asked there.
+- A reply is recorded at once. A change it implies on the board still goes
+  through the work order skill's own YES.
+- A blocked or at-risk reply raises a bell notification only, not a chat
+  message. "Progress report" in staff chat or the assistant gives the summary;
+  there is no report page and no scheduled report yet.
+
+---
+
 ## WhatsApp sends from documents
 
 ### "Send on WhatsApp" falls back to the staff member's own WhatsApp — by design
