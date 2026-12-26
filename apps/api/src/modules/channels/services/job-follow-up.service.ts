@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, MoreThan, Repository } from 'typeorm';
+import { In, IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import {
   addCalendarDays,
   DEFAULT_WORK_WEEK,
@@ -99,6 +99,8 @@ const MAX_BUNDLE = 5;
 const MAX_BUNDLE_CHARS = 850;
 /** After "Delayed" or "Blocked", a message this soon is read as the reason. */
 const DETAILS_MS = 2 * HOUR_MS;
+/** How long managers' chats wait for that reason, so they get one message. */
+const REASON_WAIT_MS = 2 * 60 * 1000;
 /** What "ask now" sends when the AI had no question planned. */
 const DEFAULT_QUESTION = 'How is this job going, and will it be ready on time?';
 
@@ -346,6 +348,7 @@ export class JobFollowUpService {
       )
     ).flat();
 
+    await this.reportSilentTaps(orgId, jobs, now);
     const week = await this.workWeek(orgId);
     await this.closeFinished(orgId, jobs, week, now);
     // Before planning, so an AI outage does not cost the owner the report.
@@ -1017,8 +1020,15 @@ export class JobFollowUpService {
           model: null,
         },
       );
-      if (saved.affected) {
-        await this.reportProblem(orgId, job, tap.health, tap.said, userId);
+      // The bell now; chats once the reason is in, or when none comes.
+      if (saved.affected && tap.health !== 'ON_TRACK') {
+        await this.ringBell(
+          orgId,
+          job,
+          `is ${tap.label.toLowerCase()}`,
+          tap.said,
+          userId,
+        );
       }
     }
     const noted = `Noted: ${job.woNumber} is ${tap.label.toLowerCase()}.`;
@@ -1162,13 +1172,44 @@ export class JobFollowUpService {
     return kept.length ? { answers: [], waiting: [], unread: kept } : null;
   }
 
+  /** "Delayed" or "Blocked" was tapped and no reason followed. */
+  private async reportSilentTaps(
+    orgId: string,
+    jobs: WorkOrderDto[],
+    now: Date,
+  ): Promise<void> {
+    for (const tap of [TAPS.late, TAPS.stuck]) {
+      const rows = await this.followUps.find({
+        where: {
+          tenantId: orgId,
+          status: 'ANSWERED',
+          reply: tap.label,
+          summary: tap.said,
+          answeredAt: LessThan(new Date(now.getTime() - REASON_WAIT_MS)),
+        },
+      });
+      for (const row of rows) {
+        // Claimed by the words themselves, so it is told once.
+        const summary = `${tap.label}. No reason was given.`;
+        const claim = await this.followUps.update(
+          { id: row.id, tenantId: orgId, summary: tap.said },
+          { summary },
+        );
+        const job = jobs.find((j) => j.id === row.workOrderId);
+        if (claim.affected && job) {
+          await this.reportProblem(orgId, job, tap.health, summary, row.userId);
+        }
+      }
+    }
+  }
+
   /** A job that was already late is not announced in chat each time someone says so. */
   private async reportProblem(
     orgId: string,
     job: WorkOrderDto,
     health: JobHealth,
     summary: string,
-    reporterId: string,
+    reporterId: string | null,
   ): Promise<void> {
     if (health === 'BLOCKED') {
       await this.tellManagers(orgId, job, 'blocked', summary, reporterId);

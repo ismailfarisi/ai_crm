@@ -93,6 +93,8 @@ const NEGATIVE_REPLIES = new Set([
 
 /** Reserved slot key holding a skill's resolved value between preview and execution. */
 const RESOLVED_KEY = '_resolved';
+/** Changes one message asked for, still to be confirmed after this one. */
+const QUEUE_KEY = '_queue';
 
 /** What a plain "approve <number>" or "reject <number>: reason" asks for. */
 export interface PlainQuoteCommand {
@@ -478,24 +480,19 @@ export class ChannelCommandService {
     const skill = this.registry
       .permittedFor(ctx.permissions, 'channel')
       .find((s) => s.name === CHANNEL_SKILLS.WORK_ORDER_MANAGE);
-    const [change, ...others] = read.answers.filter(
-      (a) => a.boardAction !== 'NONE',
-    );
+    const [change, ...others] = read.answers
+      .filter((a) => a.boardAction !== 'NONE')
+      .map((a) => ({
+        workOrderNumber: a.woNumber,
+        action: a.boardAction,
+        ...(a.operationLabel && a.boardAction !== 'COMPLETE'
+          ? { operationQuery: a.operationLabel }
+          : {}),
+      }));
     if (skill && change) {
-      if (others.length) {
-        parts.push(
-          `I can update one job on the board at a time. Message me again about ${others.map((a) => a.woNumber).join(', ')} after this one.`,
-        );
-      }
       const next = await this.advance(
         skill,
-        {
-          workOrderNumber: change.woNumber,
-          action: change.boardAction,
-          ...(change.operationLabel && change.boardAction !== 'COMPLETE'
-            ? { operationQuery: change.operationLabel }
-            : {}),
-        },
+        others.length ? { ...change, [QUEUE_KEY]: others } : change,
         ctx,
         null,
       );
@@ -712,7 +709,11 @@ export class ChannelCommandService {
 
     if (NEGATIVE_REPLIES.has(normalized)) {
       await this.close(conversation, 'CANCELLED');
-      return this.reply(ctx, 'Cancelled — no changes made.');
+      return this.thenNext(
+        conversation,
+        ctx,
+        'Cancelled — no changes made.',
+      );
     }
     if (!AFFIRMATIVE_REPLIES.has(normalized)) {
       return this.reply(
@@ -830,7 +831,36 @@ export class ChannelCommandService {
         `Skill ${conversation.skillName} succeeded but recording its result failed: ${msg}`,
       );
     }
-    return this.reply(ctx, outcome.reply);
+    return this.thenNext(conversation, ctx, outcome.reply);
+  }
+
+  /** The answer to one change, followed by the question about the next. */
+  private async thenNext(
+    done: ChannelConversation,
+    ctx: SkillContext,
+    said: string,
+  ): Promise<ChannelCommandResult> {
+    const queue = done.slots[QUEUE_KEY] as Record<string, unknown>[] | undefined;
+    const skill = this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .find((s) => s.name === done.skillName);
+    if (!queue?.length || !skill) return this.reply(ctx, said);
+    const [change, ...others] = queue;
+    try {
+      const next = await this.advance(
+        skill,
+        others.length ? { ...change, [QUEUE_KEY]: others } : change,
+        ctx,
+        null,
+      );
+      return this.reply(ctx, `${said}\n\n${next.reply?.body ?? ''}`.trim());
+    } catch (err: unknown) {
+      // The first change is made; say so whatever happens to the next.
+      this.logger.warn(
+        `Could not go on to the next change: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return this.reply(ctx, said);
+    }
   }
 
   private async continueCollecting(
@@ -839,7 +869,11 @@ export class ChannelCommandService {
   ): Promise<ChannelCommandResult> {
     if (NEGATIVE_REPLIES.has(ctx.message.toLowerCase())) {
       await this.close(conversation, 'CANCELLED');
-      return this.reply(ctx, 'Cancelled — no changes made.');
+      return this.thenNext(
+        conversation,
+        ctx,
+        'Cancelled — no changes made.',
+      );
     }
 
     const skill = this.registry.byName(conversation.skillName);

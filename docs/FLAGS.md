@@ -1878,11 +1878,18 @@ a change on the board closes the plan, and the job is planned again.
   the model, decides the latest time to ask about a job that is due or late.
 - **A reply the AI cannot read is kept word for word** (health UNKNOWN), and
   managers get a bell notification.
-- **Measured on DeepSeek V4 Flash (December 2026):** 77 of 78 replies in a set
-  written after the prompt, against 52 of 78 before; 43 to 45 of 45 plans. The
+- **Measured on DeepSeek V4 Flash (December 2026):** 93% to 99% of replies
+  read correctly from run to run, on a set not used to write the prompt,
+  against 67% before; 41 to 45 of 45 plans. Most misses leave a date or a
+  percentage out rather than get one wrong. The
   cases are ours, not messages from a real shop floor. Run them again after
   changing a prompt or model: `EVAL_LIVE=true EVAL_OPENROUTER_API_KEY=… EVAL_TRIALS=3
   pnpm --filter api test:evals staff-replies job-plans`.
+- **A tapped "Delayed" or "Blocked" rings the bell at once, chats a little
+  later.** Managers' chats wait for the reason so they get one message; with no
+  reason after two minutes, the next sweep tells them without it.
+- **One reply can change several jobs on the board**, each confirmed with its
+  own YES, one after the other.
 - **Production → Follow-ups** shows the plan. A question edited there is asked
   even if the board changes. "Ask now" sets aside working hours, the daily cap
   and the one-message rule, but not leave. "Skip" has the AI look at the job

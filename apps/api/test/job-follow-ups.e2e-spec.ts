@@ -701,6 +701,52 @@ describe('Job follow-ups', () => {
     );
   }, 30_000);
 
+  it('confirms several board changes from one message, one after the other', async () => {
+    const s = await telegramShop();
+    await sql(
+      `INSERT INTO work_orders(tenant_id, wo_number, status, description, qty)
+       VALUES ($1,'WO-2026-0002','IN_PROGRESS','Signs',5)`,
+      [s.org],
+    );
+    const [first] = plan().plans;
+    ai.mockResolvedValue({
+      plans: [
+        { ...first, hoursFromNow: 0 },
+        { ...first, hoursFromNow: 0, job: 'WO-2026-0002' },
+      ],
+    });
+    await service.sweep(at(0));
+    ai.mockResolvedValueOnce(
+      said(
+        { quote: 'both', alreadyHappened: 'JOB_COMPLETE', health: 'DONE' },
+        {
+          quote: 'both',
+          alreadyHappened: 'JOB_COMPLETE',
+          health: 'DONE',
+          job: 'WO-2026-0002',
+        },
+      ),
+    );
+    expect((await hear(s, 'both all done')).reply?.body).toContain(
+      'How many good pieces were produced for WO-2026-0001?',
+    );
+    // Turning one down still leads to the other.
+    const next = (await hear(s, 'no')).reply?.body;
+    expect(next).toContain('Cancelled');
+    expect(next).toContain(
+      'How many good pieces were produced for WO-2026-0002?',
+    );
+    ai.mockResolvedValue({ quantityCompleted: 5 });
+    expect((await hear(s, '5')).reply?.body).toBe(
+      'Complete WO-2026-0002 with 5 pieces? Reply YES or NO.',
+    );
+    const [job] = await sql(
+      `SELECT status FROM work_orders WHERE tenant_id = $1 AND wo_number = 'WO-2026-0002'`,
+      [s.org],
+    );
+    expect(job.status).toBe('IN_PROGRESS');
+  }, 30_000);
+
   it('takes a tap without the AI, then reads the reason that follows', async () => {
     const s = await telegramShop();
     const manager = await colleague(s.org, 'manager');
@@ -723,7 +769,13 @@ describe('Job follow-ups', () => {
       'What is the reason',
     );
     expect(ai).not.toHaveBeenCalled();
+    // Managers' chats wait a moment for the reason, then are told once.
+    expect(telegram).not.toHaveBeenCalled();
+    ai.mockResolvedValue(plan({ hoursFromNow: 20 }));
+    await service.sweep(at(1));
+    await service.sweep(at(1));
     expect(telegram.mock.calls.map((c) => c[1].recipient)).toEqual([manager]);
+    expect(telegram.mock.calls[0][1].body).toContain('No reason was given.');
 
     ai.mockResolvedValue(
       said({

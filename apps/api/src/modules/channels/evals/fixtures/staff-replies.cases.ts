@@ -445,6 +445,31 @@ REPLY_CASES.push(
   },
 );
 
+// Heard in the live run: "glue khatam" was read as "gluing finished".
+REPLY_CASES.push(
+  {
+    asked: 'three',
+    say: 'gift box 1 hour more, creasing ho gaya, sleeves ka glue khatam',
+    expect: {
+      [GIFT]: { health: OK, action: ['NONE'] },
+      [PERFUME]: { health: OKISH, action: ['FINISH'] },
+      [SLEEVES]: { health: STUCK, action: HALTED },
+    },
+  },
+  {
+    set: 'held-out',
+    asked: 'one',
+    say: 'board over sir',
+    expect: { [GIFT]: { health: STUCK, action: HALTED } },
+  },
+  {
+    set: 'held-out',
+    asked: 'one',
+    say: 'cutting khatam',
+    expect: { [GIFT]: { health: OKISH, action: ['FINISH'] } },
+  },
+);
+
 export interface ReadJob {
   job: string;
   health: string;
