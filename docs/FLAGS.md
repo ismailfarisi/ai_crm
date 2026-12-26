@@ -1809,6 +1809,25 @@ inputs in `quickCost`.
 
 ---
 
+## Saved credentials and APP_SECRET
+
+### Production refuses to boot without it — by design
+
+Channel, AI provider, mailbox and online payment credentials are encrypted
+with `APP_SECRET`. It used to be optional, and without it they were encrypted
+with a default that is in the source code. `validateEnv` now refuses to start
+in production when it is missing or that default. On the first start with a
+private value, `ReencryptCredentialsService` saves everything written under
+the default again under the new key.
+
+- Only the first 32 characters are used as the key.
+- There is no rotation: changing one private value to another makes what was
+  saved under the first unreadable, and it has to be entered again.
+- Database backups taken before the change still hold credentials under the
+  default key. Replace those credentials if such a backup may have leaked.
+
+---
+
 ## Production follow-ups
 
 ### The AI decides when to ask staff about a job — by design
@@ -1822,19 +1841,30 @@ a change on the board closes the plan, and the job is planned again.
 
 - **Off until switched on per channel**, in the Telegram or WhatsApp settings.
   With both on, Telegram is tried first.
-- Code, not the model, enforces: working hours (`PRODUCTION_CHECK_IN_*_HOUR_UTC`,
-  one window for the whole server, every day of the week), one open question
-  per person, five a day per person, two hours between questions on a job.
-- The current step's operator is asked first, then people with
-  `work_order:update`. Whoever left the last question unanswered goes last.
+- Code, not the model, enforces: working days, hours and holidays
+  (`organizations.work_week`, set in Settings → Company; Monday to Saturday,
+  08:00 to 19:00 until changed), one open question per person, five a day per
+  person, two hours between questions on a job. Times are UAE time for every
+  organisation, like document dates.
+- Who is asked: the person given the step, else the job
+  (`work_orders.assignee_id`, `work_order_operations.assignee_id`), then the
+  step's last operator, then people with `work_order:update`, least asked in
+  the past week first. Whoever left the last question unanswered goes last.
+  Anyone with a leave record covering today is passed over, which needs their
+  employee record linked to their login. An assignee who has not linked a chat
+  is passed over silently; nothing on the job says so.
+- Holidays are typed in by hand; there is no public-holiday calendar.
 - WhatsApp needs an approved two-blank template (the job, the question) for
   staff who last wrote over 24 hours ago. Without it they are not asked there.
 - A reply is recorded at once. A change it implies on the board still goes
   through the work order skill's own YES.
-- A blocked or at-risk reply raises a bell notification only, not a chat
-  message.
+- A blocked or at-risk reply raises a bell notification and messages everyone
+  with `work_order:update` (not the person who reported it) on the first
+  follow-up chat they linked. This ignores the "approvals on chat" preference
+  but respects quiet hours: in them it is the bell only, and nothing is sent
+  later. A job that was already at risk is not announced again.
 - Owners get the progress report on their linked chat once a night, from 20:00
-  UAE time (fixed in code), when any job is active. "Progress report" in staff
+  UAE time (fixed in code), days off included, when any job is active. "Progress report" in staff
   chat or the assistant gives it at any time. Outside WhatsApp's 24 hours only
   the headline fits the template; replying "progress report" brings the rest.
   There is no report page yet.

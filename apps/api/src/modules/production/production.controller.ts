@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  assignWorkOrderSchema,
   cancelWorkOrderSchema,
   completeWorkOrderSchema,
   createWorkOrdersSchema,
@@ -20,6 +21,7 @@ import {
   updateBoardColumnsSchema,
   updateWorkOrderColumnSchema,
   workOrderQuerySchema,
+  type AssignWorkOrderPayload,
   type CancelWorkOrderPayload,
   type CompleteWorkOrderPayload,
   type CreateWorkOrdersPayload,
@@ -73,6 +75,13 @@ export class ProductionController {
   @RequirePermissions(PERMISSIONS.WORK_ORDER_READ)
   floorSummary(@CurrentUser() user: AuthenticatedUser) {
     return this.production.floorSummary(user.organizationId);
+  }
+
+  @Get('work-orders/assignees')
+  @RequirePermissions(PERMISSIONS.WORK_ORDER_UPDATE)
+  @ApiOperation({ summary: 'People a job or a step can be given to' })
+  assignees(@CurrentUser() user: AuthenticatedUser) {
+    return this.production.assignees(user.organizationId);
   }
 
   @Get('work-orders/variance')
@@ -280,6 +289,22 @@ export class ProductionController {
     return this.production.updateBoardColumns(
       user.organizationId,
       body.columns,
+    );
+  }
+
+  @Patch('work-orders/:id/assignee')
+  @RequirePermissions(PERMISSIONS.WORK_ORDER_UPDATE)
+  @ApiOperation({ summary: 'Give a job, or one step of it, to someone' })
+  assign(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(zodBody(assignWorkOrderSchema)) body: AssignWorkOrderPayload,
+  ) {
+    return this.production.assign(
+      user.organizationId,
+      id,
+      body,
+      canSeeCost(user),
     );
   }
 

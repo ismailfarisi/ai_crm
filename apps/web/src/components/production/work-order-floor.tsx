@@ -21,6 +21,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/field';
 import { EmptyState } from '@/components/ui/primitives';
 import { WO_STATUS_LABELS } from './production-board';
+import { AssigneePicker } from './assignee-picker';
 import { WorkOrderProofCard } from './work-order-proof-card';
 import { CompleteButtons, CompletionChecks, scrappedPieces, shortfallFor } from './complete-actions';
 
@@ -143,6 +144,10 @@ export function WorkOrderFloor({ id }: { id: string }) {
         </div>
       </header>
 
+      <div className="max-w-sm">
+        <AssigneePicker wo={wo} />
+      </div>
+
       <WorkOrderProofCard workOrderId={wo.id} />
 
       {wo.estimatedCost && <CostSummary wo={wo} />}
@@ -183,6 +188,10 @@ export function WorkOrderFloor({ id }: { id: string }) {
                       {op.estimatedSetupMinutes > 0 ? ` (incl. ${fmtMinutes(op.estimatedSetupMinutes)} setup)` : ''}
                     </p>
                   </div>
+                </div>
+
+                <div className="mt-3 max-w-sm">
+                  <AssigneePicker wo={wo} op={op} />
                 </div>
 
                 {canExecute && onFloor && !finished && (

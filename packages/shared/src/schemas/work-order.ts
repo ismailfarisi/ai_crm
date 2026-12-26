@@ -60,6 +60,14 @@ export const cancelWorkOrderSchema = z.object({
     .transform((v) => (v == null || v === '' ? null : v)),
 });
 
+/** Who a job, or one step of it, belongs to. A step without its own person falls back to the job's. */
+export const assignWorkOrderSchema = z.object({
+  assigneeId: z.string().uuid().nullable(),
+  /** Leave out to assign the whole job. */
+  operationId: z.string().uuid().nullish(),
+});
+
+export type AssignWorkOrderPayload = z.output<typeof assignWorkOrderSchema>;
 export type CreateWorkOrdersPayload = z.output<typeof createWorkOrdersSchema>;
 export type WorkOrderQueryPayload = z.output<typeof workOrderQuerySchema>;
 export type LogOperationTimePayload = z.output<typeof logOperationTimeSchema>;

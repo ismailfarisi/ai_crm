@@ -31,11 +31,13 @@ import {
   LEDGER_ROLES,
   MAX_SESSION_MINUTES,
   rankVariance,
+  type AssignWorkOrderPayload,
   type CostSplit,
   type JournalLineInput,
   type ProductionBoardColumn,
   type QuoteLineItem,
   type VarianceRow,
+  type WorkOrderAssigneeDto,
   type WorkOrderDto,
   type WorkOrderQueryPayload,
 } from '@saas/shared';
@@ -43,6 +45,7 @@ import {
   allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
+import { activeUserInTenant } from '../approval-notifications/approval-recipients';
 import { CostingService } from '../catalog/costing.service';
 import { LedgerService } from '../finance/ledger.service';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
@@ -582,6 +585,49 @@ export class ProductionService {
       }
     }
     return normalized;
+  }
+
+  /** Active members a job can be given to. */
+  assignees(tenantId: string): Promise<WorkOrderAssigneeDto[]> {
+    return this.workOrders.query(
+      `SELECT "id", trim("firstName" || ' ' || "lastName") AS "name" FROM "users"
+        WHERE "tenant_id" = $1 AND "isActive" ORDER BY 2, 1`,
+      [tenantId],
+    );
+  }
+
+  /** Gives a job, or one step of it, to someone. Null takes it back. */
+  async assign(
+    tenantId: string,
+    id: string,
+    { assigneeId, operationId }: AssignWorkOrderPayload,
+    canSeeCost: boolean,
+  ): Promise<WorkOrderDto> {
+    if (
+      assigneeId &&
+      !(await activeUserInTenant(this.workOrders, tenantId, assigneeId))
+    ) {
+      throw new BadRequestException('That person is not an active member');
+    }
+    await this.dataSource.transaction(async (manager) => {
+      const wo = await this.lock(manager, tenantId, id);
+      if (wo.status === 'COMPLETE' || wo.status === 'CANCELLED') {
+        throw new BadRequestException(
+          `${wo.woNumber} is ${wo.status.toLowerCase()}`,
+        );
+      }
+      if (operationId) {
+        const op = await this.findOperation(manager, wo, operationId);
+        await manager
+          .getRepository(WorkOrderOperation)
+          .update({ id: op.id }, { assigneeId });
+      } else {
+        await manager
+          .getRepository(WorkOrder)
+          .update({ id: wo.id, tenantId }, { assigneeId });
+      }
+    });
+    return this.get(tenantId, id, canSeeCost);
   }
 
   async updateWorkOrderColumn(
@@ -1581,6 +1627,19 @@ export class ProductionService {
         : Promise.resolve([] as SalesOrder[]),
     ]);
 
+    const assigneeIds = [
+      ...new Set([...rows, ...ops].map((r) => r.assigneeId).filter(Boolean)),
+    ];
+    const people: WorkOrderAssigneeDto[] = assigneeIds.length
+      ? await this.workOrders.query(
+          `SELECT "id", trim("firstName" || ' ' || "lastName") AS "name" FROM "users"
+            WHERE "tenant_id" = $1 AND "id" = ANY($2::uuid[])`,
+          [tenantId, assigneeIds],
+        )
+      : [];
+    const person = (id: string | null) =>
+      people.find((p) => p.id === id) ?? null;
+
     return rows.map((wo) => {
       const order = orders.find((o) => o.id === wo.salesOrderId);
       return {
@@ -1599,6 +1658,7 @@ export class ProductionService {
         qty: wo.qty,
         qtyCompleted: wo.qtyCompleted,
         dueDate: wo.dueDate?.toISOString() ?? null,
+        assignee: person(wo.assigneeId),
         releasedAt: wo.releasedAt?.toISOString() ?? null,
         completedAt: wo.completedAt?.toISOString() ?? null,
         quotedUnitCost: canSeeCost ? wo.quotedUnitCost : null,
@@ -1620,6 +1680,7 @@ export class ProductionService {
             actualMinutes: op.actualMinutes,
             runningSince: op.runningSince?.toISOString() ?? null,
             operatorId: op.operatorId,
+            assignee: person(op.assigneeId),
             startedAt: op.startedAt?.toISOString() ?? null,
             completedAt: op.completedAt?.toISOString() ?? null,
           })),

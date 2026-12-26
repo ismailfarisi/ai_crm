@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
@@ -9,11 +10,14 @@ import { AppModule } from '../src/app.module';
 import { TenantContextService } from '../src/common/context/tenant-context.service';
 import type { AppConfig } from '../src/config/configuration';
 import { AiService } from '../src/modules/ai/ai.service';
+import { AuthService } from '../src/modules/auth/auth.service';
 import { ChannelProviderType } from '../src/modules/channels/entities/channel-config.entity';
 import { TelegramDriver } from '../src/modules/channels/drivers/telegram.driver';
 import { MetaWhatsAppDriver } from '../src/modules/channels/drivers/meta-whatsapp.driver';
 import { ChannelCommandService } from '../src/modules/channels/services/channel-command.service';
 import { ChannelCryptoService } from '../src/modules/channels/services/channel-crypto.service';
+import { ReencryptCredentialsService } from '../src/modules/channels/services/reencrypt-credentials.service';
+import { ProductionService } from '../src/modules/production/production.service';
 import { JobFollowUpService } from '../src/modules/channels/services/job-follow-up.service';
 
 /** Runs against Postgres with row-level security on, as a cron does: no request, no tenant. */
@@ -41,6 +45,7 @@ describe('Job follow-ups', () => {
       imports: [AppModule],
     }).compile();
     app = module.createNestApplication();
+    app.use(cookieParser());
     app.setGlobalPrefix(
       app.get(ConfigService<AppConfig, true>).get('apiPrefix', { infer: true }),
     );
@@ -70,26 +75,40 @@ describe('Job follow-ups', () => {
     await sql('DELETE FROM channel_configs');
   });
 
+  /** The tests below run on whatever day tomorrow is. */
+  const everyDay = {
+    days: [0, 1, 2, 3, 4, 5, 6],
+    start: '08:00',
+    end: '19:00',
+    holidays: [] as string[],
+  };
+  const setWeek = (org: string, week: object) =>
+    sql('UPDATE organizations SET work_week = $2 WHERE id = $1', [org, week]);
+
   async function shop(
     provider: ChannelProviderType,
     settings: Record<string, unknown>,
   ) {
     const email = `floor${randomUUID()}@example.com`;
-    await request(app.getHttpServer())
-      .post('/api/v1/auth/register')
-      .send({
-        organizationName: 'Follow-up QA',
-        firstName: 'Sam',
-        lastName: 'Floor',
-        email,
-        password: 'Password123!',
-      })
-      .expect(201);
+    // Not over HTTP: this suite signs up more often than the rate limit allows.
+    await context.runAsSystem(() =>
+      app.get(AuthService).register(
+        {
+          organizationName: 'Follow-up QA',
+          firstName: 'Sam',
+          lastName: 'Floor',
+          email,
+          password: 'Password123!',
+        },
+        {},
+      ),
+    );
     const [user] = await sql(
       'SELECT id, tenant_id FROM users WHERE email = $1',
       [email],
     );
     const org = user.tenant_id as string;
+    await setWeek(org, everyDay);
     const identifier = '97150' + String(Date.now()).slice(-7);
     await sql(
       `INSERT INTO channel_configs("organizationId", provider, "isEnabled", "encryptedCredentials") VALUES ($1,$2,true,$3)`,
@@ -362,5 +381,235 @@ describe('Job follow-ups', () => {
     await service.sweep(at(0));
     expect(ai).not.toHaveBeenCalled();
     expect(await rows(s.org)).toEqual([]);
+  }, 30_000);
+
+  /** Another person in the organisation, with chat linked. */
+  async function colleague(org: string, role: 'manager' | 'member') {
+    const id = randomUUID();
+    await sql(
+      `INSERT INTO users(id, tenant_id, email, "passwordHash", "firstName", "lastName")
+       VALUES ($1,$2,$3,'x','Ahmed','Khan')`,
+      [id, org, `${id}@example.com`],
+    );
+    await sql(
+      `INSERT INTO user_roles("userId", "roleId")
+       SELECT $1, id FROM roles WHERE tenant_id = $2 AND slug = $3`,
+      [id, org, role],
+    );
+    await sql(
+      `INSERT INTO staff_channel_identities("organizationId","userId",provider,identifier) VALUES ($1,$2,'TELEGRAM',$3)`,
+      [org, id, id],
+    );
+    return id;
+  }
+  const askedOn = (call: number) => telegram.mock.calls[call][1].recipient;
+
+  it('asks the person the job was given to, unless they are on leave', async () => {
+    const s = await shop(ChannelProviderType.TELEGRAM, {
+      botToken: 't',
+      staffCheckIns: true,
+    });
+    const worker = await colleague(s.org, 'member');
+    const assign = (assigneeId: string) =>
+      context.runWithTenant(s.org, () =>
+        app
+          .get(ProductionService)
+          .assign(s.org, s.jobId, { assigneeId }, false),
+      );
+    expect((await assign(worker)).assignee).toEqual({
+      id: worker,
+      name: 'Ahmed Khan',
+    });
+    await expect(assign(randomUUID())).rejects.toThrow('not an active member');
+
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    expect(askedOn(0)).toBe(worker);
+
+    await sql(`UPDATE job_follow_ups SET status = 'SKIPPED'`);
+    const [employee] = await sql(
+      `INSERT INTO employees(tenant_id, employee_number, first_name, last_name, user_id, joining_date, payment_method)
+       VALUES ($1,'E1','Ahmed','Khan',$2,'2026-01-01','CASH') RETURNING id`,
+      [s.org, worker],
+    );
+    await sql(
+      `INSERT INTO leave_records(tenant_id, employee_id, type, start_date, end_date, days)
+       VALUES ($1,$2,'ANNUAL',$3::date,$3::date,1)`,
+      [s.org, employee.id, at(3)],
+    );
+    await service.sweep(at(3));
+    expect(telegram).toHaveBeenCalledTimes(2);
+    expect(askedOn(1)).toBe(s.identifier);
+  }, 30_000);
+
+  it('gives a step to someone else than the job, over the API', async () => {
+    const s = await shop(ChannelProviderType.TELEGRAM, {
+      botToken: 't',
+      staffCheckIns: true,
+    });
+    const [worker, cutter] = [
+      await colleague(s.org, 'member'),
+      await colleague(s.org, 'member'),
+    ];
+    const [op] = await sql(
+      `INSERT INTO work_order_operations(tenant_id, work_order_id, sequence, label, work_center_id, work_center_name)
+       VALUES ($1,$2,1,'Die cutting',$3,'Cutter') RETURNING id`,
+      [s.org, s.jobId, randomUUID()],
+    );
+    const [{ email }] = await sql('SELECT email FROM users WHERE id = $1', [
+      s.userId,
+    ]);
+    const agent = request.agent(app.getHttpServer());
+    await agent
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'Password123!' })
+      .expect(200);
+    const patch = (body: object) =>
+      agent.patch(`/api/v1/work-orders/${s.jobId}/assignee`).send(body);
+    await patch({ assigneeId: worker }).expect(200);
+    const res = await patch({ assigneeId: cutter, operationId: op.id }).expect(
+      200,
+    );
+    expect(res.body.assignee.id).toBe(worker);
+    expect(res.body.operations[0].assignee.id).toBe(cutter);
+    const audited = await sql(
+      `SELECT action FROM audit_logs WHERE tenant_id = $1 AND action = 'work_order.assignee'`,
+      [s.org],
+    );
+    expect(audited).toHaveLength(2);
+
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    expect(askedOn(0)).toBe(cutter);
+  }, 30_000);
+
+  it('shares questions between managers when nobody has the job', async () => {
+    const s = await shop(ChannelProviderType.TELEGRAM, {
+      botToken: 't',
+      staffCheckIns: true,
+    });
+    const manager = await colleague(s.org, 'manager');
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    await sql(`UPDATE job_follow_ups SET status = 'SKIPPED'`);
+    await service.sweep(at(3));
+    expect([askedOn(0), askedOn(1)].sort()).toEqual(
+      [s.identifier, manager].sort(),
+    );
+  }, 30_000);
+
+  it('asks nobody on a day off, and does not count it as silence', async () => {
+    const s = await shop(ChannelProviderType.TELEGRAM, {
+      botToken: 't',
+      staffCheckIns: true,
+    });
+    const day = (hours: number) => at(hours).toISOString().slice(0, 10);
+    await setWeek(s.org, { ...everyDay, holidays: [day(0), day(48)] });
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    expect(telegram).not.toHaveBeenCalled();
+    expect((await rows(s.org))[0].ask_at).toEqual(at(22));
+    expect(ai.mock.calls[0][1]).toContain(
+      `Days off in the next week: ${day(0)}, ${day(48)}.`,
+    );
+
+    await service.sweep(at(24));
+    expect(telegram).toHaveBeenCalledTimes(1);
+    await service.sweep(at(49)); // a day later, but a holiday
+    expect((await rows(s.org))[0].status).toBe('ASKED');
+    await service.sweep(at(73));
+    expect((await rows(s.org))[0].status).toBe('NO_REPLY');
+  }, 30_000);
+
+  it('tells managers on chat at once when a job is blocked, but not in quiet hours', async () => {
+    const s = await shop(ChannelProviderType.TELEGRAM, {
+      botToken: 't',
+      staffCheckIns: true,
+    });
+    const manager = await colleague(s.org, 'manager');
+    const asleep = await colleague(s.org, 'manager');
+    const worker = await colleague(s.org, 'member');
+    // Quiet from an hour ago until an hour from now, in UTC.
+    const clock = (hours: number) =>
+      new Date(Date.now() + hours * HOUR).toISOString().slice(11, 16);
+    await sql(
+      `INSERT INTO notification_preferences(tenant_id, user_id, approval_channels, outcome_channels, quiet_hours_start, quiet_hours_end, timezone)
+       VALUES ($1,$2,'{BELL}','{BELL}',$3,$4,'UTC')`,
+      [s.org, asleep, clock(-1), clock(1)],
+    );
+    await sql('UPDATE work_orders SET assignee_id = $2 WHERE id = $1', [
+      s.jobId,
+      worker,
+    ]);
+    const report = async (health: string, hours: number) => {
+      ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+      await service.sweep(at(hours));
+      telegram.mockClear();
+      ai.mockResolvedValue({
+        answersQuestion: true,
+        health,
+        progressPct: null,
+        expectedFinish: null,
+        summary: 'The die is broken.',
+        boardAction: 'NONE',
+      });
+      await context.runWithTenant(s.org, () =>
+        service.readReply(s.org, worker, ChannelProviderType.TELEGRAM, 'x'),
+      );
+      return telegram.mock.calls.map((c) => c[1]);
+    };
+
+    const alerts = await report('BLOCKED', 0);
+    expect(alerts.map((a) => a.recipient).sort()).toEqual(
+      [s.identifier, manager].sort(),
+    );
+    expect(alerts[0].body).toContain(
+      'WO-2026-0001 (Gift boxes) is blocked.\nThe die is broken.\n',
+    );
+    expect(alerts[0].body).toContain(`/production/${s.jobId}`);
+    const bells = await sql(
+      `SELECT user_id FROM notifications WHERE tenant_id = $1 AND type = 'JOB_PROGRESS'`,
+      [s.org],
+    );
+    expect(bells).toHaveLength(3);
+
+    // Newly at risk is worth a message; still at risk is not.
+    expect(await report('AT_RISK', 3)).toHaveLength(2);
+    expect(await report('AT_RISK', 6)).toHaveLength(0);
+  }, 30_000);
+
+  it('re-encrypts credentials saved before APP_SECRET was set', async () => {
+    const s = await shop(ChannelProviderType.TELEGRAM, { botToken: 'old' });
+    const crypto = new ChannelCryptoService(
+      'a-private-secret-of-32-characters!!',
+    );
+    const run = () =>
+      new ReencryptCredentialsService(
+        db,
+        crypto,
+        context,
+      ).onApplicationBootstrap();
+    const saved = async () =>
+      (
+        await sql(
+          `SELECT "encryptedCredentials" AS c FROM channel_configs WHERE "organizationId" = $1`,
+          [s.org],
+        )
+      )[0].c as string;
+    const before = await saved();
+    const set = process.env.APP_SECRET;
+    process.env.APP_SECRET = 'set';
+    try {
+      await run();
+      const after = await saved();
+      expect(after).not.toBe(before);
+      expect(crypto.decrypt(after)).toEqual({ botToken: 'old' });
+      expect(() => app.get(ChannelCryptoService).decrypt(after)).toThrow();
+      await run();
+      expect(await saved()).toBe(after);
+    } finally {
+      if (set === undefined) delete process.env.APP_SECRET;
+      else process.env.APP_SECRET = set;
+    }
   }, 30_000);
 });

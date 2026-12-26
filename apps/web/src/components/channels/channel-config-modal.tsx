@@ -477,8 +477,9 @@ function StaffCheckInsField({
       <span>
         <span className="font-medium">Let the AI ask staff about jobs on {app}</span>
         <span className="block text-xs text-ink-subtle">
-          The AI decides when each production job needs an update, asks the person working on it, and
-          records the reply. Only staff who linked their {app} are asked. If Telegram and WhatsApp are both on, Telegram is tried first.
+          The AI decides when each production job needs an update, asks the person it is assigned to, and
+          records the reply. It keeps to the working days and hours in Settings → Company, and tells managers here at once
+          when a job is blocked or at risk. Only staff who linked their {app} are asked. If Telegram and WhatsApp are both on, Telegram is tried first.
         </span>
       </span>
     </label>

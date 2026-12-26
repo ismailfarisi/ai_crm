@@ -6,7 +6,7 @@ Since 2026-10-27 `switeaz.com`, `www.`, `app.` and `api.switeaz.com` are served 
 
 The box has 1 GB of RAM and 2 GB of swap, so nothing is built on it. Images are built elsewhere and pushed to ECR (`crm-api`, also used by the worker, `crm-web`, `crm-marketing`), tagged with the short commit SHA. On the box, `/opt/ai_crm` is a checkout of this repo and the stack is `docker-compose.staging.yml` plus `deploy/ec2/docker-compose.ec2.yml`, which swaps the builds for ECR images, sizes each process for the box and runs Caddy (`deploy/ec2/Caddyfile`) in compose.
 
-The env file is the SecureString SSM parameter `/ai-crm/production/env` (the instance role can read `/ai-crm/*` only). `deploy.sh` writes it to `/opt/ai_crm/.env.production` on every deploy. Back the parameter up before editing it: it holds `PAYROLL_DATA_KEY`. Mail is `console` until SES is set up for the domain.
+The env file is the SecureString SSM parameter `/ai-crm/production/env` (the instance role can read `/ai-crm/*` only). `deploy.sh` writes it to `/opt/ai_crm/.env.production` on every deploy. Back the parameter up before editing it: it holds `PAYROLL_DATA_KEY` and `APP_SECRET`. A deploy without `APP_SECRET` stops at the migration step and leaves the running version up. Mail is `console` until SES is set up for the domain.
 
 Deploys are started by hand; merging to `master` does not deploy. In the Actions tab, open "Deploy (EC2)" and choose Run workflow on `master`, or run `gh workflow run deploy.yml --ref master` (`.github/workflows/deploy.yml`). It runs the CI checks, assumes the `ai-crm-github-actions` role (trusted for this repo's `master` only), builds the three images with the public URLs baked in, pushes them, then runs `deploy/ec2/deploy.sh` on the box over SSM Run Command: fetch the env, pull, migrate, recreate the app services, wait for `/api/v1/health`. Postgres, Redis and Temporal are never recreated. To redeploy a tag that is already in ECR, from a shell on the box:
 
@@ -61,6 +61,7 @@ The following commands run on the staging host. Keep `.env.staging` and its back
    - `DB_ADMIN_USERNAME` and `DB_ADMIN_PASSWORD` identify the existing Postgres owner and are used only for migrations and provisioning.
    - `DB_USERNAME` and `DB_PASSWORD` identify a non-superuser role with `NOBYPASSRLS` used by the API and worker.
    - `PAYROLL_DATA_KEY` is the 32-byte base64 AES key for employee bank details (`openssl rand -base64 32`). The API refuses to boot in production without it, and changing it makes existing encrypted IBANs unreadable, so back it up with `.env.staging`.
+   - `APP_SECRET` encrypts saved channel, AI, email and payment credentials (`openssl rand -base64 48`). The API, the worker and migrations refuse to run in production without it. Add it once and back it up: changing it later makes the saved credentials unreadable. Credentials saved before it was set are re-encrypted on the first start.
 
    For a fresh volume, Compose creates the app role during Postgres initialization. For an existing volume, back up `.env.staging`, set the admin values to the existing database owner and the app values to the restricted role, then recreate only the Postgres container so it receives the new environment and SQL mount:
 

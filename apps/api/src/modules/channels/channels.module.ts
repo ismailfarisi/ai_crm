@@ -25,6 +25,7 @@ import { SkillRegistry } from './skills/skill.registry';
 import { SkillRouterService } from './skills/skill-router.service';
 import { AiAgent } from './entities/ai-agent.entity';
 import { IntentAgentConfig } from './entities/intent-agent-config.entity';
+import { ReencryptCredentialsService } from './services/reencrypt-credentials.service';
 import { ChannelCryptoService } from './services/channel-crypto.service';
 import { ChannelCommandService } from './services/channel-command.service';
 import { ApprovalReplyService } from './services/approval-reply.service';
@@ -132,6 +133,7 @@ import { DeliveryNote } from '../credits/entities/credit-note.entity';
     CatalogLookupService,
     { provide: CHANNEL_SENDER, useExisting: ChannelsService },
     ChannelCryptoService,
+    ReencryptCredentialsService,
     ChannelCommandService,
     ApprovalReplyService,
     ChannelIdempotencyService,

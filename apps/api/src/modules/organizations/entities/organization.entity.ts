@@ -1,3 +1,4 @@
+import type { WorkWeek } from '@saas/shared';
 import { Column, Entity, Index, OneToMany } from 'typeorm';
 import { BaseEntity } from '@/common/entities/base.entity';
 import { Contact } from '@/modules/contacts/entities/contact.entity';
@@ -137,6 +138,10 @@ export class Organization extends BaseEntity {
   /** New quotes ask the customer to approve an artwork proof before accepting. */
   @Column({ name: 'quote_proof_required_default', type: 'boolean', default: false })
   quoteProofRequiredDefault: boolean;
+
+  /** Working days, hours and holidays. Null until set: DEFAULT_WORK_WEEK. */
+  @Column({ name: 'work_week', type: 'jsonb', nullable: true })
+  workWeek: WorkWeek | null;
 
   /**
    * The logo printed on documents, as stored bytes.

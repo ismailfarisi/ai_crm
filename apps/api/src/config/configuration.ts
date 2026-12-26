@@ -116,10 +116,10 @@ const envSchema = z.object({
   THROTTLE_LIMIT: z.coerce.number().int().positive().default(120),
   AUTH_THROTTLE_LIMIT: z.coerce.number().int().positive().default(10),
 
-  // When the AI may ask staff about jobs, in UTC until organizations have
-  // timezone settings. The defaults are 08:00 to 19:00 in the UAE.
-  PRODUCTION_CHECK_IN_START_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(4),
-  PRODUCTION_CHECK_IN_END_HOUR_UTC: z.coerce.number().int().min(1).max(24).default(15),
+  // Encrypts the keys and passwords each organisation saves: chat channels, AI
+  // providers, mailboxes, online payments. Required in production. Changing
+  // it later makes everything saved under the old one unreadable.
+  APP_SECRET: z.string().optional(),
 
   // Google OAuth for the per-user Gmail client (see modules/email). Created
   // in Google Cloud Console → APIs & Services → Credentials; the consent
@@ -183,6 +183,9 @@ const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
+/** What credentials are encrypted with in development, and were before APP_SECRET was required. */
+export const DEFAULT_APP_SECRET = 'default-secret-key-at-least-32-chars-long!';
+
 /**
  * Values that are fine in local development but must never appear in a
  * production boot. `.env.example` ships with them so `cp .env.example .env`
@@ -210,13 +213,13 @@ export function validateEnv(raw: Record<string, unknown>): Env {
 
   const env = result.data;
 
-  if (env.PRODUCTION_CHECK_IN_END_HOUR_UTC <= env.PRODUCTION_CHECK_IN_START_HOUR_UTC) {
-    throw new Error(
-      'Invalid environment configuration: PRODUCTION_CHECK_IN_END_HOUR_UTC must be later than PRODUCTION_CHECK_IN_START_HOUR_UTC.',
-    );
-  }
-
   if (env.NODE_ENV === 'production') {
+    if (!env.APP_SECRET?.trim() || env.APP_SECRET === DEFAULT_APP_SECRET) {
+      throw new Error(
+        'Production boot blocked: APP_SECRET must be set to a private value. It encrypts saved channel, ' +
+          'AI, email and payment credentials. Generate one with `openssl rand -base64 48`, and back it up.',
+      );
+    }
     const offending = [
       ['JWT_ACCESS_SECRET', env.JWT_ACCESS_SECRET],
       ['JWT_REFRESH_SECRET', env.JWT_REFRESH_SECRET],
@@ -323,10 +326,6 @@ export function configuration() {
       ttl: env.THROTTLE_TTL,
       limit: env.THROTTLE_LIMIT,
       authLimit: env.AUTH_THROTTLE_LIMIT,
-    },
-    productionCheckIns: {
-      startHourUtc: env.PRODUCTION_CHECK_IN_START_HOUR_UTC,
-      endHourUtc: env.PRODUCTION_CHECK_IN_END_HOUR_UTC,
     },
     mail: {
       provider: env.MAIL_PROVIDER,

@@ -1,5 +1,5 @@
 /* One slice of the browser's API surface. Composed in ./index.ts. */
-import type { ProductionBoardColumn, VarianceRow, WorkOrderDto, WorkOrderStatus } from '@saas/shared';
+import type { AssignWorkOrderPayload, ProductionBoardColumn, VarianceRow, WorkOrderAssigneeDto, WorkOrderDto, WorkOrderStatus } from '@saas/shared';
 import { apiFetch } from '../client';
 
 export interface WorkOrderListParams {
@@ -73,6 +73,9 @@ export const productionEndpoints = {
         method: 'POST',
         body: { workOrderMaterialId, qty },
       }),
+    assignees: () => apiFetch<WorkOrderAssigneeDto[]>('/work-orders/assignees'),
+    assign: (id: string, input: AssignWorkOrderPayload) =>
+      apiFetch<WorkOrderDto>(`/work-orders/${id}/assignee`, { method: 'PATCH', body: input }),
     updateColumn: (id: string, columnId: string) =>
       apiFetch<WorkOrderDto>(`/work-orders/${id}/column`, {
         method: 'PATCH',
@@ -85,5 +88,6 @@ export const productionKeys = {
   boardColumns: () => ['production-board-columns'] as const,
   workOrders: (params: WorkOrderListParams = {}) => ['work-orders', params] as const,
   workOrder: (id: string) => ['work-orders', id] as const,
+  workOrderAssignees: ['work-order-assignees'] as const,
   workOrderVariance: (params: { from?: string; to?: string } = {}) => ['work-orders', 'variance', params] as const,
 };

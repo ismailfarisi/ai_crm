@@ -78,6 +78,7 @@ type FloorAction =
   | { kind: 'release' }
   | { kind: 'complete'; qtyCompleted: number | null; qtyScrapped?: number; backflush?: boolean; acceptShortIssue?: boolean }
   | { kind: 'cancel'; reason: string | null }
+  | { kind: 'assign'; assigneeId: string | null; operationId?: string }
   | { kind: 'start'; operationId: string }
   | { kind: 'stop'; operationId: string }
   | { kind: 'finish'; operationId: string }
@@ -102,6 +103,13 @@ export function useWorkOrderAction(id: string) {
           };
         case 'cancel':
           return { workOrder: await api.workOrders.cancel(id, action.reason) };
+        case 'assign':
+          return {
+            workOrder: await api.workOrders.assign(id, {
+              assigneeId: action.assigneeId,
+              operationId: action.operationId,
+            }),
+          };
         case 'start':
           return { workOrder: await api.workOrders.start(id, action.operationId) };
         case 'stop':
