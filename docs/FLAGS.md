@@ -1870,6 +1870,19 @@ a change on the board closes the plan, and the job is planned again.
   spread over working hours one step at a time. It ignores other jobs waiting
   for the same machine, so it is optimistic. Managers are told once per due
   date, unless staff have already called the job late or blocked.
+- **Built to run on a small, cheap model.** `job-follow-up.ai.ts` works out
+  days, lateness and minutes left before the model sees them, and
+  `generateChecked` (modules/ai) checks every answer and sends a wrong one back
+  once with the reason. Planning runs with thinking off; reading replies keeps
+  it on, because without it short answers were taken for no answer. Code, not
+  the model, decides the latest time to ask about a job that is due or late.
+- **A reply the AI cannot read is kept word for word** (health UNKNOWN), and
+  managers get a bell notification.
+- **Measured on DeepSeek V4 Flash (December 2026):** 77 of 78 replies in a set
+  written after the prompt, against 52 of 78 before; 43 to 45 of 45 plans. The
+  cases are ours, not messages from a real shop floor. Run them again after
+  changing a prompt or model: `EVAL_LIVE=true EVAL_OPENROUTER_API_KEY=… EVAL_TRIALS=3
+  pnpm --filter api test:evals staff-replies job-plans`.
 - **Production → Follow-ups** shows the plan. A question edited there is asked
   even if the board changes. "Ask now" sets aside working hours, the daily cap
   and the one-message rule, but not leave. "Skip" has the AI look at the job

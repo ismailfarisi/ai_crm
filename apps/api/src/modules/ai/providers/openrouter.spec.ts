@@ -173,6 +173,26 @@ describe('OpenRouter support', () => {
       expect(result.usage.costUsd).toBe(0.0123);
     });
 
+    it('turns thinking off only where the model allows it', async () => {
+      const model = (id: string, mandatory: boolean) => ({
+        id,
+        supported_parameters: ['reasoning', 'response_format', 'structured_outputs'],
+        reasoning: { mandatory },
+      });
+      setOpenRouterCatalog([model('a/free', false), model('a/must', true)]);
+      const sent = async (id: string) => {
+        fetchMock.mockResolvedValue(reply({ content: '{"qty":1}' }));
+        await provider().generateStructured({
+          ...structured,
+          model: id,
+          effort: 'none',
+        });
+        return JSON.parse(fetchMock.mock.lastCall[1].body).reasoning;
+      };
+      expect(await sent('a/free')).toEqual({ enabled: false });
+      expect(await sent('a/must')).toEqual({ effort: 'low' });
+    });
+
     it('leaves effort out for a model that does not list it', async () => {
       fetchMock.mockResolvedValue(reply({ content: 'hi' }));
       await provider().generateText({

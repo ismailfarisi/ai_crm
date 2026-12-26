@@ -92,7 +92,8 @@ export interface AiGenerateOptions {
   fallbackModels?: string[];
 }
 
-export type AiEffort = 'low' | 'medium' | 'high';
+/** `none` turns thinking off where the model allows it, and is `low` elsewhere. */
+export type AiEffort = 'none' | 'low' | 'medium' | 'high';
 
 export interface AiUsage {
   /** Duration for audio billed by time instead of tokens. */
@@ -183,6 +184,13 @@ export class AiProviderError extends Error {
     readonly status?: number,
   ) {
     super(message);
+  }
+}
+
+/** The provider answered, but the answer was cut off or was not the JSON asked for. */
+export class AiIncompleteAnswerError extends AiProviderError {
+  constructor(message: string) {
+    super(message, false);
   }
 }
 

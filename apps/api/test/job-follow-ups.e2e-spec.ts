@@ -145,14 +145,16 @@ describe('Job follow-ups', () => {
   });
   /** What the AI reads in a reply, one entry per job. */
   const said = (...jobs: Array<Record<string, unknown>>) => ({
+    inEnglish: 'It is finished.',
     answersQuestion: true,
     jobs: jobs.map((job) => ({
       job: 'WO-2026-0001',
+      quote: '',
       health: 'ON_TRACK',
       progressPct: null,
-      expectedFinish: null,
+      finishDay: null,
       summary: 'Fine.',
-      boardAction: 'NONE',
+      alreadyHappened: 'NOTHING',
       ...job,
     })),
   });
@@ -199,7 +201,7 @@ describe('Job follow-ups', () => {
         ? said({
             health: 'BLOCKED',
             progressPct: 40,
-            expectedFinish: 'soon',
+            finishDay: 'soon',
             summary: 'The die is broken and a new one comes tomorrow.',
           })
         : plan({ hoursFromNow: 20 }),
@@ -237,7 +239,7 @@ describe('Job follow-ups', () => {
     });
     ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
     await service.sweep(at(0));
-    ai.mockResolvedValue({ answersQuestion: false, jobs: [] });
+    ai.mockResolvedValue({ inEnglish: 'x', answersQuestion: false, jobs: [] });
     const answer = await context.runWithTenant(s.org, () =>
       service.readReply(
         s.org,
@@ -262,7 +264,7 @@ describe('Job follow-ups', () => {
         health: 'DONE',
         progressPct: 100,
         summary: 'The job is finished.',
-        boardAction: 'COMPLETE',
+        alreadyHappened: 'JOB_COMPLETE',
       }),
     );
     const result = await context.runWithTenant(s.org, () =>
@@ -514,7 +516,7 @@ describe('Job follow-ups', () => {
     expect(telegram).not.toHaveBeenCalled();
     expect((await rows(s.org))[0].ask_at).toEqual(at(22));
     expect(ai.mock.calls[0][1]).toContain(
-      `Days off in the next week: ${day(0)}, ${day(48)}.`,
+      `Days off in the next week: Sunday ${day(0)} (today), Tuesday ${day(48)} (in 2 days).`,
     );
 
     await service.sweep(at(24));
@@ -549,7 +551,9 @@ describe('Job follow-ups', () => {
       ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
       await service.sweep(at(hours));
       telegram.mockClear();
-      ai.mockResolvedValue(said({ health, summary: 'The die is broken.' }));
+      ai.mockResolvedValue(
+        said({ quote: 'x', health, summary: 'The die is broken.' }),
+      );
       await context.runWithTenant(s.org, () =>
         service.readReply(s.org, worker, ChannelProviderType.TELEGRAM, 'x'),
       );
@@ -632,14 +636,14 @@ describe('Job follow-ups', () => {
     ai.mockResolvedValue(plan());
     await service.sweep(at(0));
     expect(telegram).not.toHaveBeenCalled();
-    expect(ai.mock.calls[0][1]).toContain('"usualPace":null');
+    expect(ai.mock.calls[0][1]).toContain('usually takes about 1320 minutes');
 
     for (let i = 0; i < 3; i++) await step(s, cutter, 60, 120);
     await sql(`UPDATE job_follow_ups SET status = 'SKIPPED'`);
     await service.sweep(at(1));
     await service.sweep(at(2));
-    expect(ai.mock.lastCall![1]).toContain('"usualPace":2');
-    expect(ai.mock.lastCall![1]).toContain('"likelyLate":true');
+    expect(ai.mock.lastCall![1]).toContain('usually takes about 2640 minutes');
+    expect(ai.mock.lastCall![1]).toContain('"likelyLate": true');
     expect(telegram).toHaveBeenCalledTimes(1);
     expect(telegram.mock.calls[0][1].body).toContain(
       'WO-2026-0001 (Gift boxes) is likely to be late.',
@@ -679,12 +683,18 @@ describe('Job follow-ups', () => {
       ['2. On track', '2. Delayed', '2. Blocked'],
     ]);
 
-    ai.mockResolvedValueOnce(said({ summary: 'Cutting is done.' }));
+    ai.mockResolvedValueOnce(
+      said({ quote: 'first one is cut', summary: 'Cutting is done.' }),
+    );
     expect((await hear(s, 'first one is cut')).reply?.body).toBe(
       'Noted for WO-2026-0001: Cutting is done.\n\nStill waiting to hear about WO-2026-0002.',
     );
     ai.mockResolvedValueOnce(
-      said({ job: 'WO-2026-0002', summary: 'Not yet cut.' }),
+      said({
+        quote: 'second not yet',
+        job: 'WO-2026-0002',
+        summary: 'Not yet cut.',
+      }),
     );
     expect((await hear(s, 'second not yet')).reply?.body).toBe(
       'Noted for WO-2026-0002: Not yet cut.',
@@ -715,9 +725,15 @@ describe('Job follow-ups', () => {
     expect(ai).not.toHaveBeenCalled();
     expect(telegram.mock.calls.map((c) => c[1].recipient)).toEqual([manager]);
 
-    ai.mockResolvedValue(said({ health: 'UNKNOWN', summary: 'No board.' }));
+    ai.mockResolvedValue(
+      said({
+        quote: 'no board in stock',
+        health: 'UNKNOWN',
+        summary: 'No board.',
+      }),
+    );
     await hear(s, 'no board in stock');
-    expect(ai.mock.lastCall![1]).toContain('"alreadySaid":"Blocked"');
+    expect(ai.mock.lastCall![1]).toContain('"alreadySaid": "Blocked"');
     expect((await rows(s.org))[0]).toMatchObject({
       status: 'ANSWERED',
       health: 'BLOCKED',
@@ -833,6 +849,22 @@ describe('Job follow-ups', () => {
     );
     expect(ai).not.toHaveBeenCalled();
     expect((await rows(s.org))[0].status).toBe('ASKED');
+  }, 30_000);
+
+  it('keeps what someone wrote when the AI cannot read it', async () => {
+    const s = await telegramShop();
+    ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
+    await service.sweep(at(0));
+    ai.mockReset().mockRejectedValue(new Error('down'));
+    expect((await hear(s, 'die toot gaya')).reply?.body).toContain(
+      'saved your words for the manager with WO-2026-0001',
+    );
+    expect((await rows(s.org))[0]).toMatchObject({
+      status: 'ANSWERED',
+      health: 'UNKNOWN',
+      reply: 'die toot gaya',
+      summary: 'Not read by the AI. They wrote: "die toot gaya"',
+    });
   }, 30_000);
 
   it('tells someone who links their chat only what they can do', async () => {

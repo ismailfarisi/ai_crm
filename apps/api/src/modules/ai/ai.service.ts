@@ -4,6 +4,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { retryIncomplete } from './generate-checked';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AiBudgetStatusDto } from '@saas/shared';
@@ -145,8 +146,10 @@ export class AiService {
     options: AiStructuredOptions,
     actor: AiActor,
   ): Promise<AiStructuredResult<T>> {
-    return this.run(feature, options, actor, (provider) =>
-      provider.generateStructured<T>(options),
+    return retryIncomplete(options, (attempt) =>
+      this.run(feature, attempt, actor, (provider) =>
+        provider.generateStructured<T>(attempt),
+      ),
     );
   }
 

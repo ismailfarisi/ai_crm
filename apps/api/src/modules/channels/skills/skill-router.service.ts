@@ -6,6 +6,7 @@ import {
   type SkillRoute,
 } from '@saas/shared';
 import { AiService } from '../../ai/ai.service';
+import { generateChecked } from '../../ai/generate-checked';
 import {
   AiNotConfiguredException,
   type AiDocumentContent,
@@ -179,7 +180,8 @@ export class SkillRouterService {
     actor: { organizationId: string; userId: string },
   ): Promise<SkillRoute> {
     const block = fileBlock(file);
-    if (!block || candidates.length === 0) return { skill: null, confidence: 0 };
+    if (!block || candidates.length === 0)
+      return { skill: null, confidence: 0 };
 
     const catalogue = candidates
       .map((skill) => `- ${skill.name}: ${skill.description}`)
@@ -257,7 +259,8 @@ export class SkillRouterService {
       : '';
 
     try {
-      const result = await this.ai.generateStructured<unknown>(
+      const { data: slots, model } = await generateChecked(
+        this.ai,
         'channels.extract_slots',
         {
           messages: [
@@ -276,14 +279,16 @@ export class SkillRouterService {
             .join('\n\n'),
         },
         actor,
+        // Model output is never handed to a service unparsed. One bad field
+        // is sent back rather than losing the whole command.
+        (data, last) => {
+          const parsed = skill.slotSchema.safeParse(data);
+          if (parsed.success) return parsed.data;
+          if (last) return {};
+          throw parsed.error;
+        },
       );
-
-      // The safety net: model output is never handed to a service unparsed.
-      const parsed = skill.slotSchema.safeParse(result.data);
-      return {
-        slots: parsed.success ? parsed.data : {},
-        model: result.model,
-      };
+      return { slots, model };
     } catch (err: unknown) {
       throw this.asDegradable(err, 'extraction');
     }

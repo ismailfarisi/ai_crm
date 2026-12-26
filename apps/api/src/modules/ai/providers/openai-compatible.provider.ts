@@ -1,5 +1,6 @@
 import {
   AiProvider,
+  AiIncompleteAnswerError,
   AiProviderError,
   AiGenerateOptions,
   AiGenerateResult,
@@ -141,7 +142,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
   private structuredStrategies(model: string): StructuredStrategy[] {
     if (this.name !== 'openrouter') return ['forced_tool'];
     const remembered = workingStrategy.get(model);
-    const params = capabilitiesFor(model)?.supportedParameters;
+    const capabilities = capabilitiesFor(model);
+    const params = capabilities?.supportedParameters;
     let order: StructuredStrategy[];
     if (!params) {
       order = ['json_schema', 'forced_tool', 'auto_tool'];
@@ -231,7 +233,9 @@ export class OpenAiCompatibleProvider implements AiProvider {
     try {
       return JSON.parse(trimmed) as Record<string, unknown>;
     } catch {
-      throw new AiProviderError('AI response structured output was not valid JSON', false);
+      throw new AiIncompleteAnswerError(
+        'AI response structured output was not valid JSON',
+      );
     }
   }
 
@@ -252,9 +256,15 @@ export class OpenAiCompatibleProvider implements AiProvider {
     body.usage = { include: true };
     const fallbacks = (options.fallbackModels ?? []).filter((m) => m && m !== model);
     if (fallbacks.length) body.models = [model, ...fallbacks];
-    const params = capabilitiesFor(model)?.supportedParameters;
+    const capabilities = capabilitiesFor(model);
+    const params = capabilities?.supportedParameters;
     if (options.effort && (params?.has('reasoning') || params?.has('reasoning_effort'))) {
-      body.reasoning = { effort: options.effort };
+      body.reasoning =
+        options.effort !== 'none'
+          ? { effort: options.effort }
+          : capabilities?.thinkingOptional
+            ? { enabled: false }
+            : { effort: 'low' };
     }
     if (options.cache && /^~?anthropic\//.test(model)) {
       body.cache_control = { type: 'ephemeral' };
@@ -329,9 +339,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
   private assertComplete(finishReason: string | undefined): void {
     this.assertNotErrored(finishReason);
     if (finishReason === 'length') {
-      throw new AiProviderError(
+      throw new AiIncompleteAnswerError(
         'AI response was cut off before the structured output was complete',
-        false,
       );
     }
     if (finishReason === 'content_filter') {
@@ -343,9 +352,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
     try {
       return JSON.parse(call.function.arguments || '{}') as Record<string, unknown>;
     } catch {
-      throw new AiProviderError(
+      throw new AiIncompleteAnswerError(
         'AI response tool arguments were not valid JSON',
-        false,
       );
     }
   }

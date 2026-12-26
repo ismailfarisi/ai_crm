@@ -26,6 +26,8 @@ export interface ModelCapabilities {
   /** Input kinds: text, image, file, audio, video. */
   inputModalities: ReadonlySet<string>;
   maxCompletionTokens: number | null;
+  /** The model thinks, and can be told not to. */
+  thinkingOptional: boolean;
 }
 
 /**
@@ -67,6 +69,7 @@ interface OpenRouterModel {
   architecture?: { input_modalities?: string[] };
   top_provider?: { max_completion_tokens?: number | null };
   supported_parameters?: string[];
+  reasoning?: { mandatory?: boolean } | null;
 }
 
 interface CatalogEntry {
@@ -121,6 +124,7 @@ export function parseOpenRouterModel(
       inputModalities: new Set(
         model.architecture?.input_modalities ?? ['text'],
       ),
+      thinkingOptional: model.reasoning?.mandatory === false,
       maxCompletionTokens: model.top_provider?.max_completion_tokens ?? null,
     },
   };

@@ -461,6 +461,12 @@ export class ChannelCommandService {
       ctx.message,
     );
     if (!read) return null;
+    if (read.unread) {
+      return this.reply(
+        ctx,
+        `Thanks. I could not read that just now, so I saved your words for the manager with ${read.unread.join(', ')}.`,
+      );
+    }
     const parts = [
       read.answers
         .map((a) => `Noted for ${a.woNumber}: ${a.summary}`)
