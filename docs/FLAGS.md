@@ -613,6 +613,50 @@ English only.
 
 ---
 
+## Platform admin (/admin)
+
+The people running Kerf manage the companies using it at `/admin/companies`:
+set one up and invite its owner, set its trial or plan, suspend it.
+
+### A platform admin is made on the server only — by design
+
+It is a row in `platform_admins`, not a role or a permission, and nothing in
+the API writes that table. So no company owner can grant it, however privileged.
+`node dist/platform-admin.js add <email>` does (see DEPLOYMENT.md). The person
+needs an ordinary Kerf account first.
+
+### Admins see people, plan and AI cost, not business data — by design
+
+`PlatformService` crosses tenants, and reads only names, emails, roles, dates,
+the subscription and the AI cost total. There is no "sign in as this company".
+
+### What suspending stops, and what it does not — by design
+
+`organizations.suspended_at` stops sign-in, every signed-in request, token
+refresh, open invites, AI calls, incoming chat, mailbox sync, staff follow-ups
+and new automation runs from a schedule or a webhook. The helpers are in
+`modules/organizations/suspension.ts`; a new schedule that messages people
+needs one of them. The Temporal worker may start automations for up to a minute
+more, because it caches the answer.
+
+Not stopped: links the company's customers already hold (accepting a quote,
+paying an invoice), automation runs already under way, runs started by such a
+customer action, and bookkeeping schedules such as recurring bills. Nothing is
+deleted, and there is no way to delete a company here.
+
+### A plan set by hand has no end date and takes no money — by design
+
+It stays until an admin changes it, so someone has to notice that a company
+paying by transfer has stopped. A subscription charged by Stripe is refused
+here and changed in Stripe.
+
+### The company is not told about admin actions — open
+
+They are audited in the admin's own company and shown under "Admin history".
+The managed company gets no email and sees nothing in its activity log.
+
+---
+
 ## Billing
 
 ### Stripe is untested — open

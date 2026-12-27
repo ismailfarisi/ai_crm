@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { Not, Repository } from 'typeorm';
 import { createHash, randomBytes } from 'crypto';
+import { isSuspended } from '@/modules/organizations/suspension';
 import type { AppConfig } from '@/config/configuration';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import { ContactsService } from '../contacts/contacts.service';
@@ -627,7 +628,11 @@ export class ChannelsService {
         where: { organizationId: orgId, provider },
       });
 
-      if (!config || !config.isEnabled) {
+      if (
+        !config ||
+        !config.isEnabled ||
+        (await isSuspended(this.configRepo.manager, orgId))
+      ) {
         return { ignored: true };
       }
 

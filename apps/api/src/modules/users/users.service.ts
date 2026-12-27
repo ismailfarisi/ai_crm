@@ -36,12 +36,20 @@ export class UsersService {
     return this.users
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
+      .leftJoin('user.organization', 'organization')
+      .addSelect(['organization.id', 'organization.suspendedAt'])
       .where('user.email = :email', { email: email.toLowerCase() })
       .getOne();
   }
 
+  /** With just enough of the company to tell whether it is suspended. */
   async findByIdForAuth(id: string): Promise<User | null> {
-    return this.users.findOne({ where: { id } });
+    return this.users
+      .createQueryBuilder('user')
+      .leftJoin('user.organization', 'organization')
+      .addSelect(['organization.id', 'organization.suspendedAt'])
+      .where('user.id = :id', { id })
+      .getOne();
   }
 
   async findByIdWithPassword(id: string): Promise<User | null> {

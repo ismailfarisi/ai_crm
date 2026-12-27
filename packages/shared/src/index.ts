@@ -84,6 +84,7 @@ export * from './notifications/preferences';
 export * from './schemas/billing';
 export * from './payments/online-payments';
 export * from './platform/audit';
+export * from './platform/admin';
 export * from './platform/attachments';
 export * from './platform/dates';
 export * from './platform/countries';

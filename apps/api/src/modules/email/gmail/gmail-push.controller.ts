@@ -15,6 +15,7 @@ import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { z } from 'zod';
+import { notSuspended } from '@/modules/organizations/suspension';
 import { Public } from '@/common/decorators';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import {
@@ -28,6 +29,7 @@ import { GmailClientService } from './gmail-client.service';
 const active = {
   providerType: EmailProviderType.GMAIL_OAUTH,
   syncStatus: EmailSyncStatus.ACTIVE,
+  tenantId: notSuspended(),
 };
 const payload = z.object({
   emailAddress: z.string().email(),

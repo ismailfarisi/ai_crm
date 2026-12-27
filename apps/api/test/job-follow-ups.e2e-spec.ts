@@ -510,13 +510,18 @@ describe('Job follow-ups', () => {
       staffCheckIns: true,
     });
     const day = (hours: number) => at(hours).toISOString().slice(0, 10);
+    const weekday = (hours: number) =>
+      at(hours).toLocaleDateString('en-GB', {
+        weekday: 'long',
+        timeZone: 'UTC',
+      });
     await setWeek(s.org, { ...everyDay, holidays: [day(0), day(48)] });
     ai.mockResolvedValue(plan({ hoursFromNow: 0 }));
     await service.sweep(at(0));
     expect(telegram).not.toHaveBeenCalled();
     expect((await rows(s.org))[0].ask_at).toEqual(at(22));
     expect(ai.mock.calls[0][1]).toContain(
-      `Days off in the next week: Sunday ${day(0)} (today), Tuesday ${day(48)} (in 2 days).`,
+      `Days off in the next week: ${weekday(0)} ${day(0)} (today), ${weekday(48)} ${day(48)} (in 2 days).`,
     );
 
     await service.sweep(at(24));
@@ -648,6 +653,11 @@ describe('Job follow-ups', () => {
     expect(telegram.mock.calls[0][1].body).toContain(
       'WO-2026-0001 (Gift boxes) is likely to be late.',
     );
+    // The report counts from the real clock, a day behind the sweeps above.
+    await sql('UPDATE work_orders SET due_date = $2 WHERE id = $1', [
+      s.jobId,
+      at(0),
+    ]);
     const report = await context.runWithTenant(s.org, () =>
       service.progressReport(s.org),
     );
@@ -727,22 +737,25 @@ describe('Job follow-ups', () => {
         },
       ),
     );
-    expect((await hear(s, 'both all done')).reply?.body).toContain(
-      'How many good pieces were produced for WO-2026-0001?',
-    );
+    // Both were asked at the same moment, so either may come first.
+    const asks = (body?: string) =>
+      body?.match(/How many good pieces were produced for (\S+)\?/)?.[1];
+    const firstJob = asks((await hear(s, 'both all done')).reply?.body);
+    const secondJob = ['WO-2026-0001', 'WO-2026-0002'].find(
+      (job) => job !== firstJob,
+    )!;
+    expect(firstJob).toMatch(/^WO-2026-000[12]$/);
     // Turning one down still leads to the other.
     const next = (await hear(s, 'no')).reply?.body;
     expect(next).toContain('Cancelled');
-    expect(next).toContain(
-      'How many good pieces were produced for WO-2026-0002?',
-    );
+    expect(asks(next)).toBe(secondJob);
     ai.mockResolvedValue({ quantityCompleted: 5 });
     expect((await hear(s, '5')).reply?.body).toBe(
-      'Complete WO-2026-0002 with 5 pieces? Reply YES or NO.',
+      `Complete ${secondJob} with 5 pieces? Reply YES or NO.`,
     );
     const [job] = await sql(
-      `SELECT status FROM work_orders WHERE tenant_id = $1 AND wo_number = 'WO-2026-0002'`,
-      [s.org],
+      `SELECT status FROM work_orders WHERE tenant_id = $1 AND wo_number = $2`,
+      [s.org, secondJob],
     );
     expect(job.status).toBe('IN_PROGRESS');
   }, 30_000);

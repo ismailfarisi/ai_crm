@@ -56,6 +56,7 @@ function makeService(
       }),
       find: jest.fn().mockResolvedValue([]),
       createQueryBuilder: jest.fn().mockReturnValue(makeQueryBuilderMock('0')),
+      manager: { query: jest.fn().mockResolvedValue([]) },
     } as any);
 
   const budgetRepo =

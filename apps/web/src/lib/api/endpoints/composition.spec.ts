@@ -25,6 +25,7 @@ import { payrollEndpoints, payrollKeys } from './payroll';
 import { timesheetsEndpoints, timesheetsKeys } from './timesheets';
 import { booksEndpoints, booksKeys } from './books';
 import { emailEndpoints, emailKeys } from './email';
+import { adminEndpoints, adminKeys } from './admin';
 
 /**
  * Guards for the composed API surface.
@@ -63,6 +64,7 @@ const SLICES = [
   ['timesheets', timesheetsEndpoints, timesheetsKeys],
   ['books', booksEndpoints, booksKeys],
   ['email', emailEndpoints, emailKeys],
+  ['admin', adminEndpoints, adminKeys],
 ] as const;
 
 const API_SECTIONS = [
@@ -73,7 +75,7 @@ const API_SECTIONS = [
   'salesOrders', 'quoteAcceptance', 'jobFollowUps', 'workOrders', 'board', 'creditNotes', 'deliveryNotes', 'tax',
   'notifications', 'billing', 'currencies', 'reports', 'organization', 'branches', 'audit', 'attachments',
   'documentTemplates', 'savedViews', 'customObjects', 'assistant',
-  'employees', 'payroll', 'settlements', 'timesheets', 'books', 'email',
+  'employees', 'payroll', 'settlements', 'timesheets', 'books', 'email', 'companies',
 ];
 
 const QUERY_KEYS = [
@@ -111,6 +113,7 @@ const QUERY_KEYS = [
   'timesheets', 'crewTimesheets', 'timesheetEmployees', 'timesheetOperations',
   'periodLock', 'journals', 'ledgerAccounts', 'trialBalance', 'reconciliation', 'vatReturn',
   'emailAccounts', 'emailThreads', 'emailThread', 'emailEnquiries',
+  'companies', 'company',
 ];
 
 describe('api surface composition', () => {

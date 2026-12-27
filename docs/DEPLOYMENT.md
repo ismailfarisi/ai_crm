@@ -101,6 +101,25 @@ The following commands run on the staging host. Keep `.env.staging` and its back
 
 After the first deploy that includes payroll, follow [PAYROLL_SETUP.md](PAYROLL_SETUP.md) for the remaining one-time steps.
 
+## Platform admins
+
+`/admin/companies` is for the people running Kerf. Sign up for an ordinary account, then make it a platform admin from a shell on the server:
+
+```bash
+docker compose --env-file .env.staging -f docker-compose.staging.yml \
+  exec api node dist/platform-admin.js add you@example.com
+```
+
+On the production box:
+
+```bash
+cd /opt/ai_crm && docker compose -p crm --env-file .env.production \
+  -f docker-compose.staging.yml -f deploy/ec2/docker-compose.ec2.yml \
+  exec api node dist/platform-admin.js add you@example.com
+```
+
+`remove <email>` and `list` work the same way, and locally it is `pnpm platform-admin add you@example.com`. It takes effect on the next page load.
+
 ## Verify
 
 Check service state and the API's database health:

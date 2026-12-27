@@ -137,7 +137,7 @@ export class SalesAlertsService {
   async sweep() {
     const organizations = await this.context.runAsSystem(() =>
       this.db.query<{ id: string }[]>(
-        'SELECT id FROM organizations ORDER BY id',
+        'SELECT id FROM organizations WHERE suspended_at IS NULL ORDER BY id',
       ),
     );
     for (const { id } of organizations) {

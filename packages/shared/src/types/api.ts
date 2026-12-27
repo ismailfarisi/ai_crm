@@ -77,6 +77,8 @@ export interface SessionDto {
   organization: OrganizationDto;
   /** Flattened union of every permission across the user's roles. */
   permissions: Permission[];
+  /** Runs Kerf itself and may open /admin. Not a role: see `platform_admins`. */
+  isPlatformAdmin: boolean;
 }
 
 export interface ContactOwnerDto {

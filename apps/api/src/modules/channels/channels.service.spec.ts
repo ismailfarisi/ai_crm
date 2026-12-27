@@ -59,6 +59,7 @@ function makeService(
   let messageSeq = 0;
 
   const configRepo = overrides.configRepo || {
+    manager: { query: jest.fn().mockResolvedValue([]) },
     find: jest.fn().mockImplementation(async ({ where }) => {
       return configs.filter((c) => c.organizationId === where.organizationId);
     }),

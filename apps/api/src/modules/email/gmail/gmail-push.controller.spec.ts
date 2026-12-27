@@ -74,6 +74,7 @@ describe('Gmail push', () => {
         emailAddress: 'me@example.com',
         providerType: 'GMAIL_OAUTH',
         syncStatus: 'ACTIVE',
+        tenantId: expect.anything(),
       },
     });
     expect(context.runWithTenant).toHaveBeenCalledWith(

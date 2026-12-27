@@ -166,4 +166,11 @@ export class Organization extends BaseEntity {
   /** Cache-busts the public logo URL when the logo is replaced. */
   @Column({ name: 'logo_updated_at', type: 'timestamptz', nullable: true })
   logoUpdatedAt: Date | null;
+
+  /**
+   * Set by a platform admin. While it is set nobody in the company can sign
+   * in, its AI, chat and automations stop, and its data is kept.
+   */
+  @Column({ name: 'suspended_at', type: 'timestamptz', nullable: true })
+  suspendedAt: Date | null;
 }

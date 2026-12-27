@@ -26,6 +26,8 @@ export class BillingGuard implements CanActivate {
     '/billing',
     '/auth',
     '/notifications',
+    // Platform admins run Kerf; their own company's trial must not stop that.
+    '/platform',
   ];
 
   constructor(

@@ -30,6 +30,7 @@ import { payrollEndpoints, payrollKeys } from './payroll';
 import { timesheetsEndpoints, timesheetsKeys } from './timesheets';
 import { booksEndpoints, booksKeys } from './books';
 import { emailEndpoints, emailKeys } from './email';
+import { adminEndpoints, adminKeys } from './admin';
 
 export * from './auth';
 export * from './contacts';
@@ -56,6 +57,7 @@ export * from './payroll';
 export * from './timesheets';
 export * from './books';
 export * from './email';
+export * from './admin';
 
 export const api = {
   ...authEndpoints,
@@ -83,6 +85,7 @@ export const api = {
   ...timesheetsEndpoints,
   ...booksEndpoints,
   ...emailEndpoints,
+  ...adminEndpoints,
 };
 
 export const queryKeys = {
@@ -111,4 +114,5 @@ export const queryKeys = {
   ...timesheetsKeys,
   ...booksKeys,
   ...emailKeys,
+  ...adminKeys,
 };

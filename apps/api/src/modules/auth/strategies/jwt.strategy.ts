@@ -12,6 +12,7 @@ import type { AuthenticatedUser } from '@/common/types/authenticated-user';
 import { RbacService } from '@/modules/rbac/rbac.service';
 import { UsersService } from '@/modules/users/users.service';
 import { TenantContextService } from '@/common/context/tenant-context.service';
+import { COMPANY_SUSPENDED } from '@/modules/organizations/suspension';
 import { ACCESS_TOKEN_COOKIE } from '../auth.constants';
 import type { AccessTokenPayload } from '../tokens.service';
 
@@ -55,6 +56,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException(
         'Token does not match the account organization',
       );
+    }
+
+    if (user.organization?.suspendedAt) {
+      throw new UnauthorizedException(COMPANY_SUSPENDED);
     }
 
     // Password change / forced logout invalidates every token minted before it.

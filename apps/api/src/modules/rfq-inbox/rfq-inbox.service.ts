@@ -12,6 +12,7 @@ import {
   type PoReading,
   type QuotingPlaybook,
 } from '@saas/shared';
+import { SUSPENDED_IDS } from '@/modules/organizations/suspension';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import { AiService } from '../ai/ai.service';
 import {
@@ -226,6 +227,7 @@ export class RfqInboxService {
         `LEFT JOIN rfq_intakes i ON i.tenant_id = f.tenant_id AND i.email_thread_id = f.thread_id ` +
         `WHERE f.direction = 'INBOUND' AND f.sent_at >= $1 ` +
         `AND (i.id IS NULL OR (i.attempts < $3 AND i.updated_at < $2 AND (i.status = 'PENDING' OR (i.status = 'FAILED' AND i.reason LIKE 'retry:%')))) ` +
+        `AND f.tenant_id NOT IN (${SUSPENDED_IDS}) ` +
         `ORDER BY f.sent_at ASC LIMIT $4`,
       [since, staleBefore, MAX_ATTEMPTS, BATCH_SIZE],
     );

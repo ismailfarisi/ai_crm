@@ -21,12 +21,15 @@ export interface AccessRule {
   role?: string | string[];
   /** Must hold NONE of these. Useful for "upgrade" prompts. */
   not?: Permission | Permission[];
+  /** Must run Kerf itself (`platform_admins`), whatever their role in their own company. */
+  platformAdmin?: boolean;
 }
 
 /** The user facts a rule is evaluated against. */
 export interface AccessSubject {
   permissions: readonly Permission[];
   roles: readonly string[];
+  isPlatformAdmin?: boolean;
 }
 
 const toArray = <T,>(value: T | T[] | undefined): T[] =>
@@ -41,6 +44,7 @@ const toArray = <T,>(value: T | T[] | undefined): T[] =>
  */
 export function checkAccess(subject: AccessSubject, rule: AccessRule | undefined): boolean {
   if (!rule) return true;
+  if (rule.platformAdmin && !subject.isPlatformAdmin) return false;
 
   const held = new Set(subject.permissions);
   const roles = new Set(subject.roles);
@@ -64,6 +68,7 @@ export function subjectFromSession(session: SessionDto): AccessSubject {
   return {
     permissions: session.permissions,
     roles: session.user.roles.map((role) => role.slug),
+    isPlatformAdmin: session.isPlatformAdmin,
   };
 }
 

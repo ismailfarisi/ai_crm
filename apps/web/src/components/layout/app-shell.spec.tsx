@@ -1,13 +1,15 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { PERMISSIONS } from '@saas/shared';
+import { PERMISSIONS, type Permission } from '@saas/shared';
+import type { AccessRule } from '@/lib/access';
 import { AppShell } from './app-shell';
 
 const state = {
   pathname: '/automations',
   perms: new Set<string>(),
   count: 0,
+  isPlatformAdmin: false,
 };
 
 const push = vi.fn();
@@ -22,7 +24,8 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }));
-vi.mock('@/lib/session-context', () => {
+vi.mock('@/lib/session-context', async () => {
+  const { checkAccess } = await import('@/lib/access');
   const can = (...p: string[]) => p.every((x) => state.perms.has(x));
   return {
     useSession: () => ({
@@ -31,9 +34,8 @@ vi.mock('@/lib/session-context', () => {
         user: { firstName: 'A', lastName: 'B', fullName: 'A B', roles: [] },
       },
       can,
-      check: (rule: { permission?: string; anyOf?: string[] }) =>
-        (!rule.permission || state.perms.has(rule.permission)) &&
-        (!rule.anyOf || rule.anyOf.some((p) => state.perms.has(p))),
+      check: (rule: AccessRule) =>
+        checkAccess({ permissions: [...state.perms] as Permission[], roles: [], isPlatformAdmin: state.isPlatformAdmin }, rule),
       logout: vi.fn(),
     }),
   };
@@ -126,6 +128,17 @@ describe('AppShell navigation', () => {
       .map((b) => b.textContent);
     expect(headings).toEqual(['Sell', 'Make', 'Money', 'Messages']);
     expect(screen.queryByRole('link', { name: /Purchase orders/ })).toBeNull();
+  });
+
+  it('shows the platform admin area to platform admins only', () => {
+    state.perms = new Set(Object.values(PERMISSIONS));
+    const { unmount } = renderShell();
+    expect(screen.queryByRole('link', { name: 'Companies' })).toBeNull();
+    unmount();
+    state.isPlatformAdmin = true;
+    renderShell();
+    expect(screen.getByRole('link', { name: 'Companies' })).toBeInTheDocument();
+    state.isPlatformAdmin = false;
   });
 
   it('collapses a group and keeps Settings closed until you are on a settings page', () => {

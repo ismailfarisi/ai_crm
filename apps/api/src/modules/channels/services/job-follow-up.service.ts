@@ -29,6 +29,7 @@ import {
   type WorkWeek,
   formatDisplayDate,
 } from '@saas/shared';
+import { notSuspended } from '@/modules/organizations/suspension';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import type { AppConfig } from '@/config/configuration';
 import { AiService } from '../../ai/ai.service';
@@ -308,7 +309,11 @@ export class JobFollowUpService {
     // unless the read is marked as system and the work as one tenant's.
     const configs = await this.tenantContext.runAsSystem(() =>
       this.configs.find({
-        where: { isEnabled: true, provider: In(FOLLOW_UP_PROVIDERS) },
+        where: {
+          isEnabled: true,
+          provider: In(FOLLOW_UP_PROVIDERS),
+          organizationId: notSuspended(),
+        },
       }),
     );
     for (const orgId of new Set(configs.map((c) => c.organizationId))) {
