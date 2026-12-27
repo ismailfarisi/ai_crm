@@ -193,19 +193,22 @@ export function PublicQuoteView({ token }: { token: string }) {
         </header>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-start text-xs text-ink-subtle">
-              <tr>
-                <th className="px-6 py-2 text-start font-medium">{t.label('item')}</th>
-                <th className="px-3 py-2 text-end font-medium">{t.label('qty')}</th>
-                <th className="px-3 py-2 text-end font-medium">{t.label('price')}</th>
-                <th className="px-6 py-2 text-end font-medium">{t.label('amount')}</th>
+          {/* On a phone each line stacks: the item on its own row, then qty × price and
+              the amount, so nothing is cut off. The roles keep it a table to a
+              screen reader, which `display: flex` would otherwise undo. */}
+          <table role="table" className="block w-full text-sm sm:table">
+            <thead role="rowgroup" className="sr-only text-start text-xs text-ink-subtle sm:not-sr-only sm:table-header-group">
+              <tr role="row">
+                <th role="columnheader" className="px-6 py-2 text-start font-medium">{t.label('item')}</th>
+                <th role="columnheader" className="px-3 py-2 text-end font-medium">{t.label('qty')}</th>
+                <th role="columnheader" className="px-3 py-2 text-end font-medium">{t.label('price')}</th>
+                <th role="columnheader" className="px-6 py-2 text-end font-medium">{t.label('amount')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody role="rowgroup" className="block divide-y divide-line sm:table-row-group">
               {quote.items.map((item, index) => (
-                <tr key={index}>
-                  <td className="px-6 py-2 text-ink">
+                <tr key={index} role="row" className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 px-6 py-3 sm:table-row sm:p-0">
+                  <td role="cell" className="w-full text-ink sm:w-auto sm:px-6 sm:py-2">
                     {pick(item.description, item.descriptionAr).map((text, i) => (
                       <span key={i} className={i ? 'block text-ink-muted' : 'block'} dir="auto">
                         {text}
@@ -217,11 +220,13 @@ export function PublicQuoteView({ token }: { token: string }) {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-end tabular-nums" dir="ltr">
+                  <td role="cell" className="text-ink-muted tabular-nums sm:px-3 sm:py-2 sm:text-end sm:text-ink" dir="ltr">
                     {item.quantity} {item.uom ?? ''}
                   </td>
-                  <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{money(item.unitPrice, quote.currency)}</td>
-                  <td className="px-6 py-2 text-end tabular-nums" dir="ltr">{money(item.subtotal, quote.currency)}</td>
+                  <td role="cell" className="text-ink-muted tabular-nums before:content-['×_'] sm:px-3 sm:py-2 sm:text-end sm:text-ink sm:before:content-none" dir="ltr">
+                    {money(item.unitPrice, quote.currency)}
+                  </td>
+                  <td role="cell" className="ms-auto text-end tabular-nums sm:px-6 sm:py-2" dir="ltr">{money(item.subtotal, quote.currency)}</td>
                 </tr>
               ))}
             </tbody>

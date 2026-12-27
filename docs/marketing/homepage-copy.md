@@ -80,19 +80,19 @@ customer's thread, and anything beyond a draft is confirmed before it happens.
 > Quote this for Al Noor
 >
 > **Kerf** · 09:14
-> Rigid box 200×150×60 with foil lid, 5,000 pcs. 4-up on 1000×700 greyboard →
-> 1,250 sheets. Unit cost AED 3.18 · price AED 4.60 · margin **31%**, above
+> Rigid box 200×150×60 with foil lid, 5,000 pcs. Bases 6-up, lids 9-up on 1000×700
+> greyboard → 1,432 sheets. Unit cost AED 4.25 · price AED 6.55 · margin **35%**, above
 > your 25% floor. Create the quote?
 >
 > **Sara** · 09:15
 > Yes 👍
 >
 > **Kerf** · 09:15
-> Created **Q-1042** for Al Noor Sweets — AED 23,000 + VAT. It's waiting for
+> Created **Q-1042** for Al Noor Sweets — AED 32,750 + VAT. It's waiting for
 > Omar's approval.
 
-*(Sample customer and figures. Keep the arithmetic correct: 5,000 ÷ 4 = 1,250;
-5,000 × 4.60 = 23,000.)*
+*(Sample customer. The page computes these figures with the costing engine and the
+rigid-box starter, in `apps/marketing/src/lib/sample-job.ts`; do not type them in.)*
 
 ---
 
@@ -300,7 +300,7 @@ happens next month — through restarts, updates and holidays.
 | Quotes priced from real cost | ✅ | ❌ manual | ⚠️ after months of setup |
 | Quote → work order → invoice, no re-typing | ✅ | ❌ | ✅ |
 | Real double-entry books | ✅ | ⚠️ separate app | ✅ |
-| Works from WhatsApp | ✅ | ❌ | ❌ |
+| Works from WhatsApp | ✅ | ⚠️ | ⚠️ add-ons |
 | Live in days, not months | ✅ | ⚠️ | ❌ |
 | Priced for a 10-person shop | ✅ | ⚠️ three subscriptions | ❌ |
 
