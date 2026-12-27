@@ -677,6 +677,8 @@ export function QuoteEditorPage({
         setId(created.id);
         setCreatedAt(created.createdAt ?? null);
         showQuoteAddress(created.id);
+        // Creating always makes a draft; submitting is a change of status.
+        await api.quotes.update(created.id, { status: 'AWAITING_APPROVAL' });
       } else {
         await api.quotes.update(id, { ...basePayload(), ...feedback, status: 'AWAITING_APPROVAL' });
         setSelection([]);
