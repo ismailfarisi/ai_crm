@@ -1,44 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import type { SampleRun } from '@/lib/sample-job';
 import { SceneFrame } from '../ui';
 
-/**
- * Illustrative breakdowns for the hero's rigid-box quote. Setup time spread
- * over fewer boxes is why the small run costs more per unit. Lines must sum to
- * `unitCost`, and 5,000 must agree with the hero thread (cost 3.18, price 4.60).
- */
-const RUNS = {
-  1000: {
-    sheets: 250,
-    lines: [
-      ['Board', 1.46],
-      ['Print & foil', 1.12],
-      ['Machine time', 1.21],
-      ['Labour', 1.13],
-    ],
-    unitCost: 4.92,
-    unitPrice: 6.9,
-  },
-  5000: {
-    sheets: 1250,
-    lines: [
-      ['Board', 1.42],
-      ['Print & foil', 0.64],
-      ['Machine time', 0.58],
-      ['Labour', 0.54],
-    ],
-    unitCost: 3.18,
-    unitPrice: 4.6,
-  },
-} as const;
-
-type Qty = keyof typeof RUNS;
-
-export function CostPanel() {
-  const [qty, setQty] = useState<Qty>(5000);
-  const run = RUNS[qty];
-  const margin = (run.unitPrice - run.unitCost) / run.unitPrice;
+/** The hero's rigid-box quote. Figures come from the costing engine, as props. */
+export function CostPanel({ runs }: { runs: SampleRun[] }) {
+  const [qty, setQty] = useState(runs[runs.length - 1].quantity);
+  const run = runs.find((r) => r.quantity === qty)!;
 
   return (
     <SceneFrame title="Q-1042 · Rigid box 200×150×60 · Al Noor Sweets">
@@ -46,7 +15,7 @@ export function CostPanel() {
         <div className="flex items-center justify-between">
           <p className="text-sm text-ink-muted">Quantity</p>
           <div role="radiogroup" aria-label="Quantity" className="flex rounded-xl bg-paper p-1">
-            {([1000, 5000] as const).map((q) => (
+            {runs.map(({ quantity: q }) => (
               <button
                 key={q}
                 type="button"
@@ -57,14 +26,15 @@ export function CostPanel() {
                   qty === q ? 'bg-white shadow-sm' : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                {q.toLocaleString()}
+                {q.toLocaleString('en-US')}
               </button>
             ))}
           </div>
         </div>
 
         <p className="mt-4 text-xs text-ink-subtle">
-          4-up on 1000×700 greyboard · {run.sheets.toLocaleString()} sheets
+          Bases {run.basePerSheet}-up, lids {run.lidPerSheet}-up on 1000×700 greyboard ·{' '}
+          {run.sheets.toLocaleString('en-US')} sheets
         </p>
 
         <table className="mt-3 w-full text-sm">
@@ -97,7 +67,7 @@ export function CostPanel() {
         </table>
 
         <div className="mt-4 flex items-center justify-between rounded-xl bg-good-soft px-4 py-3">
-          <span className="text-sm font-medium">Margin {Math.round(margin * 100)}%</span>
+          <span className="text-sm font-medium">Margin {run.marginPct}%</span>
           <span className="text-xs text-ink-muted">Floor 25% · passes</span>
         </div>
       </div>

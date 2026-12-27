@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   DEFAULT_DOCUMENT_TEMPLATE_CONFIG,
+  eInvoiceIsOut,
   formatCustomerAddress,
   formatOrganizationAddress,
   invoicePosition,
@@ -24,6 +25,7 @@ import {
 import { Invoice, InvoiceStatus } from './entities/invoice.entity';
 import { InvoicePayment } from './entities/invoice-payment.entity';
 import { Quote } from './entities/quote.entity';
+import { EInvoice } from '../einvoicing/entities/e-invoice.entity';
 import { Organization } from '../organizations/entities/organization.entity';
 import { Customer } from '../customers/entities/customer.entity';
 import { FinanceService } from '../finance/finance.service';
@@ -351,6 +353,16 @@ export class InvoicesService {
       if (Number(invoice.creditedAmount) > 0) {
         throw new BadRequestException(
           `${invoice.invoiceNumber} has credit notes against it and cannot be voided. Credit the rest instead.`,
+        );
+      }
+
+      // UAE rules: once an e-invoice is out, only a credit note undoes it.
+      const eInvoice = await manager.getRepository(EInvoice).findOne({
+        where: { tenantId, documentType: 'INVOICE', documentId: id },
+      });
+      if (eInvoiceIsOut(eInvoice?.status)) {
+        throw new BadRequestException(
+          `${invoice.invoiceNumber} has been sent as an e-invoice and cannot be voided. Issue a credit note for it instead.`,
         );
       }
 

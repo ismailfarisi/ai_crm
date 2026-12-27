@@ -17,6 +17,7 @@ import {
 import { useCreateCustomer, useUpdateCustomer } from '@/hooks/use-customers';
 import { useOrganization } from '@/hooks/use-organization';
 import { ApiError } from '@/lib/api/client';
+import { LEGAL_ID_OPTIONS } from '@/components/e-invoices/e-invoicing-card';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Select, Textarea } from '@/components/ui/field';
@@ -54,6 +55,9 @@ const EMPTY: FormValues = {
   postalCode: '',
   country: '',
   taxId: '',
+  legalIdType: null,
+  legalId: '',
+  legalIdAuthority: '',
   emirate: null,
   vatStatus: 'NOT_REGISTERED',
   currency: '',
@@ -128,6 +132,9 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
             emirate: customer.emirate,
             // The stored status, not a recomputed one: opening a record must not change it.
             vatStatus: customer.vatStatus ?? defaultVatStatus(customer.country, customer.taxId),
+            legalIdType: customer.legalIdType,
+            legalId: customer.legalId ?? '',
+            legalIdAuthority: customer.legalIdAuthority ?? '',
             currency: customer.currency ?? baseCurrency,
             paymentTermsDays: customer.paymentTermsDays ?? 30,
             notes: customer.notes ?? '',
@@ -176,6 +183,7 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
   const isUae = orgIsUae && isUaeCountry(watch('country'));
   const vatStatus = watch('vatStatus');
   const taxId = watch('taxId');
+  const legalIdType = watch('legalIdType');
 
   return (
     <Dialog
@@ -311,6 +319,29 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
           <p role="alert" className="text-sm text-amber-600 dark:text-amber-400">
             Add their TRN: tax invoices to a registered customer must show it, and it will be missing until you do.
           </p>
+        )}
+        {orgIsUae && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Input
+              label="Trade licence number"
+              hint="Needed on a UAE e-invoice."
+              error={errors.legalId?.message}
+              {...register('legalId')}
+            />
+            <Select
+              label="Number is from a"
+              placeholder="Choose one"
+              options={LEGAL_ID_OPTIONS}
+              error={errors.legalIdType?.message}
+              {...register('legalIdType', { setValueAs: (v) => v || null })}
+            />
+            <Input
+              label={legalIdType === 'PAS' ? 'Passport country' : 'Issued by'}
+              hint={legalIdType === 'PAS' ? 'Two letters, such as IN' : 'Such as Dubai Economy and Tourism'}
+              error={errors.legalIdAuthority?.message}
+              {...register('legalIdAuthority')}
+            />
+          </div>
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

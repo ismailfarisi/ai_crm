@@ -22,6 +22,7 @@ import {
 } from '@/components/scenes/journey-scenes';
 import { NestingDemo } from '@/components/scenes/nesting-demo';
 import { ButtonLink, Container, Eyebrow, SectionHeading } from '@/components/ui';
+import { money, sampleJob as job, sampleRuns, whole } from '@/lib/sample-job';
 import { site } from '@/lib/site';
 
 /*
@@ -47,10 +48,11 @@ const heroThread: ChatMessage[] = [
     side: 'kerf',
     body: (
       <>
-        Rigid box 200×150×60 with foil lid, 5,000 pcs. 4-up on 1000×700 greyboard → 1,250 sheets.
+        Rigid box 200×150×60 with foil lid, 5,000 pcs. Bases {job.basePerSheet}-up, lids{' '}
+        {job.lidPerSheet}-up on 1000×700 greyboard → {whole(job.sheets)} sheets.
         <br />
-        Unit cost AED 3.18 · price AED 4.60 · margin <b>31%</b>, above your 25% floor. Create the
-        quote?
+        Unit cost AED {money(job.unitCost)} · price AED {money(job.unitPrice)} · margin{' '}
+        <b>{job.marginPct}%</b>, above your 25% floor. Create the quote?
       </>
     ),
   },
@@ -61,8 +63,8 @@ const heroThread: ChatMessage[] = [
     side: 'kerf',
     body: (
       <>
-        Created <b>Q-1042</b> for Al Noor Sweets — AED 23,000 + VAT. It’s waiting for Omar’s
-        approval.
+        Created <b>Q-1042</b> for Al Noor Sweets — AED {whole(job.total)} + VAT. It’s waiting for
+        Omar’s approval.
       </>
     ),
   },
@@ -160,7 +162,8 @@ const floorThread: ChatMessage[] = [
     side: 'kerf',
     body: (
       <>
-        <b>Q-1042</b> · Al Noor Sweets · AED 23,000 + VAT · margin 31%. Approve it?
+        <b>Q-1042</b> · Al Noor Sweets · AED {whole(job.total)} + VAT · margin{' '}
+        {job.marginPct}%. Approve it?
       </>
     ),
   },
@@ -193,7 +196,7 @@ const comparison: [string, Mark, Mark, Mark][] = [
   ['Quotes priced from real cost', 'yes', 'no', 'partly'],
   ['Quote → work order → invoice, no re-typing', 'yes', 'no', 'yes'],
   ['Real double-entry books', 'yes', 'partly', 'yes'],
-  ['Works from WhatsApp', 'yes', 'no', 'no'],
+  ['Works from WhatsApp', 'yes', 'partly', 'partly'],
   ['Live in days, not months', 'yes', 'partly', 'no'],
   ['Priced for a 10-person shop', 'yes', 'partly', 'no'],
 ];
@@ -240,7 +243,7 @@ export default function HomePage() {
           <div className="mx-auto mt-16 grid max-w-5xl items-start gap-6 text-left lg:grid-cols-[1.1fr_1fr]">
             <ChatThread title="Kerf" subtitle="Sara’s chat with Kerf · WhatsApp" messages={heroThread} />
             <div className="hidden lg:block lg:pt-16">
-              <CostPanel />
+              <CostPanel runs={sampleRuns} />
             </div>
           </div>
         </Container>

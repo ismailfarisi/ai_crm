@@ -419,4 +419,16 @@ describe('QuoteEditorPage - orders, costs and undo', () => {
     fireEvent.click(screen.getByRole('button', { name: /save draft/i }));
     await waitFor(() => expect(window.location.pathname).toBe('/quotes/quote-new'));
   });
+
+  it('really submits a new quote: creating alone leaves a draft', async () => {
+    mockSession([PERMISSIONS.QUOTE_READ, PERMISSIONS.QUOTE_UPDATE, PERMISSIONS.QUOTE_CREATE]);
+    vi.mocked(api.quotes.create).mockResolvedValue(draft({ id: 'quote-new' }));
+    renderWithClient(<QuoteEditorPage />);
+    fireEvent.change(screen.getByLabelText('Quote title'), { target: { value: 'Gift boxes' } });
+    fireEvent.change(screen.getByLabelText('Unit price, line 1'), { target: { value: '150' } });
+    fireEvent.click(screen.getByRole('button', { name: /submit for approval/i }));
+    await waitFor(() =>
+      expect(api.quotes.update).toHaveBeenCalledWith('quote-new', { status: 'AWAITING_APPROVAL' }),
+    );
+  });
 });

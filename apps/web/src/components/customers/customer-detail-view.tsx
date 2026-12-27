@@ -1,6 +1,6 @@
 'use client';
 
-import { use } from 'react';
+import { use, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -8,12 +8,14 @@ import {
   FileText,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   Receipt,
   ShoppingCart,
 } from 'lucide-react';
 import {
   countryName,
+  PERMISSIONS,
   QUOTE_STATUS_LABELS,
   type CustomerDocumentDto,
   type CustomerDto,
@@ -31,7 +33,9 @@ import {
   EmptyState,
   Skeleton,
 } from '@/components/ui/primitives';
+import { useCan } from '@/lib/session-context';
 import { formatDate } from '@/lib/utils';
+import { CustomerFormDialog } from './customer-form-dialog';
 
 function money(amount: number, currency: string): string {
   try {
@@ -144,6 +148,8 @@ export function CustomerDetailView({ params }: { params: Promise<{ id: string }>
 }
 
 function CustomerHeader({ customer }: { customer: CustomerDto }) {
+  const canEdit = useCan({ permission: PERMISSIONS.CUSTOMER_UPDATE });
+  const [editing, setEditing] = useState(false);
   const address = [
     customer.addressLine1,
     customer.addressLine2,
@@ -199,6 +205,12 @@ function CustomerHeader({ customer }: { customer: CustomerDto }) {
           {customer.paymentTermsDays != null && (
             <Badge>Net {customer.paymentTermsDays} days</Badge>
           )}
+          {canEdit && (
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              <Pencil className="size-3.5" aria-hidden />
+              Edit
+            </Button>
+          )}
         </div>
       </div>
 
@@ -207,6 +219,7 @@ function CustomerHeader({ customer }: { customer: CustomerDto }) {
           {customer.notes}
         </p>
       )}
+      {canEdit && <CustomerFormDialog open={editing} onClose={() => setEditing(false)} customer={customer} />}
     </Card>
   );
 }

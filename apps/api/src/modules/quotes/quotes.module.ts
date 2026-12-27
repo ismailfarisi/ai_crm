@@ -1,4 +1,7 @@
-import { SalesAlertsController, SalesAlertsService } from './sales-alerts.service';
+import {
+  SalesAlertsController,
+  SalesAlertsService,
+} from './sales-alerts.service';
 import { QuoteCorrectionsController } from './quote-corrections.controller';
 import { QuoteHistoryController } from './quote-history.controller';
 import { AiModule } from '../ai/ai.module';
@@ -6,6 +9,7 @@ import { QuoteOrderRecoveryService } from './quote-order-recovery.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Quote } from './entities/quote.entity';
+import { EInvoice } from '../einvoicing/entities/e-invoice.entity';
 import { QuoteProof } from './entities/quote-proof.entity';
 import { Invoice } from './entities/invoice.entity';
 import { InvoicePayment } from './entities/invoice-payment.entity';
@@ -58,6 +62,7 @@ import { ChannelCryptoService } from '../channels/services/channel-crypto.servic
       SalesOrderLine,
       BillingScheduleLine,
       PaymentSettings,
+      EInvoice,
     ]),
     FinanceModule,
     MailModule,

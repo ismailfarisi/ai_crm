@@ -76,6 +76,8 @@ export * from './schemas/work-order';
 export * from './tax/tax';
 export * from './tax/uae';
 export * from './tax/vat201';
+export * from './einvoicing/pint-ae';
+export * from './einvoicing/types';
 export * from './credits/credit-notes';
 export * from './schemas/credits';
 export * from './schemas/vat';

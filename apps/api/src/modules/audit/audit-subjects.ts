@@ -35,6 +35,10 @@ import { TimesheetEntry } from '../job-costing/entities/timesheet-entry.entity';
 import { Branch } from '../organizations/entities/branch.entity';
 import { PaymentSettings } from '../payments/entities/payments.entity';
 import { VatSettings } from '../tax/entities/vat-settings.entity';
+import {
+  EInvoice,
+  EInvoiceSettings,
+} from '../einvoicing/entities/e-invoice.entity';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
 import { LedgerAccount } from '../finance/entities/ledger-account.entity';
 import { BankStatementLine } from '../finance/entities/bank-statement-line.entity';
@@ -78,6 +82,12 @@ export const AUDIT_SUBJECTS: Record<string, AuditSubject> = {
   'job-follow-ups': { subject: 'JOB_FOLLOW_UP', entity: JobFollowUp },
   'credit-notes': { subject: 'CREDIT_NOTE', entity: CreditNote },
   'delivery-notes': { subject: 'DELIVERY_NOTE', entity: DeliveryNote },
+  'e-invoices': { subject: 'E_INVOICE', entity: EInvoice },
+  'e-invoices/settings': {
+    subject: 'E_INVOICE_SETTINGS',
+    entity: EInvoiceSettings,
+    singleton: true,
+  },
   users: { subject: 'USER', entity: User },
   roles: { subject: 'ROLE', entity: Role },
   'stock-items': { subject: 'STOCK_ITEM', entity: StockItem },
@@ -259,6 +269,7 @@ const LABEL_FIELDS = [
   'noteNumber',
   'workOrderNumber',
   'entryNumber',
+  'documentNumber',
   'number',
   'sku',
   'code',

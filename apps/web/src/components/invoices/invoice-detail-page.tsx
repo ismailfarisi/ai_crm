@@ -47,6 +47,7 @@ import { InvoiceStatusBadge } from './invoices-table';
 import { RecordPaymentModal } from './record-payment-modal';
 import { ReplaceInvoiceModal } from './replace-invoice-modal';
 import { VoidInvoiceModal } from './void-invoice-modal';
+import { EInvoicePanel } from '@/components/e-invoices/e-invoice-panel';
 import { InvoiceCreditsDialog } from '@/components/credits/invoice-credits-dialog';
 import { DocumentPrintModal } from '@/components/documents/document-print-modal';
 import { SendOnWhatsAppButton } from '@/components/whatsapp/send-on-whatsapp';
@@ -420,6 +421,10 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
               </ul>
             )}
           </section>
+
+          {invoice.status !== 'CANCELLED' && (
+            <EInvoicePanel documentType="INVOICE" documentId={invoice.id} customerId={invoice.customerId} />
+          )}
 
           {(canManage || canCredit) && invoice.status !== 'CANCELLED' && (
             <section className="flex flex-wrap gap-2">

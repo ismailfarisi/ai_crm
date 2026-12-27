@@ -5,6 +5,7 @@ import { invoicePosition, PERMISSIONS, type InvoiceDto } from '@saas/shared';
 import { useCreditNoteAction, useCreditNotes } from '@/hooks/use-credits';
 import { useFinanceAccounts } from '@/hooks/use-finance';
 import { useCan } from '@/lib/session-context';
+import { EInvoicePanel } from '@/components/e-invoices/e-invoice-panel';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/field';
@@ -138,6 +139,11 @@ export function InvoiceCreditsDialog({ invoice, onClose }: { invoice: InvoiceDto
                     </>
                   )}
                 </div>
+                {note.status === 'ISSUED' && (
+                  <div className="basis-full">
+                    <EInvoicePanel documentType="CREDIT_NOTE" documentId={note.id} customerId={invoice.customerId} />
+                  </div>
+                )}
               </li>
             );
           })}

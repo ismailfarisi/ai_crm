@@ -1,9 +1,10 @@
 import { Check, Mail, MessageCircle } from 'lucide-react';
+import { money, sampleJob as job, whole } from '@/lib/sample-job';
 import { SceneFrame } from '../ui';
 
 /*
  * Static scenes for the journey sections. They all follow the same sample job
- * as the hero (Al Noor Sweets, 5,000 rigid boxes at AED 4.60), so the page
+ * as the hero (Al Noor Sweets, 5,000 rigid boxes, priced in `lib/sample-job`), so the page
  * tells one story from enquiry to the books.
  */
 
@@ -15,7 +16,7 @@ export function InboxScene() {
   ];
   const columns = [
     { name: 'Enquiry', cards: [['Desert Bloom', 'AED 8,400']] },
-    { name: 'Quoted', cards: [['Al Noor Sweets', 'AED 23,000'], ['Oasis Dates', 'AED 11,250']] },
+    { name: 'Quoted', cards: [['Al Noor Sweets', `AED ${whole(job.total)}`], ['Oasis Dates', 'AED 11,250']] },
     { name: 'Won', cards: [['Gulf Print House', 'AED 17,900']] },
   ];
   return (
@@ -53,7 +54,7 @@ export function InboxScene() {
 
 export function QuoteDocScene() {
   const lines = [
-    ['Rigid box 200×150×60, greyboard 2mm, wrapped in 157gsm art paper', '5,000', '4.60', '23,000.00'],
+    ['Rigid box 200×150×60, greyboard 2mm, wrapped in 157gsm art paper', '5,000', money(job.unitPrice), money(job.total)],
     ['Gold foil lid, one position', 'incl.', '', ''],
   ];
   return (
@@ -97,8 +98,8 @@ export function QuoteDocScene() {
           </table>
           <dl className="mt-3 ml-auto w-48 text-xs">
             {[
-              ['Subtotal', '23,000.00'],
-              ['VAT 5%', '1,150.00'],
+              ['Subtotal', money(job.total)],
+              ['VAT 5%', money(job.vat)],
             ].map(([k, v]) => (
               <div key={k} className="flex justify-between py-1">
                 <dt className="text-ink-muted">{k}</dt>
@@ -107,7 +108,7 @@ export function QuoteDocScene() {
             ))}
             <div className="flex justify-between border-t border-line pt-2 font-semibold">
               <dt>Total</dt>
-              <dd className="font-mono">AED 24,150.00</dd>
+              <dd className="font-mono">AED {money(job.gross)}</dd>
             </div>
           </dl>
         </div>
@@ -168,9 +169,9 @@ export function WorkOrderScene() {
 
 export function StockScene() {
   const rows = [
-    { item: 'Greyboard 2mm · 1000×700', onHand: 1400, reserved: 1250, reorder: 500 },
+    { item: 'Greyboard 2mm · 1000×700', onHand: 1600, reserved: job.sheets, reorder: 500 },
     { item: 'Gold foil · 640mm roll', onHand: 18, reserved: 4, reorder: 6 },
-    { item: 'Art paper 157gsm · 1000×700', onHand: 3200, reserved: 1300, reorder: 1000 },
+    { item: 'Art paper 157gsm · 1000×700', onHand: 3600, reserved: job.wrapSheets, reorder: 1000 },
   ];
   return (
     <SceneFrame title="Stock · Main warehouse, Sharjah">
@@ -212,8 +213,8 @@ export function StockScene() {
 
 export function LedgerScene() {
   const entries = [
-    { ref: 'INV-1042 · Al Noor Sweets', lines: [['Accounts receivable', '24,150.00', ''], ['Sales', '', '23,000.00'], ['VAT payable (5%)', '', '1,150.00']] },
-    { ref: 'PAY-0391 · Bank transfer', lines: [['Bank — ENBD', '24,150.00', ''], ['Accounts receivable', '', '24,150.00']] },
+    { ref: 'INV-1042 · Al Noor Sweets', lines: [['Accounts receivable', money(job.gross), ''], ['Sales', '', money(job.total)], ['VAT payable (5%)', '', money(job.vat)]] },
+    { ref: 'PAY-0391 · Bank transfer', lines: [['Bank — ENBD', money(job.gross), ''], ['Accounts receivable', '', money(job.gross)]] },
   ];
   return (
     <SceneFrame title="Journal">
