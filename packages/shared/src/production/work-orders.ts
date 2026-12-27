@@ -342,6 +342,12 @@ export function rankVariance(samples: VarianceSample[]): VarianceRow[] {
  * Wire shapes
  * ------------------------------------------------------------------ */
 
+/** The person asked about a job or a step. */
+export interface WorkOrderAssigneeDto {
+  id: string;
+  name: string;
+}
+
 export interface WorkOrderOperationDto {
   id: string;
   sequence: number;
@@ -355,7 +361,10 @@ export interface WorkOrderOperationDto {
   actualMinutes: number;
   /** Set while a timer is running, so the tablet can show a live clock. */
   runningSince: string | null;
+  /** Who last ran the clock. */
   operatorId: string | null;
+  /** Who the step was given to; null means whoever has the job. */
+  assignee: WorkOrderAssigneeDto | null;
   startedAt: string | null;
   completedAt: string | null;
 }
@@ -401,6 +410,7 @@ export interface WorkOrderDto {
   qty: number;
   qtyCompleted: number | null;
   dueDate: string | null;
+  assignee: WorkOrderAssigneeDto | null;
   releasedAt: string | null;
   completedAt: string | null;
   /** Null for callers without `quote:view_cost`. */

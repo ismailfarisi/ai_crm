@@ -1,4 +1,8 @@
 import { AnthropicProvider } from '../../ai/providers/anthropic.provider';
+import { OpenAiCompatibleProvider } from '../../ai/providers/openai-compatible.provider';
+import { refreshOpenRouterCatalog } from '../../ai/providers/model-catalog';
+import { retryIncomplete } from '../../ai/generate-checked';
+import type { AiStructuredOptions } from '../../ai/interfaces/ai-provider.interface';
 import type { AiService } from '../../ai/ai.service';
 
 /**
@@ -22,9 +26,12 @@ export const EVAL_MODEL = 'recorded';
 
 export function isLiveEval(): boolean {
   if (process.env.EVAL_LIVE !== 'true') return false;
-  if (!process.env.EVAL_ANTHROPIC_API_KEY) {
+  if (
+    !process.env.EVAL_ANTHROPIC_API_KEY &&
+    !process.env.EVAL_OPENROUTER_API_KEY
+  ) {
     throw new Error(
-      'EVAL_LIVE=true requires EVAL_ANTHROPIC_API_KEY; refusing a misleading replay run',
+      'EVAL_LIVE=true requires EVAL_ANTHROPIC_API_KEY or EVAL_OPENROUTER_API_KEY; refusing a misleading replay run',
     );
   }
   return true;
@@ -53,14 +60,26 @@ export function replayAiService(
 
 /** The live counterpart, used by the nightly accuracy run. */
 export function liveAiService(): Pick<AiService, 'generateStructured'> {
-  const provider = new AnthropicProvider({
-    apiKey: process.env.EVAL_ANTHROPIC_API_KEY!,
-    defaultModel: process.env.EVAL_MODEL ?? 'claude-sonnet-5',
-  });
+  const openRouterKey = process.env.EVAL_OPENROUTER_API_KEY;
+  const provider = openRouterKey
+    ? new OpenAiCompatibleProvider({
+        name: 'openrouter',
+        apiKey: openRouterKey,
+        baseUrl: 'https://openrouter.ai/api/v1',
+        defaultModel:
+          process.env.EVAL_MODEL ?? '~deepseek/deepseek-v4-flash-latest',
+      })
+    : new AnthropicProvider({
+        apiKey: process.env.EVAL_ANTHROPIC_API_KEY!,
+        defaultModel: process.env.EVAL_MODEL ?? 'claude-sonnet-5',
+      });
   return {
     generateStructured: async <T>(_feature: string, options: unknown) => {
-      const result = await provider.generateStructured<T>(
-        options as Parameters<typeof provider.generateStructured>[0],
+      // As the app does: how a model takes a schema is read from the list.
+      if (openRouterKey) await refreshOpenRouterCatalog();
+      const result = await retryIncomplete(
+        options as AiStructuredOptions,
+        (attempt) => provider.generateStructured<T>(attempt),
       );
       return { data: result.data, model: result.model, usage: result.usage };
     },

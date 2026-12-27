@@ -1,3 +1,4 @@
+import { JobFollowUpService } from './job-follow-up.service';
 import { BusinessService } from '../business/business.service';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -56,6 +57,8 @@ export interface ChannelCommandResult {
 export interface InboundDelivery {
   signed?: boolean;
   sharedChat?: boolean;
+  /** The person tapped a button instead of writing. */
+  buttonId?: string;
 }
 
 /** Sent to a linked staff member whose command arrived on an unsigned webhook. */
@@ -90,6 +93,8 @@ const NEGATIVE_REPLIES = new Set([
 
 /** Reserved slot key holding a skill's resolved value between preview and execution. */
 const RESOLVED_KEY = '_resolved';
+/** Changes one message asked for, still to be confirmed after this one. */
+const QUEUE_KEY = '_queue';
 
 /** What a plain "approve <number>" or "reject <number>: reason" asks for. */
 export interface PlainQuoteCommand {
@@ -98,8 +103,12 @@ export interface PlainQuoteCommand {
   reason?: string;
 }
 
+/** "progress report", the words the nightly message tells people to send. */
+const asksForReport = (message: string) =>
+  /^progress report[.!?]*$/i.test(message.trim());
+
 /**
- * Reads the two commands that need no AI: "approve <quote number>" and
+ * Reads the two quote commands that need no AI: "approve <quote number>" and
  * "reject <quote number>", the latter optionally followed by a reason
  * ("reject QT-0001: price too low"). Anything more ("approve the Acme quote
  * and send it") is left to the AI router. The number is any word with a
@@ -157,6 +166,7 @@ export class ChannelCommandService {
     @Optional() private readonly agents?: ChannelAgentService,
     @Optional() private readonly ai?: AiService,
     @Optional() private readonly business?: BusinessService,
+    @Optional() private readonly jobFollowUps?: JobFollowUpService,
   ) {}
 
   // ---- Settings-facing API (linking codes + identity management) ----
@@ -290,6 +300,16 @@ export class ChannelCommandService {
       ...(attachment ? { attachment } : {}),
     };
 
+    if (delivery.buttonId && this.jobFollowUps) {
+      const answer = await this.jobFollowUps.takeTap(
+        organizationId,
+        userId,
+        provider,
+        delivery.buttonId,
+      );
+      if (answer) return this.reply(ctx, answer);
+    }
+
     await this.expireStale(organizationId, provider, senderIdentifier);
 
     // A file is always a new command. It cannot be a YES, and answering an
@@ -338,6 +358,9 @@ export class ChannelCommandService {
     if (live?.status === 'COLLECTING') {
       return this.continueCollecting(live, ctx);
     }
+
+    const update = await this.takeJobUpdate(ctx);
+    if (update) return update;
 
     // A bare "yes" with nothing pending is almost always a provider
     // redelivering a confirmation it already delivered, or a person replying
@@ -418,7 +441,64 @@ export class ChannelCommandService {
     }
     return live?.status === 'COLLECTING'
       ? this.continueCollecting(live, ctx)
-      : this.startFresh(ctx);
+      : ((await this.takeJobUpdate(ctx)) ?? this.startFresh(ctx));
+  }
+
+  /**
+   * The answer to what the AI asked about one or more jobs, when it is waiting.
+   * What it says is recorded at once; a change it implies on the board goes
+   * through the work order skill's own preview and YES.
+   */
+  private async takeJobUpdate(
+    ctx: SkillContext,
+  ): Promise<ChannelCommandResult | null> {
+    // "approve QT-0001" is a command whatever else is waiting.
+    if (parsePlainQuoteCommand(ctx.message) || asksForReport(ctx.message)) {
+      return null;
+    }
+    const read = await this.jobFollowUps?.readReply(
+      ctx.organizationId,
+      ctx.userId,
+      ctx.provider,
+      ctx.message,
+    );
+    if (!read) return null;
+    if (read.unread) {
+      return this.reply(
+        ctx,
+        `Thanks. I could not read that just now, so I saved your words for the manager with ${read.unread.join(', ')}.`,
+      );
+    }
+    const parts = [
+      read.answers
+        .map((a) => `Noted for ${a.woNumber}: ${a.summary}`)
+        .join('\n'),
+    ];
+    if (read.waiting.length) {
+      parts.push(`Still waiting to hear about ${read.waiting.join(', ')}.`);
+    }
+    const skill = this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .find((s) => s.name === CHANNEL_SKILLS.WORK_ORDER_MANAGE);
+    const [change, ...others] = read.answers
+      .filter((a) => a.boardAction !== 'NONE')
+      .map((a) => ({
+        workOrderNumber: a.woNumber,
+        action: a.boardAction,
+        ...(a.operationLabel && a.boardAction !== 'COMPLETE'
+          ? { operationQuery: a.operationLabel }
+          : {}),
+      }));
+    if (skill && change) {
+      const next = await this.advance(
+        skill,
+        others.length ? { ...change, [QUEUE_KEY]: others } : change,
+        ctx,
+        null,
+      );
+      if (next.reply?.body) parts.push(next.reply.body);
+    }
+    return this.reply(ctx, parts.join('\n\n'));
   }
 
   /** Answers a confirmation that has no live conversation behind it. */
@@ -545,9 +625,43 @@ export class ChannelCommandService {
       handled: true,
       userId: candidate.userId,
       reply: {
-        body: `This channel is now linked to your Kerf account. ${alerts}Try "approve <quote number>" or "order 500 sheets of 350gsm board from Papertree".`,
+        body: await this.welcome(organizationId, candidate.userId, alerts),
       },
     };
+  }
+
+  /** Says only what this person can do: a machine operator approves nothing. */
+  private async welcome(
+    organizationId: string,
+    userId: string,
+    alerts: string,
+  ): Promise<string> {
+    const { permissions } = await this.rbacService.resolveAccess(
+      userId,
+      organizationId,
+    );
+    const can = new Set(
+      this.registry.permittedFor(permissions, 'channel').map((s) => s.name),
+    );
+    const decides = can.has(CHANNEL_SKILLS.QUOTE_APPROVE);
+    const jobs = can.has(CHANNEL_SKILLS.WORK_ORDER_QUERY);
+    const tries = [
+      ...(decides ? ['"approve <quote number>"'] : []),
+      ...(can.has(CHANNEL_SKILLS.PURCHASE_ORDER_CREATE)
+        ? ['"order 500 sheets of 350gsm board from Papertree"']
+        : []),
+      ...(jobs ? ['"progress report"'] : []),
+    ].slice(0, 3);
+    return [
+      'This channel is now linked to your Kerf account.',
+      decides ? alerts.trim() : '',
+      jobs
+        ? 'Questions about your jobs may come here: tap a button or answer in your own words.'
+        : '',
+      tries.length ? `Try ${tries.join(' or ')}.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
 
   /**
@@ -595,7 +709,7 @@ export class ChannelCommandService {
 
     if (NEGATIVE_REPLIES.has(normalized)) {
       await this.close(conversation, 'CANCELLED');
-      return this.reply(ctx, 'Cancelled — no changes made.');
+      return this.thenNext(conversation, ctx, 'Cancelled — no changes made.');
     }
     if (!AFFIRMATIVE_REPLIES.has(normalized)) {
       return this.reply(
@@ -713,7 +827,37 @@ export class ChannelCommandService {
         `Skill ${conversation.skillName} succeeded but recording its result failed: ${msg}`,
       );
     }
-    return this.reply(ctx, outcome.reply);
+    return this.thenNext(conversation, ctx, outcome.reply);
+  }
+
+  /** The answer to one change, followed by the question about the next. */
+  private async thenNext(
+    done: ChannelConversation,
+    ctx: SkillContext,
+    said: string,
+  ): Promise<ChannelCommandResult> {
+    const queue = done.slots[QUEUE_KEY] as
+      Record<string, unknown>[] | undefined;
+    const skill = this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .find((s) => s.name === done.skillName);
+    if (!queue?.length || !skill) return this.reply(ctx, said);
+    const [change, ...others] = queue;
+    try {
+      const next = await this.advance(
+        skill,
+        others.length ? { ...change, [QUEUE_KEY]: others } : change,
+        ctx,
+        null,
+      );
+      return this.reply(ctx, `${said}\n\n${next.reply?.body ?? ''}`.trim());
+    } catch (err: unknown) {
+      // The first change is made; say so whatever happens to the next.
+      this.logger.warn(
+        `Could not go on to the next change: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return this.reply(ctx, said);
+    }
   }
 
   private async continueCollecting(
@@ -722,7 +866,7 @@ export class ChannelCommandService {
   ): Promise<ChannelCommandResult> {
     if (NEGATIVE_REPLIES.has(ctx.message.toLowerCase())) {
       await this.close(conversation, 'CANCELLED');
-      return this.reply(ctx, 'Cancelled — no changes made.');
+      return this.thenNext(conversation, ctx, 'Cancelled — no changes made.');
     }
 
     const skill = this.registry.byName(conversation.skillName);
@@ -779,7 +923,9 @@ export class ChannelCommandService {
     // "approve <number>" and "reject <number>" need no model: they go
     // straight to the quote approval skill's own lookup, preview and YES,
     // so they work when the AI is not set up, down or out of budget.
-    const plain = await this.startPlainQuoteCommand(ctx);
+    const plain =
+      (await this.startPlainQuoteCommand(ctx)) ??
+      (await this.startPlainReport(ctx));
     if (plain) return plain;
 
     // A skill that needs a file has nothing to do with text alone; offering
@@ -857,6 +1003,29 @@ export class ChannelCommandService {
       .find((s) => s.name === CHANNEL_SKILLS.QUOTE_APPROVE);
     if (!skill) return null;
     return this.advance(skill, { ...command }, ctx, null, null, 1);
+  }
+
+  /** The report is worked out from saved answers, so it needs no model either. */
+  private async startPlainReport(
+    ctx: SkillContext,
+  ): Promise<ChannelCommandResult | null> {
+    if (!asksForReport(ctx.message)) return null;
+    const skill = this.permitted(ctx, CHANNEL_SKILLS.WORK_ORDER_QUERY);
+    if (!skill) return null;
+    return this.advance(
+      skill,
+      { queryType: 'PROGRESS_REPORT' },
+      ctx,
+      null,
+      null,
+      1,
+    );
+  }
+
+  private permitted(ctx: SkillContext, name: string) {
+    return this.registry
+      .permittedFor(ctx.permissions, 'channel')
+      .find((s) => s.name === name);
   }
 
   /**
@@ -1038,6 +1207,13 @@ export class ChannelCommandService {
       return this.reply(ctx, resolution.question);
     }
 
+    // Looking something up changes nothing, so there is nothing to confirm.
+    if (skill.isMutating === false) {
+      if (existing) await this.close(existing, 'CONFIRMED');
+      const { reply } = await skill.execute(resolution.value, ctx);
+      return this.reply(ctx, reply);
+    }
+
     const preview = await skill.preview(resolution.value, ctx);
     await this.persist(
       ctx,
@@ -1160,7 +1336,7 @@ export class ChannelCommandService {
 
   private async close(
     conversation: ChannelConversation,
-    status: 'CANCELLED' | 'EXPIRED',
+    status: 'CONFIRMED' | 'CANCELLED' | 'EXPIRED',
   ): Promise<void> {
     await this.conversations.update(conversation.id, {
       status,
@@ -1191,13 +1367,13 @@ export class ChannelCommandService {
 
   /** Lists only what still works with the AI unavailable, for this person. */
   private degradedMessage(ctx: SkillContext): string {
-    const canDecideQuotes = this.registry
-      .permittedFor(ctx.permissions, 'channel')
-      .some((s) => s.name === CHANNEL_SKILLS.QUOTE_APPROVE);
     const lines = [
       'The AI isn’t available right now, so I can only take these exact commands:',
-      ...(canDecideQuotes
+      ...(this.permitted(ctx, CHANNEL_SKILLS.QUOTE_APPROVE)
         ? ['• approve <quote number>', '• reject <quote number>: reason']
+        : []),
+      ...(this.permitted(ctx, CHANNEL_SKILLS.WORK_ORDER_QUERY)
+        ? ['• progress report']
         : []),
       '• YES or NO in reply to an approval request',
     ];

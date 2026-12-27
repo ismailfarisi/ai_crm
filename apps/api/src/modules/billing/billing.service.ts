@@ -10,7 +10,10 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import {
+  addCalendarDays,
   billingRestriction,
+  type CompanySubscriptionPayload,
+  startOfDocumentDate,
   PERMISSIONS,
   TRIAL_DAYS,
   type PlanDto,
@@ -19,6 +22,7 @@ import {
 } from '@saas/shared';
 import type { AppConfig } from '@/config/configuration';
 import { NotificationsService } from '../notifications/notifications.service';
+import { COMPANY_SUSPENDED, isSuspended } from '../organizations/suspension';
 import { User } from '../users/entities/user.entity';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import {
@@ -118,12 +122,15 @@ export class BillingService {
   async restrictionFor(
     tenantId: string,
   ): Promise<ReturnType<typeof billingRestriction>> {
-    if (!this.enforce())
-      return { restricted: false, restrictsAt: null, reason: null };
     const cached = this.restrictionCache.get(tenantId);
     if (cached && cached.expiresAt > Date.now()) return cached.value;
-    const sub = await this.ensure(tenantId);
-    const value = billingRestriction(sub);
+    // Automations ask here before they start, so a suspension stops them too,
+    // whether or not billing is enforced.
+    const value = (await isSuspended(this.dataSource.manager, tenantId))
+      ? { restricted: true, restrictsAt: null, reason: COMPANY_SUSPENDED }
+      : this.enforce()
+        ? billingRestriction(await this.ensure(tenantId))
+        : { restricted: false, restrictsAt: null, reason: null };
     this.restrictionCache.set(tenantId, {
       value,
       expiresAt: Date.now() + 60_000,
@@ -177,6 +184,71 @@ export class BillingService {
       },
     );
     return { url: session.url };
+  }
+
+  /** Forgets the cached answer, after something outside billing changed it. */
+  forgetRestriction(tenantId: string): void {
+    this.restrictionCache.delete(tenantId);
+  }
+
+  get enforced(): boolean {
+    return this.enforce();
+  }
+
+  /** The payment provider charges for this one, so its word is what counts. */
+  static managedByProvider(
+    sub: Pick<Subscription, 'provider' | 'providerSubscriptionId' | 'status'>,
+  ): boolean {
+    return (
+      sub.provider === 'stripe' &&
+      Boolean(sub.providerSubscriptionId) &&
+      (sub.status === 'ACTIVE' || sub.status === 'PAST_DUE')
+    );
+  }
+
+  /**
+   * Sets a trial or a plan by hand, for a company that pays outside the
+   * payment provider or needs longer to decide. Platform admins only.
+   */
+  async setByHand(
+    tenantId: string,
+    input: CompanySubscriptionPayload,
+  ): Promise<void> {
+    const sub = await this.ensure(tenantId);
+    if (BillingService.managedByProvider(sub)) {
+      throw new BadRequestException(
+        'This company pays through Stripe. Change its subscription there.',
+      );
+    }
+    const settled = {
+      pastDueSince: null,
+      failedPaymentCount: 0,
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+    };
+    if (input.status === 'TRIALING') {
+      // The whole of the last day counts.
+      const trialEndsAt = startOfDocumentDate(
+        addCalendarDays(input.trialLastDay, 1),
+      );
+      if (trialEndsAt <= new Date()) {
+        throw new BadRequestException('Pick today or a later day');
+      }
+      await this.subscriptions.update(
+        { id: sub.id },
+        { ...settled, status: 'TRIALING', planId: null, trialEndsAt },
+      );
+    } else {
+      const plan = await this.plans.findOne({
+        where: { code: input.planCode, isActive: true },
+      });
+      if (!plan) throw new NotFoundException('That plan does not exist');
+      await this.subscriptions.update(
+        { id: sub.id },
+        { ...settled, status: 'ACTIVE', planId: plan.id },
+      );
+    }
+    this.restrictionCache.delete(tenantId);
   }
 
   async cancel(tenantId: string): Promise<SubscriptionDto> {

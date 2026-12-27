@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { Not, Repository } from 'typeorm';
 import { createHash, randomBytes } from 'crypto';
+import { isSuspended } from '@/modules/organizations/suspension';
 import type { AppConfig } from '@/config/configuration';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import { ContactsService } from '../contacts/contacts.service';
@@ -79,6 +80,7 @@ export interface SendMessageDto {
   body: string;
   subject?: string;
   template?: OutboundPayload['template'];
+  buttons?: OutboundPayload['buttons'];
   /** Extra facts stored on the message, e.g. which document it carried. */
   metadata?: Record<string, unknown>;
 }
@@ -418,6 +420,7 @@ export class ChannelsService {
         body: dto.body,
         subject: dto.subject,
         ...(dto.template ? { template: dto.template } : {}),
+        ...(dto.buttons ? { buttons: dto.buttons } : {}),
       });
 
       const message = this.messageRepo.create({
@@ -625,7 +628,11 @@ export class ChannelsService {
         where: { organizationId: orgId, provider },
       });
 
-      if (!config || !config.isEnabled) {
+      if (
+        !config ||
+        !config.isEnabled ||
+        (await isSuspended(this.configRepo.manager, orgId))
+      ) {
         return { ignored: true };
       }
 
@@ -684,9 +691,18 @@ export class ChannelsService {
       // through skips the ones already handled.
       let result: InboundResult = { ignored: true };
       for (const parsed of messages) {
+        if (parsed.buttonId) {
+          // Only stops the button spinning; the tap is handled either way.
+          driver
+            .acknowledge?.(credentials, parsed)
+            .catch((err: unknown) =>
+              this.logger.warn(`Could not acknowledge a tap: ${String(err)}`),
+            );
+        }
         result = await this.processInboundMessage(orgId, provider, parsed, {
           signed: verification !== 'unsigned',
           sharedChat: !!parsed.sharedChat,
+          ...(parsed.buttonId ? { buttonId: parsed.buttonId } : {}),
         });
       }
       return messages.length === 1 ? result : { success: true };

@@ -1,9 +1,15 @@
 import {
+  ForbiddenException,
   Injectable,
   Logger,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import {
+  COMPANY_SUSPENDED,
+  isSuspended,
+} from '@/modules/organizations/suspension';
+import { retryIncomplete } from './generate-checked';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AiBudgetStatusDto } from '@saas/shared';
@@ -145,8 +151,10 @@ export class AiService {
     options: AiStructuredOptions,
     actor: AiActor,
   ): Promise<AiStructuredResult<T>> {
-    return this.run(feature, options, actor, (provider) =>
-      provider.generateStructured<T>(options),
+    return retryIncomplete(options, (attempt) =>
+      this.run(feature, attempt, actor, (provider) =>
+        provider.generateStructured<T>(attempt),
+      ),
     );
   }
 
@@ -169,6 +177,10 @@ export class AiService {
     call: (provider: AiProvider, apiKey?: string) => Promise<R>,
   ): Promise<R> {
     const started = Date.now();
+    // Every AI call passes here, whichever process or schedule started it.
+    if (await isSuspended(this.usageLogRepo.manager, actor.organizationId)) {
+      throw new ForbiddenException(COMPANY_SUSPENDED);
+    }
     const providerConfig = await this.aiConfigService.resolveForCall(
       actor.organizationId,
       feature,

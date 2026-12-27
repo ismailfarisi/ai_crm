@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { workWeekSchema, type WorkWeek } from '../platform/work-week';
 import { applyUaeTrn } from './vat';
 
 /**
@@ -60,6 +61,7 @@ export const updateOrganizationSchema = z
     addressAr: optionalText(500).optional(),
     documentFooter: optionalText(2000).optional(),
     quoteProofRequiredDefault: z.boolean().optional(),
+    workWeek: workWeekSchema.optional(),
   })
   .transform(applyUaeTrn);
 
@@ -91,6 +93,8 @@ export interface OrganizationProfileDto {
   documentFooter: string | null;
   /** New quotes need the customer to approve an artwork proof before accepting. */
   quoteProofRequiredDefault: boolean;
+  /** When the AI may ask staff about jobs. */
+  workWeek: WorkWeek;
   /**
    * Where the logo is served from, or null when none is set.
    *

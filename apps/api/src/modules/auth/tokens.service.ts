@@ -89,7 +89,7 @@ export class TokensService {
     }
 
     const user = await loadUser(payload.sub);
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.organization?.suspendedAt) {
       await this.revokeFamily(claimed.familyId);
       throw new UnauthorizedException('Account is no longer active');
     }

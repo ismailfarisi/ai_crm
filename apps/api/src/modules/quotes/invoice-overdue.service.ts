@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, Repository } from 'typeorm';
 import { invoiceOverdueCutoff } from '@saas/shared';
+import { notSuspended } from '@/modules/organizations/suspension';
 import { Invoice, InvoiceStatus } from './entities/invoice.entity';
 import { AutomationEventBridgeService } from '../automations/services/automation-event-bridge.service';
 import { TenantContextService } from '@/common/context/tenant-context.service';
@@ -54,6 +55,7 @@ export class InvoiceOverdueService {
           status: In(OVERDUE_STATUSES),
           dueDate: LessThan(invoiceOverdueCutoff()),
           overdueNotifiedAt: IsNull(),
+          tenantId: notSuspended(),
         },
       }),
     );

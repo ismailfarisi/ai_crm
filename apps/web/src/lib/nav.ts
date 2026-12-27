@@ -9,6 +9,7 @@ import {
   Database,
   History,
   Factory,
+  Building,
   Building2,
   Calculator,
   FileText,
@@ -259,6 +260,18 @@ export const NAV_SECTIONS: NavSection[] = [
         rule: { permission: PERMISSIONS.AUTOMATION_APPROVE },
         badge: 'automationApprovals',
         hint: 'Automation and AI actions waiting for your yes',
+      },
+    ],
+  },
+  {
+    title: 'Kerf admin',
+    items: [
+      {
+        href: '/admin/companies',
+        label: 'Companies',
+        icon: Building,
+        rule: { platformAdmin: true },
+        hint: 'The vendors using Kerf: set up, plan, trial and access',
       },
     ],
   },

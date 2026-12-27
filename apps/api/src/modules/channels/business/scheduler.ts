@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { createHash } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import { SUSPENDED_IDS } from '@/modules/organizations/suspension';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { SkillActorService } from '../services/skill-actor.service';
@@ -34,6 +35,7 @@ export class BusinessScheduler {
       const rows = await this.context.runAsSystem(() =>
         this.db.query<Due[]>(`
         SELECT * FROM agent_routines WHERE next_run<=now() AND cadence IN ('daily','heartbeat')
+        AND tenant_id NOT IN (${SUSPENDED_IDS})
         ORDER BY next_run LIMIT 100`),
       );
       for (const row of rows) {

@@ -1,5 +1,5 @@
 /* One slice of the browser's API surface. Composed in ./index.ts. */
-import type { ProductionBoardColumn, VarianceRow, WorkOrderDto, WorkOrderStatus } from '@saas/shared';
+import type { AssignWorkOrderPayload, EditJobFollowUpInput, JobFollowUpDto, JobFollowUpsDto, ProductionBoardColumn, VarianceRow, WorkOrderAssigneeDto, WorkOrderDto, WorkOrderStatus } from '@saas/shared';
 import { apiFetch } from '../client';
 
 export interface WorkOrderListParams {
@@ -29,6 +29,14 @@ export const productionEndpoints = {
         method: 'PUT',
         body: { columns },
       }),
+  },
+  jobFollowUps: {
+    list: () => apiFetch<JobFollowUpsDto>('/job-follow-ups'),
+    /** Sends the day and time as typed; the API reads them in UAE time. */
+    edit: (id: string, input: EditJobFollowUpInput) =>
+      apiFetch<JobFollowUpDto>(`/job-follow-ups/${id}`, { method: 'PATCH', body: input }),
+    skip: (id: string) => apiFetch<JobFollowUpDto>(`/job-follow-ups/${id}/skip`, { method: 'POST' }),
+    ask: (id: string) => apiFetch<JobFollowUpDto>(`/job-follow-ups/${id}/ask`, { method: 'POST' }),
   },
   workOrders: {
     list: (params: WorkOrderListParams = {}) => apiFetch<WorkOrderDto[]>('/work-orders', { query: params }),
@@ -73,6 +81,9 @@ export const productionEndpoints = {
         method: 'POST',
         body: { workOrderMaterialId, qty },
       }),
+    assignees: () => apiFetch<WorkOrderAssigneeDto[]>('/work-orders/assignees'),
+    assign: (id: string, input: AssignWorkOrderPayload) =>
+      apiFetch<WorkOrderDto>(`/work-orders/${id}/assignee`, { method: 'PATCH', body: input }),
     updateColumn: (id: string, columnId: string) =>
       apiFetch<WorkOrderDto>(`/work-orders/${id}/column`, {
         method: 'PATCH',
@@ -83,7 +94,9 @@ export const productionEndpoints = {
 
 export const productionKeys = {
   boardColumns: () => ['production-board-columns'] as const,
+  jobFollowUps: ['job-follow-ups'] as const,
   workOrders: (params: WorkOrderListParams = {}) => ['work-orders', params] as const,
   workOrder: (id: string) => ['work-orders', id] as const,
+  workOrderAssignees: ['work-order-assignees'] as const,
   workOrderVariance: (params: { from?: string; to?: string } = {}) => ['work-orders', 'variance', params] as const,
 };

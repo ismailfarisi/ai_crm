@@ -16,9 +16,12 @@ import {
 } from '@saas/shared';
 import { Organization } from '@/modules/organizations/entities/organization.entity';
 import { BranchesService } from '@/modules/organizations/branches.service';
+import { COMPANY_SUSPENDED } from '@/modules/organizations/suspension';
+import { PlatformAdmin } from '@/modules/platform/entities/platform-admin.entity';
 import { AuditService } from '../audit/audit.service';
 import { LedgerService } from '@/modules/finance/ledger.service';
 import { InvitationsService } from '@/modules/invitations/invitations.service';
+import type { Role } from '@/modules/rbac/entities/role.entity';
 import { RbacService } from '@/modules/rbac/rbac.service';
 import { UsersService } from '@/modules/users/users.service';
 import { TenantContextService } from '@/common/context/tenant-context.service';
@@ -66,46 +69,10 @@ export class AuthService {
 
     const userId = await this.tenantContext.runAsSystem(async () => {
       return this.dataSource.transaction(async (manager) => {
-        const orgRepo = manager.getRepository(Organization);
-
-        const organization = await orgRepo.save(
-          orgRepo.create({
-            name: input.organizationName,
-            slug: await this.uniqueSlug(
-              input.organizationName,
-              manager.getRepository(Organization),
-            ),
-            // Both asked for at sign-up. The base currency can never be changed
-            // once anything has been posted, and a country is what tax rules
-            // match on, so neither is a decision to make on someone's behalf.
-            baseCurrency:
-              input.baseCurrency ?? (input.country === 'AE' ? 'AED' : 'USD'),
-            country: input.country ?? null,
-          }),
-        );
-
-        const roles = await this.rbac.provisionSystemRoles(
-          organization.id,
+        const { organization, ownerRole } = await this.provisionOrganization(
+          input,
           manager,
         );
-
-        // Same transaction as the roles: a tenant that exists without a chart
-        // of accounts has nowhere to post, and every later journal write would
-        // fail on a lookup instead of at signup.
-        await this.ledger.provisionChartOfAccounts(organization.id, manager);
-        await this.branches.ensureHeadOffice(organization.id, manager);
-        // A new organization starts on a trial. Inserted here rather than
-        // lazily so the trial clock starts at signup, not at first billing visit.
-        await manager.query(
-          `INSERT INTO "subscriptions" ("tenant_id", "status", "seats", "trial_ends_at")
-           VALUES ($1, 'TRIALING', 1, now() + ($2 || ' days')::interval)
-           ON CONFLICT ("tenant_id") DO NOTHING`,
-          [organization.id, String(TRIAL_DAYS)],
-        );
-        const ownerRole = roles.find((role) => role.slug === SYSTEM_ROLES.OWNER);
-        if (!ownerRole) {
-          throw new Error('Owner role was not provisioned — aborting signup');
-        }
 
         const user = await this.users.createUser(
           {
@@ -119,11 +86,6 @@ export class AuthService {
           manager,
         );
 
-        await this.provisionStarterTaxCodes(organization.id, manager);
-
-        this.logger.log(
-          `Provisioned organization "${organization.name}" (${organization.id})`,
-        );
         return user.id;
       });
     });
@@ -140,6 +102,62 @@ export class AuthService {
       const tokens = await this.tokens.issue(user, context);
       return { ...tokens, userId: user.id };
     });
+  }
+
+  /** A tenant with everything it needs except a person. Run it as system. */
+  async provisionOrganization(
+    input: Pick<
+      RegisterInput,
+      'organizationName' | 'baseCurrency' | 'country'
+    >,
+    manager: EntityManager,
+  ): Promise<{ organization: Organization; ownerRole: Role }> {
+    const orgRepo = manager.getRepository(Organization);
+
+    const organization = await orgRepo.save(
+      orgRepo.create({
+        name: input.organizationName,
+        slug: await this.uniqueSlug(
+          input.organizationName,
+          manager.getRepository(Organization),
+        ),
+        // Both asked for at sign-up. The base currency can never be changed
+        // once anything has been posted, and a country is what tax rules
+        // match on, so neither is a decision to make on someone's behalf.
+        baseCurrency:
+          input.baseCurrency ?? (input.country === 'AE' ? 'AED' : 'USD'),
+        country: input.country ?? null,
+      }),
+    );
+
+    const roles = await this.rbac.provisionSystemRoles(
+      organization.id,
+      manager,
+    );
+
+    // Same transaction as the roles: a tenant that exists without a chart
+    // of accounts has nowhere to post, and every later journal write would
+    // fail on a lookup instead of at signup.
+    await this.ledger.provisionChartOfAccounts(organization.id, manager);
+    await this.branches.ensureHeadOffice(organization.id, manager);
+    // A new organization starts on a trial. Inserted here rather than
+    // lazily so the trial clock starts at signup, not at first billing visit.
+    await manager.query(
+      `INSERT INTO "subscriptions" ("tenant_id", "status", "seats", "trial_ends_at")
+       VALUES ($1, 'TRIALING', 1, now() + ($2 || ' days')::interval)
+       ON CONFLICT ("tenant_id") DO NOTHING`,
+      [organization.id, String(TRIAL_DAYS)],
+    );
+    const ownerRole = roles.find((role) => role.slug === SYSTEM_ROLES.OWNER);
+    if (!ownerRole) {
+      throw new Error('Owner role was not provisioned — aborting signup');
+    }
+    await this.provisionStarterTaxCodes(organization.id, manager);
+
+    this.logger.log(
+      `Provisioned organization "${organization.name}" (${organization.id})`,
+    );
+    return { organization, ownerRole };
   }
 
   /**
@@ -188,6 +206,9 @@ export class AuthService {
     }
     if (!user.isActive) {
       throw new UnauthorizedException('This account has been deactivated');
+    }
+    if (user.organization?.suspendedAt) {
+      throw new UnauthorizedException(COMPANY_SUSPENDED);
     }
 
     return this.tenantContext.runWithTenant(user.tenantId, async () => {
@@ -317,6 +338,9 @@ export class AuthService {
           createdAt: organization.createdAt.toISOString(),
         },
         permissions: access.permissions,
+        isPlatformAdmin: await this.dataSource
+          .getRepository(PlatformAdmin)
+          .existsBy({ userId }),
       };
     });
   }

@@ -12,6 +12,8 @@ Open trade-offs, deferred work and staging quirks are collected in [docs/FLAGS.m
 
 **Never trust the token for authorization.** The JWT carries identity only. Permissions are resolved per request in `RbacService.resolveAccess` behind a 5s cache. If you add a permission check, check `req.user.permissions`, not a claim.
 
+**Platform admins are not a role.** `/admin` and `/platform/*` are for the people running Kerf, listed in `platform_admins` and added only by `pnpm platform-admin add <email>`. `PlatformAdminGuard` reads that table on every request. A suspended company must stay quiet: any new schedule that messages people or calls the AI filters with `modules/organizations/suspension.ts`.
+
 **Every contacts query must go through `ContactsService.scoped()`.** It applies the tenant filter and then the ownership filter (`contact:read` vs `contact:read_all`). A raw `this.contacts.find()` leaks across tenants.
 
 **Escalation rules are enforced in the service, not the controller.** `assertActorCanGrant` compares against the actor's *own* effective permissions — do not "simplify" it back to a role-level comparison, which sweeps in more powerful roles the actor doesn't hold.

@@ -31,11 +31,13 @@ import {
   LEDGER_ROLES,
   MAX_SESSION_MINUTES,
   rankVariance,
+  type AssignWorkOrderPayload,
   type CostSplit,
   type JournalLineInput,
   type ProductionBoardColumn,
   type QuoteLineItem,
   type VarianceRow,
+  type WorkOrderAssigneeDto,
   type WorkOrderDto,
   type WorkOrderQueryPayload,
 } from '@saas/shared';
@@ -43,6 +45,7 @@ import {
   allocateNextSequence,
   formatTenantSequenceNumber,
 } from '@/database/tenant-sequence.util';
+import { activeUserInTenant } from '../approval-notifications/approval-recipients';
 import { CostingService } from '../catalog/costing.service';
 import { LedgerService } from '../finance/ledger.service';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
@@ -71,6 +74,15 @@ const money = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 /** UTC calendar day: the platform has no tenant time zone. */
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+export interface OperationPace {
+  workCenterId: string;
+  /** Null: every template on that work centre together. */
+  templateName: string | null;
+  jobs: number;
+  /** 1.4 means 40% longer than estimated. */
+  ratio: number;
+}
 
 export interface CreateWorkOrdersResult {
   created: WorkOrderDto[];
@@ -582,6 +594,49 @@ export class ProductionService {
       }
     }
     return normalized;
+  }
+
+  /** Active members a job can be given to. */
+  assignees(tenantId: string): Promise<WorkOrderAssigneeDto[]> {
+    return this.workOrders.query(
+      `SELECT "id", trim("firstName" || ' ' || "lastName") AS "name" FROM "users"
+        WHERE "tenant_id" = $1 AND "isActive" ORDER BY 2, 1`,
+      [tenantId],
+    );
+  }
+
+  /** Gives a job, or one step of it, to someone. Null takes it back. */
+  async assign(
+    tenantId: string,
+    id: string,
+    { assigneeId, operationId }: AssignWorkOrderPayload,
+    canSeeCost: boolean,
+  ): Promise<WorkOrderDto> {
+    if (
+      assigneeId &&
+      !(await activeUserInTenant(this.workOrders, tenantId, assigneeId))
+    ) {
+      throw new BadRequestException('That person is not an active member');
+    }
+    await this.dataSource.transaction(async (manager) => {
+      const wo = await this.lock(manager, tenantId, id);
+      if (wo.status === 'COMPLETE' || wo.status === 'CANCELLED') {
+        throw new BadRequestException(
+          `${wo.woNumber} is ${wo.status.toLowerCase()}`,
+        );
+      }
+      if (operationId) {
+        const op = await this.findOperation(manager, wo, operationId);
+        await manager
+          .getRepository(WorkOrderOperation)
+          .update({ id: op.id }, { assigneeId });
+      } else {
+        await manager
+          .getRepository(WorkOrder)
+          .update({ id: wo.id, tenantId }, { assigneeId });
+      }
+    });
+    return this.get(tenantId, id, canSeeCost);
   }
 
   async updateWorkOrderColumn(
@@ -1310,6 +1365,28 @@ export class ProductionService {
    * ------------------------------------------------------------------ */
 
   /**
+   * How long finished steps took against their estimate, per work centre and,
+   * where there is enough history, per template on it. Steps closed without
+   * any recorded time say nothing about pace and are left out.
+   */
+  async operationPace(tenantId: string, since: Date): Promise<OperationPace[]> {
+    return this.workOrders.query(
+      `SELECT op."work_center_id" AS "workCenterId",
+              CASE WHEN GROUPING(wo."template_name") = 0 THEN wo."template_name" END AS "templateName",
+              count(DISTINCT wo."id")::int AS "jobs",
+              (sum(op."actual_minutes") / sum(op."estimated_setup_minutes" + op."estimated_run_minutes"))::float AS "ratio"
+         FROM "work_order_operations" op
+         JOIN "work_orders" wo ON wo."id" = op."work_order_id"
+        WHERE wo."tenant_id" = $1 AND wo."status" = 'COMPLETE' AND wo."completed_at" >= $2
+          AND op."status" = 'DONE' AND op."actual_minutes" > 0
+          AND op."estimated_setup_minutes" + op."estimated_run_minutes" > 0
+        GROUP BY GROUPING SETS ((op."work_center_id", wo."template_name"), (op."work_center_id"))
+       HAVING GROUPING(wo."template_name") = 1 OR wo."template_name" IS NOT NULL`,
+      [tenantId, since],
+    );
+  }
+
+  /**
    * Estimated against actual minutes for every finished operation on a
    * completed job, ranked by what the error cost.
    *
@@ -1581,6 +1658,19 @@ export class ProductionService {
         : Promise.resolve([] as SalesOrder[]),
     ]);
 
+    const assigneeIds = [
+      ...new Set([...rows, ...ops].map((r) => r.assigneeId).filter(Boolean)),
+    ];
+    const people: WorkOrderAssigneeDto[] = assigneeIds.length
+      ? await this.workOrders.query(
+          `SELECT "id", trim("firstName" || ' ' || "lastName") AS "name" FROM "users"
+            WHERE "tenant_id" = $1 AND "id" = ANY($2::uuid[])`,
+          [tenantId, assigneeIds],
+        )
+      : [];
+    const person = (id: string | null) =>
+      people.find((p) => p.id === id) ?? null;
+
     return rows.map((wo) => {
       const order = orders.find((o) => o.id === wo.salesOrderId);
       return {
@@ -1599,6 +1689,7 @@ export class ProductionService {
         qty: wo.qty,
         qtyCompleted: wo.qtyCompleted,
         dueDate: wo.dueDate?.toISOString() ?? null,
+        assignee: person(wo.assigneeId),
         releasedAt: wo.releasedAt?.toISOString() ?? null,
         completedAt: wo.completedAt?.toISOString() ?? null,
         quotedUnitCost: canSeeCost ? wo.quotedUnitCost : null,
@@ -1620,6 +1711,7 @@ export class ProductionService {
             actualMinutes: op.actualMinutes,
             runningSince: op.runningSince?.toISOString() ?? null,
             operatorId: op.operatorId,
+            assignee: person(op.assigneeId),
             startedAt: op.startedAt?.toISOString() ?? null,
             completedAt: op.completedAt?.toISOString() ?? null,
           })),

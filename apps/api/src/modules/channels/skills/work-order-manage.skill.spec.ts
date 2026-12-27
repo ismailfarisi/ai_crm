@@ -330,8 +330,8 @@ describe('WorkOrderManageSkill', () => {
 
   it('previews actions correctly', async () => {
     expect(await skill.preview({ workOrderId: 'wo-1', woNumber: 'WO-2026-0001', action: 'RELEASE' })).toBe('Release WO-2026-0001 to the floor?');
-    expect(await skill.preview({ workOrderId: 'wo-1', woNumber: 'WO-2026-0001', action: 'COMPLETE', quantityCompleted: 150 })).toBe('Complete WO-2026-0001 with 150 pieces?');
+    expect(await skill.preview({ workOrderId: 'wo-1', woNumber: 'WO-2026-0001', action: 'COMPLETE', quantityCompleted: 150 })).toBe('Complete WO-2026-0001 with 150 pieces? Reply YES or NO.');
     expect(await skill.preview({ workOrderId: 'wo-1', woNumber: 'WO-2026-0001', action: 'CANCEL' })).toBe('Cancel WO-2026-0001?');
-    expect(await skill.preview({ workOrderId: 'wo-1', woNumber: 'WO-2026-0001', action: 'START', operationLabel: 'Cutting' })).toBe('START Cutting on WO-2026-0001?');
+    expect(await skill.preview({ workOrderId: 'wo-1', woNumber: 'WO-2026-0001', action: 'START', operationLabel: 'Cutting' })).toBe('Start the clock for Cutting on WO-2026-0001? Reply YES or NO.');
   });
 });

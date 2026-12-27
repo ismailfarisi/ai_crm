@@ -19,6 +19,7 @@ export const APP_ROUTES = [
   'pay',
   'q',
   // (app)
+  'admin',
   'assistant',
   'automations',
   'catalog',

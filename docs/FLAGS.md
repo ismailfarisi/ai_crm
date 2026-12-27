@@ -613,6 +613,50 @@ English only.
 
 ---
 
+## Platform admin (/admin)
+
+The people running Kerf manage the companies using it at `/admin/companies`:
+set one up and invite its owner, set its trial or plan, suspend it.
+
+### A platform admin is made on the server only — by design
+
+It is a row in `platform_admins`, not a role or a permission, and nothing in
+the API writes that table. So no company owner can grant it, however privileged.
+`node dist/platform-admin.js add <email>` does (see DEPLOYMENT.md). The person
+needs an ordinary Kerf account first.
+
+### Admins see people, plan and AI cost, not business data — by design
+
+`PlatformService` crosses tenants, and reads only names, emails, roles, dates,
+the subscription and the AI cost total. There is no "sign in as this company".
+
+### What suspending stops, and what it does not — by design
+
+`organizations.suspended_at` stops sign-in, every signed-in request, token
+refresh, open invites, AI calls, incoming chat, mailbox sync, staff follow-ups
+and new automation runs from a schedule or a webhook. The helpers are in
+`modules/organizations/suspension.ts`; a new schedule that messages people
+needs one of them. The Temporal worker may start automations for up to a minute
+more, because it caches the answer.
+
+Not stopped: links the company's customers already hold (accepting a quote,
+paying an invoice), automation runs already under way, runs started by such a
+customer action, and bookkeeping schedules such as recurring bills. Nothing is
+deleted, and there is no way to delete a company here.
+
+### A plan set by hand has no end date and takes no money — by design
+
+It stays until an admin changes it, so someone has to notice that a company
+paying by transfer has stopped. A subscription charged by Stripe is refused
+here and changed in Stripe.
+
+### The company is not told about admin actions — open
+
+They are audited in the admin's own company and shown under "Admin history".
+The managed company gets no email and sees nothing in its activity log.
+
+---
+
 ## Billing
 
 ### Stripe is untested — open
@@ -1806,6 +1850,109 @@ inputs in `quickCost`.
   it could be.
 - **The catalog has no UI or API for the stock-material link.** The field exists
   and drives inventory movements, but can only be set directly in the database.
+
+---
+
+## Saved credentials and APP_SECRET
+
+### Production refuses to boot without it — by design
+
+Channel, AI provider, mailbox and online payment credentials are encrypted
+with `APP_SECRET`. It used to be optional, and without it they were encrypted
+with a default that is in the source code. `validateEnv` now refuses to start
+in production when it is missing or that default. On the first start with a
+private value, `ReencryptCredentialsService` saves everything written under
+the default again under the new key.
+
+- Only the first 32 characters are used as the key.
+- There is no rotation: changing one private value to another makes what was
+  saved under the first unreadable, and it has to be entered again.
+- Database backups taken before the change still hold credentials under the
+  default key. Replace those credentials if such a backup may have leaked.
+
+---
+
+## Production follow-ups
+
+### The AI decides when to ask staff about a job — by design
+
+`JobFollowUpService` replaced the fixed production check-ins, which never ran
+in production: their cron read `channel_configs` with no tenant or system
+context, so row-level security returned nothing. The sweep runs every five
+minutes but only looks at saved plans (`job_follow_ups`). The model is called
+when a job has no open plan, and to read a reply. A reply, a day of silence or
+a change on the board closes the plan, and the job is planned again.
+
+- **Off until switched on per channel**, in the Telegram or WhatsApp settings.
+  With both on, Telegram is tried first.
+- Code, not the model, enforces: working days, hours and holidays
+  (`organizations.work_week`, set in Settings → Company; Monday to Saturday,
+  08:00 to 19:00 until changed), one unanswered message per person, five
+  messages a day per person, two hours between questions on a job. Times are UAE time for every
+  organisation, like document dates.
+- Who is asked: the person given the step, else the job
+  (`work_orders.assignee_id`, `work_order_operations.assignee_id`), then the
+  step's last operator, then people with `work_order:update`, least asked in
+  the past week first. Whoever left the last question unanswered goes last.
+  Anyone with a leave record covering today is passed over, which needs their
+  employee record linked to their login. An assignee who has not linked a chat
+  is passed over silently; nothing on the job says so.
+- **One message for several jobs.** Questions for the same person that are due,
+  or due within two hours, go in one numbered message: five jobs at most, and
+  fewer when the text would not fit a WhatsApp template. One reply can answer
+  any of them.
+- **Buttons.** "On track", "Delayed" and "Blocked" are handled without the
+  model. After the last two, the person's next message within two hours is read
+  as the reason. Telegram shows a row per job. WhatsApp allows three buttons
+  and none on a template sent this way, so a message about several jobs, or
+  outside the 24 hours, is plain text there.
+- **Usual pace** compares recorded with estimated time on steps finished in the
+  last 180 days, per work centre, and per template where at least three jobs
+  used it. Steps closed without recorded time are left out, so a floor that
+  never starts the clock teaches it nothing.
+- **Likely late** is the date staff gave, else the work left at that pace,
+  spread over working hours one step at a time. It ignores other jobs waiting
+  for the same machine, so it is optimistic. Managers are told once per due
+  date, unless staff have already called the job late or blocked.
+- **Built to run on a small, cheap model.** `job-follow-up.ai.ts` works out
+  days, lateness and minutes left before the model sees them, and
+  `generateChecked` (modules/ai) checks every answer and sends a wrong one back
+  once with the reason. Planning runs with thinking off; reading replies keeps
+  it on, because without it short answers were taken for no answer. Code, not
+  the model, decides the latest time to ask about a job that is due or late.
+- **A reply the AI cannot read is kept word for word** (health UNKNOWN), and
+  managers get a bell notification.
+- **Measured on DeepSeek V4 Flash (December 2026):** 93% to 99% of replies
+  read correctly from run to run, on a set not used to write the prompt,
+  against 67% before; 41 to 45 of 45 plans. Most misses leave a date or a
+  percentage out rather than get one wrong. The
+  cases are ours, not messages from a real shop floor. Run them again after
+  changing a prompt or model: `EVAL_LIVE=true EVAL_OPENROUTER_API_KEY=… EVAL_TRIALS=3
+  pnpm --filter api test:evals staff-replies job-plans`.
+- **A tapped "Delayed" or "Blocked" rings the bell at once, chats a little
+  later.** Managers' chats wait for the reason so they get one message; with no
+  reason after two minutes, the next sweep tells them without it.
+- **One reply can change several jobs on the board**, each confirmed with its
+  own YES, one after the other.
+- **Production → Follow-ups** shows the plan. A question edited there is asked
+  even if the board changes. "Ask now" sets aside working hours, the daily cap
+  and the one-message rule, but not leave. "Skip" has the AI look at the job
+  again after a working day.
+- Holidays are typed in by hand; there is no public-holiday calendar.
+- WhatsApp needs an approved two-blank template (the job, the question) for
+  staff who last wrote over 24 hours ago. Without it they are not asked there.
+- A reply is recorded at once. A change it implies on the board still goes
+  through the work order skill's own YES.
+- A blocked or at-risk reply raises a bell notification and messages everyone
+  with `work_order:update` (not the person who reported it) on the first
+  follow-up chat they linked. This ignores the "approvals on chat" preference
+  but respects quiet hours: in them it is the bell only, and nothing is sent
+  later. A job that was already at risk is not announced again.
+- Owners get the progress report on their linked chat once a night, from 20:00
+  UAE time (fixed in code), days off included, when any job is active. "Progress report" in staff
+  chat or the assistant gives it at any time. Outside WhatsApp's 24 hours only
+  the headline fits the template; replying "progress report" brings the rest.
+  There is no report page yet.
 
 ---
 

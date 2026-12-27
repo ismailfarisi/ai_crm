@@ -23,6 +23,7 @@
     "migration:run": "pnpm --filter api migration:run",
     "migration:revert": "pnpm --filter api migration:revert",
     "seed": "pnpm --filter api seed",
+    "platform-admin": "pnpm --filter api platform-admin",
     "check:drift": "node scripts/check-drift.mjs",
     "check:migrations": "pnpm --filter shared build && pnpm --filter api build && node scripts/check-migration-roundtrip.mjs",
     "check:books": "pnpm --filter api exec node dist/database/check-trial-balance.js",

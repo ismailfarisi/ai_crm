@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
+  DEFAULT_WORK_WEEK,
   LOGO_CONTENT_TYPES,
   LOGO_MAX_BYTES,
   assertUaeTrn,
@@ -144,6 +145,7 @@ export class OrganizationsService {
       addressAr: organization.addressAr ?? null,
       documentFooter: organization.documentFooter ?? null,
       quoteProofRequiredDefault: organization.quoteProofRequiredDefault ?? false,
+      workWeek: organization.workWeek ?? DEFAULT_WORK_WEEK,
       logoUrl: OrganizationsService.logoUrl(organization),
     };
   }

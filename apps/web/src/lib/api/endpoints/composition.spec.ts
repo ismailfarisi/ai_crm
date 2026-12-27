@@ -25,6 +25,7 @@ import { payrollEndpoints, payrollKeys } from './payroll';
 import { timesheetsEndpoints, timesheetsKeys } from './timesheets';
 import { booksEndpoints, booksKeys } from './books';
 import { emailEndpoints, emailKeys } from './email';
+import { adminEndpoints, adminKeys } from './admin';
 
 /**
  * Guards for the composed API surface.
@@ -63,6 +64,7 @@ const SLICES = [
   ['timesheets', timesheetsEndpoints, timesheetsKeys],
   ['books', booksEndpoints, booksKeys],
   ['email', emailEndpoints, emailKeys],
+  ['admin', adminEndpoints, adminKeys],
 ] as const;
 
 const API_SECTIONS = [
@@ -70,10 +72,10 @@ const API_SECTIONS = [
   'quotes', 'catalog', 'invoices', 'channels', 'channelAgents', 'aiAgents', 'intentAgentConfig',
   'automations', 'finance', 'expenses', 'ai', 'suppliers',
   'purchaseOrders', 'purchasePolicy', 'inventory', 'goodsReceipts', 'bills',
-  'salesOrders', 'quoteAcceptance', 'workOrders', 'board', 'creditNotes', 'deliveryNotes', 'tax',
+  'salesOrders', 'quoteAcceptance', 'jobFollowUps', 'workOrders', 'board', 'creditNotes', 'deliveryNotes', 'tax',
   'notifications', 'billing', 'currencies', 'reports', 'organization', 'branches', 'audit', 'attachments',
   'documentTemplates', 'savedViews', 'customObjects', 'assistant',
-  'employees', 'payroll', 'settlements', 'timesheets', 'books', 'email',
+  'employees', 'payroll', 'settlements', 'timesheets', 'books', 'email', 'companies',
 ];
 
 const QUERY_KEYS = [
@@ -98,7 +100,7 @@ const QUERY_KEYS = [
   'stock', 'stockLocations', 'reorderSuggestions', 'stockReconcile', 'goodsReceipts',
   'bills', 'bill', 'billMatch', 'billPayments', 'billAging', 'billableLines',
   'salesOrders', 'salesOrder', 'salesOrderCosts', 'quoteSalesOrder',
-  'workOrders', 'workOrder', 'workOrderVariance', 'boardColumns',
+  'jobFollowUps', 'workOrderAssignees', 'workOrders', 'workOrder', 'workOrderVariance', 'boardColumns',
   'creditNotes', 'creditNoteRefunds', 'deliveryNotes', 'taxCodes', 'uaeVatStatus', 'taxRules', 'taxReport',
   'notifications', 'billingPlans', 'subscription', 'currencySettings', 'fxRates', 'financialReport',
   'organization', 'branches', 'audit', 'auditForSubject', 'attachments',
@@ -111,6 +113,7 @@ const QUERY_KEYS = [
   'timesheets', 'crewTimesheets', 'timesheetEmployees', 'timesheetOperations',
   'periodLock', 'journals', 'ledgerAccounts', 'trialBalance', 'reconciliation', 'vatReturn',
   'emailAccounts', 'emailThreads', 'emailThread', 'emailEnquiries',
+  'companies', 'company',
 ];
 
 describe('api surface composition', () => {

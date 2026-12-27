@@ -11,6 +11,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/messages';
 import {
   AiProvider,
+  AiIncompleteAnswerError,
   AiProviderError,
   AiGenerateOptions,
   AiGenerateResult,
@@ -87,9 +88,8 @@ export class AnthropicProvider implements AiProvider {
       throw new AiProviderError('The AI provider declined to answer this request', false);
     }
     if (response.stop_reason === 'max_tokens') {
-      throw new AiProviderError(
+      throw new AiIncompleteAnswerError(
         'AI response was cut off before the structured output was complete',
-        false,
       );
     }
 
@@ -104,7 +104,9 @@ export class AnthropicProvider implements AiProvider {
     try {
       data = JSON.parse(text) as T;
     } catch {
-      throw new AiProviderError('AI response structured output was not valid JSON', false);
+      throw new AiIncompleteAnswerError(
+        'AI response structured output was not valid JSON',
+      );
     }
 
     return { data, usage: this.usageOf(response), model: response.model };
@@ -145,7 +147,7 @@ export class AnthropicProvider implements AiProvider {
     const model = options.model || this.defaultModel;
     // Effort shares output_config with a structured-output format.
     const effort =
-      options.effort && anthropicSupportsEffort(model) ? options.effort : undefined;
+      options.effort && anthropicSupportsEffort(model) ? options.effort === 'none' ? 'low' : options.effort : undefined;
     const extraConfig = (extra.output_config ?? {}) as Record<string, unknown>;
     const outputConfig = effort ? { ...extraConfig, effort } : extra.output_config;
     try {

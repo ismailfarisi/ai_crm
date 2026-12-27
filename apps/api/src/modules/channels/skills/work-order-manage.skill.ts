@@ -185,9 +185,16 @@ export class WorkOrderManageSkill implements ChannelSkill<ResolvedWorkOrderManag
 
   async preview(value: ResolvedWorkOrderManage): Promise<string> {
     if (value.action === 'RELEASE') return `Release ${value.woNumber} to the floor?`;
-    if (value.action === 'COMPLETE') return `Complete ${value.woNumber} with ${value.quantityCompleted ?? 0} pieces?`;
+    if (value.action === 'COMPLETE') return `Complete ${value.woNumber} with ${value.quantityCompleted ?? 0} pieces? Reply YES or NO.`;
     if (value.action === 'CANCEL') return `Cancel ${value.woNumber}?`;
-    return `${value.action} ${value.operationLabel ?? 'operation'} on ${value.woNumber}?`;
+    const step = value.operationLabel ?? 'this step';
+    const what = {
+      START: `Start the clock for ${step}`,
+      STOP: `Pause ${step}`,
+      FINISH: `Mark ${step} as finished`,
+      ADVANCE: `Mark ${step} as finished and start ${value.nextOperationLabel ?? 'the next step'}`,
+    }[value.action];
+    return `${what} on ${value.woNumber}? Reply YES or NO.`;
   }
 
   async execute(value: ResolvedWorkOrderManage, ctx: SkillContext): Promise<SkillOutcome> {

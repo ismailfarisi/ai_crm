@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarClock,
   Kanban,
+  MessageCircleQuestion,
   Search,
 } from 'lucide-react';
 import {
@@ -186,6 +187,14 @@ export function ProductionBoard() {
                 className="rounded-xl border border-border-control bg-surface px-2 h-10 text-sm text-ink"
               />
             </label>
+
+            <Link
+              href="/production/follow-ups"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-4 text-xs font-medium text-ink hover:bg-surface-sunk transition-colors"
+            >
+              <MessageCircleQuestion className="size-3.5" />
+              Follow-ups
+            </Link>
 
             {/* Variance link */}
             {canSeeVariance && (

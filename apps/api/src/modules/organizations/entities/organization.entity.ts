@@ -1,3 +1,4 @@
+import type { WorkWeek } from '@saas/shared';
 import { Column, Entity, Index, OneToMany } from 'typeorm';
 import { BaseEntity } from '@/common/entities/base.entity';
 import { Contact } from '@/modules/contacts/entities/contact.entity';
@@ -138,6 +139,10 @@ export class Organization extends BaseEntity {
   @Column({ name: 'quote_proof_required_default', type: 'boolean', default: false })
   quoteProofRequiredDefault: boolean;
 
+  /** Working days, hours and holidays. Null until set: DEFAULT_WORK_WEEK. */
+  @Column({ name: 'work_week', type: 'jsonb', nullable: true })
+  workWeek: WorkWeek | null;
+
   /**
    * The logo printed on documents, as stored bytes.
    *
@@ -161,4 +166,11 @@ export class Organization extends BaseEntity {
   /** Cache-busts the public logo URL when the logo is replaced. */
   @Column({ name: 'logo_updated_at', type: 'timestamptz', nullable: true })
   logoUpdatedAt: Date | null;
+
+  /**
+   * Set by a platform admin. While it is set nobody in the company can sign
+   * in, its AI, chat and automations stop, and its data is kept.
+   */
+  @Column({ name: 'suspended_at', type: 'timestamptz', nullable: true })
+  suspendedAt: Date | null;
 }

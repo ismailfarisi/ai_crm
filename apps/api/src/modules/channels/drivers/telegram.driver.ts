@@ -60,6 +60,18 @@ export class TelegramDriver implements ChannelDriver {
         body: JSON.stringify({
           chat_id: payload.recipient,
           text: payload.body,
+          ...(payload.buttons?.length
+            ? {
+                reply_markup: {
+                  inline_keyboard: payload.buttons.map((row) =>
+                    row.map(({ id, label }) => ({
+                      text: label,
+                      callback_data: id,
+                    })),
+                  ),
+                },
+              }
+            : {}),
         }),
       },
     );
@@ -139,6 +151,7 @@ export class TelegramDriver implements ChannelDriver {
     _headers: any,
     body: any,
   ): Promise<ParsedWebhookMessage | null> {
+    if (body?.callback_query) return parseTap(body);
     const msg = body?.message;
     if (!msg?.chat?.id) return null;
     const file = fileOf(msg);
@@ -178,6 +191,23 @@ export class TelegramDriver implements ChannelDriver {
         : {}),
       ...(kept ? { files: [kept] } : {}),
     };
+  }
+
+  /** Until this is called the button keeps spinning on the person's phone. */
+  async acknowledge(
+    credentials: Record<string, any>,
+    message: ParsedWebhookMessage,
+  ): Promise<void> {
+    const id = message.rawPayload?.callback_query?.id;
+    if (!id || !credentials?.botToken) return;
+    await fetch(
+      `https://api.telegram.org/bot${credentials.botToken}/answerCallbackQuery`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ callback_query_id: id }),
+      },
+    );
   }
 
   /**
@@ -259,6 +289,25 @@ export function telegramNameParts(from: unknown): {
   const lastName = part(who.last_name);
   return {
     senderNameParts: { firstName, ...(lastName ? { lastName } : {}) },
+  };
+}
+
+/** A tap on an inline button. It names the message the button hangs under. */
+function parseTap(body: any): ParsedWebhookMessage | null {
+  const tap = body.callback_query;
+  const chat = tap.message?.chat;
+  if (!chat?.id || typeof tap.data !== 'string') return null;
+  const rows: any[] = tap.message.reply_markup?.inline_keyboard ?? [];
+  const pressed = rows.flat().find((b) => b?.callback_data === tap.data);
+  return {
+    senderIdentifier: String(chat.id),
+    senderName: telegramSenderName(tap.from),
+    ...telegramNameParts(tap.from),
+    ...(isSharedChat(chat) ? { sharedChat: true } : {}),
+    body: String(pressed?.text ?? '[Button]'),
+    externalMessageId: `tap:${tap.id}`,
+    buttonId: tap.data,
+    rawPayload: body,
   };
 }
 

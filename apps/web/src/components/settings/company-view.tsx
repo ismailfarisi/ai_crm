@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/field';
 import { Card, CardBody, CardHeader, CardTitle, PageHeader, Skeleton } from '@/components/ui/primitives';
 import { CompanyLogoCard } from './company-logo-card';
+import { WorkWeekCard } from './work-week-card';
 
 type FormValues = z.input<typeof updateOrganizationSchema>;
 type SubmitValues = z.output<typeof updateOrganizationSchema>;
@@ -245,8 +246,9 @@ export function CompanyView() {
           Outside the form: the logo is multipart and saves on its own, and
           nobody expects to press "Save changes" after picking an image.
         */}
-        <div className="lg:col-start-1">
+        <div className="space-y-6 lg:col-start-1">
           <CompanyLogoCard logoUrl={organization?.logoUrl ?? null} />
+          {organization && <WorkWeekCard workWeek={organization.workWeek} />}
         </div>
 
         <Card className="h-fit lg:sticky lg:top-6">

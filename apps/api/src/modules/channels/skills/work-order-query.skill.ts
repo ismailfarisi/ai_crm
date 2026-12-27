@@ -11,12 +11,16 @@ import { ProductionService } from '../../production/production.service';
 import type { ChannelSkill, SkillContext } from './skill.types';
 
 const slotSchema = z.object({
-  queryType: z.enum(['ACTIVE_JOBS', 'JOB_STATUS', 'OVERDUE_JOBS']).optional(),
+  queryType: z.enum(['ACTIVE_JOBS', 'JOB_STATUS', 'OVERDUE_JOBS', 'PROGRESS_REPORT']).optional(),
   workOrderNumber: z.string().optional(),
 });
 
 export interface ResolvedWorkOrderQuery {
-  queryType: 'ACTIVE_JOBS' | 'JOB_STATUS' | 'OVERDUE_JOBS';
+  queryType:
+    | 'ACTIVE_JOBS'
+    | 'JOB_STATUS'
+    | 'OVERDUE_JOBS'
+    | 'PROGRESS_REPORT';
   workOrderNumber?: string;
 }
 
@@ -24,12 +28,13 @@ export class WorkOrderQuerySkill implements ChannelSkill<ResolvedWorkOrderQuery>
   readonly name = CHANNEL_SKILLS.WORK_ORDER_QUERY;
   readonly isMutating = false;
   readonly description =
-    'Query the production floor status: ask what machines or jobs are currently running, check the status of a specific work order, or list delayed jobs.';
+    'Query the production floor status: ask what machines or jobs are currently running, check the status of a specific work order, list delayed jobs, or get a progress report on every job with what staff last said.';
   readonly examples = [
     'what is running right now?',
     'show floor status',
     'status of WO-2026-0003',
     'any jobs overdue?',
+    'progress report',
   ];
   readonly requiredPermissions = [PERMISSIONS.WORK_ORDER_READ];
   readonly jsonSchema = {
@@ -37,8 +42,9 @@ export class WorkOrderQuerySkill implements ChannelSkill<ResolvedWorkOrderQuery>
     properties: {
       queryType: {
         type: 'string',
-        enum: ['ACTIVE_JOBS', 'JOB_STATUS', 'OVERDUE_JOBS'],
-        description: 'Type of production query',
+        enum: ['ACTIVE_JOBS', 'JOB_STATUS', 'OVERDUE_JOBS', 'PROGRESS_REPORT'],
+        description:
+          'Type of production query. PROGRESS_REPORT covers all jobs: health, progress and the latest staff updates.',
       },
       workOrderNumber: {
         type: 'string',
@@ -48,9 +54,12 @@ export class WorkOrderQuerySkill implements ChannelSkill<ResolvedWorkOrderQuery>
     additionalProperties: false,
   };
   readonly slotSchema = slotSchema;
-  readonly promptVersion = 'wo-query/1';
+  readonly promptVersion = 'wo-query/2';
 
-  constructor(private readonly production: ProductionService) {}
+  constructor(
+    private readonly production: ProductionService,
+    private readonly progressReport?: (orgId: string) => Promise<string>,
+  ) {}
 
   async resolve(
     slots: Record<string, unknown>,
@@ -91,6 +100,8 @@ export class WorkOrderQuerySkill implements ChannelSkill<ResolvedWorkOrderQuery>
       return `Check status of ${value.workOrderNumber}?`;
     if (value.queryType === 'OVERDUE_JOBS')
       return `List overdue production jobs?`;
+    if (value.queryType === 'PROGRESS_REPORT')
+      return `Get the progress report?`;
     return `Check active jobs on the floor?`;
   }
 
@@ -98,6 +109,10 @@ export class WorkOrderQuerySkill implements ChannelSkill<ResolvedWorkOrderQuery>
     value: ResolvedWorkOrderQuery,
     ctx: SkillContext,
   ): Promise<SkillOutcome> {
+    if (value.queryType === 'PROGRESS_REPORT' && this.progressReport) {
+      return { reply: await this.progressReport(ctx.organizationId) };
+    }
+
     const jobs = await this.production.list(
       ctx.organizationId,
       {} as WorkOrderQueryPayload,

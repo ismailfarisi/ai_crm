@@ -93,6 +93,13 @@ export const AI_MODEL_FEATURES = [
     ],
   },
   {
+    key: 'job_follow_ups',
+    label: 'Production follow-ups',
+    description:
+      'Deciding when to ask staff about a job, and reading what they reply.',
+    features: ['production.follow_up_plan', 'production.follow_up_reply'],
+  },
+  {
     key: 'bill_capture',
     label: 'Supplier invoice reading',
     description: 'Reading a supplier invoice photo or PDF into a draft bill.',

@@ -1,4 +1,6 @@
 import type { EntityManager } from 'typeorm';
+import { effectivePreferences } from './approval-notice.logic';
+import { NotificationPreference } from './entities/notification-preference.entity';
 
 /**
  * Active users of `tenantId` who hold *every* one of `permissions` through
@@ -85,4 +87,21 @@ export async function itemStillPending(
   if (!query) return false;
   const rows: unknown[] = await manager.query(query, [itemId, tenantId]);
   return rows.length > 0;
+}
+
+/** Someone's notification choices: their own, else the organisation's. */
+export async function notificationPreferencesOf(
+  manager: Pick<EntityManager, 'createQueryBuilder'>,
+  tenantId: string,
+  userId: string,
+) {
+  const rows = await manager
+    .createQueryBuilder(NotificationPreference, 'p')
+    .where('p.tenant_id = :tenantId', { tenantId })
+    .andWhere('(p.user_id = :userId OR p.user_id IS NULL)', { userId })
+    .getMany();
+  return effectivePreferences(
+    rows.find((r) => r.userId === userId),
+    rows.find((r) => r.userId === null),
+  );
 }

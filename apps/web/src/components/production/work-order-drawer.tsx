@@ -29,6 +29,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
 import { EmptyState } from '@/components/ui/primitives';
 import { COLUMN_COLOR_MAP } from './column-modal';
+import { AssigneePicker } from './assignee-picker';
 import { WO_STATUS_LABELS } from './production-board';
 import { WorkOrderLabourPanel } from './work-order-labour-panel';
 import { CompleteButtons, CompletionChecks, scrappedPieces, shortfallFor } from './complete-actions';
@@ -271,6 +272,8 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
               />
             ) : (
               <>
+                <AssigneePicker wo={wo} />
+
                 {/* Operations Tracker */}
                 <section aria-labelledby="drawer-ops-title">
                   <div className="flex items-center justify-between mb-3">
@@ -324,6 +327,10 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
                               </p>
                               <p className="text-xs text-ink-subtle">of {fmtMinutes(estimate)}</p>
                             </div>
+                          </div>
+
+                          <div className="mt-3">
+                            <AssigneePicker wo={wo} op={op} />
                           </div>
 
                           {/* Action buttons on floor */}

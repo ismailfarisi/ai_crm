@@ -3,7 +3,10 @@ import { StaffNoticeService } from './staff-notice.service';
 import { approvalRecipients } from './approval-recipients';
 import { effectivePreferences, quietUntil } from './approval-notice.logic';
 
-jest.mock('./approval-recipients', () => ({ approvalRecipients: jest.fn() }));
+jest.mock('./approval-recipients', () => ({
+  ...jest.requireActual<object>('./approval-recipients'),
+  approvalRecipients: jest.fn(),
+}));
 jest.mock('./approval-notice.logic', () => ({
   effectivePreferences: jest.fn(),
   quietUntil: jest.fn(),

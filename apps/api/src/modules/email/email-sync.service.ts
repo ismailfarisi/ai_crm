@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Like, Repository } from 'typeorm';
+import { notSuspended } from '@/modules/organizations/suspension';
 import { TenantContextService } from '@/common/context/tenant-context.service';
 import {
   EmailAccount,
@@ -60,6 +61,7 @@ export class EmailSyncService {
         this.accounts.find({
           where: {
             syncStatus: In([EmailSyncStatus.ACTIVE, EmailSyncStatus.ERROR]),
+            tenantId: notSuspended(),
           },
         }),
       );

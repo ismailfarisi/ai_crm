@@ -58,6 +58,10 @@ export class WorkOrder extends BaseEntity {
   @Column({ type: 'text' })
   description: string;
 
+  /** Asked first about the job. A step may name someone else. */
+  @Column({ name: 'assignee_id', type: 'uuid', nullable: true })
+  assigneeId: string | null;
+
   @Column({ name: 'template_id', type: 'uuid', nullable: true })
   templateId: string | null;
 
@@ -229,6 +233,10 @@ export class WorkOrderOperation extends BaseEntity {
 
   @Column({ name: 'operator_id', type: 'uuid', nullable: true })
   operatorId: string | null;
+
+  /** Null: whoever has the job (`WorkOrder.assigneeId`). */
+  @Column({ name: 'assignee_id', type: 'uuid', nullable: true })
+  assigneeId: string | null;
 
   @Column({ name: 'started_at', type: 'timestamptz', nullable: true })
   startedAt: Date | null;

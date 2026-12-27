@@ -5,16 +5,18 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { type EntityManager, IsNull, Repository } from 'typeorm';
 import { createHash, randomBytes } from 'node:crypto';
 import type {
   InvitationDto,
   InviteUserInput,
+  OwnerInvitePayload,
   ResentInvitationDto,
 } from '@saas/shared';
 import type { AppConfig } from '@/config/configuration';
 import { MailService } from '@/modules/mail/mail.service';
 import { Organization } from '@/modules/organizations/entities/organization.entity';
+import { COMPANY_SUSPENDED } from '@/modules/organizations/suspension';
 import type { Role } from '@/modules/rbac/entities/role.entity';
 import { RbacService } from '@/modules/rbac/rbac.service';
 import {
@@ -164,6 +166,61 @@ export class InvitationsService {
     return { ...this.toDto(invitation), acceptUrl };
   }
 
+  /**
+   * Invites the first owner of a company a platform admin set up. There is
+   * nobody in the company to grant the role, so the usual grant check has no
+   * one to compare against; the caller has made sure of that. Replaces any
+   * earlier invite, whose link stops working.
+   */
+  async inviteFirstOwner(
+    organization: Pick<Organization, 'id' | 'name'>,
+    ownerRole: Pick<Role, 'id'>,
+    inviter: { id: string; firstName: string; lastName: string },
+    input: OwnerInvitePayload,
+    manager: EntityManager,
+  ): Promise<{
+    acceptUrl: string;
+    expiresAt: Date;
+    send: () => Promise<void>;
+  }> {
+    const repo = manager.getRepository(Invitation);
+    await repo.delete({ tenantId: organization.id, acceptedAt: IsNull() });
+    const rawToken = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+    await repo.save(
+      repo.create({
+        tenantId: organization.id,
+        email: input.email,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        roleIds: [ownerRole.id],
+        teamId: null,
+        tokenHash: this.hash(rawToken),
+        expiresAt,
+        invitedById: inviter.id,
+      }),
+    );
+    const acceptUrl = this.acceptUrl(rawToken);
+    return {
+      acceptUrl,
+      expiresAt,
+      // Sent by the caller once its transaction has committed.
+      send: () =>
+        this.mail.sendInvite({
+          to: input.email,
+          organizationName: organization.name,
+          inviterName: `${inviter.firstName} ${inviter.lastName}`.trim(),
+          acceptUrl,
+          expiresAt,
+        }),
+    };
+  }
+
+  /** Whether an invite really leaves the building, or is only logged. */
+  get mailIsLive(): boolean {
+    return this.mail.name !== 'console';
+  }
+
   async listPending(organizationId: string): Promise<InvitationDto[]> {
     const invites = await this.invitations.find({
       where: { tenantId: organizationId, acceptedAt: IsNull() },
@@ -193,6 +250,7 @@ export class InvitationsService {
     return this.tenantContext.runAsSystem(async () => {
       const invitation = await this.invitations.findOne({
         where: { tokenHash: this.hash(rawToken), acceptedAt: IsNull() },
+        relations: { organization: true },
       });
 
       if (!invitation) {
@@ -200,6 +258,9 @@ export class InvitationsService {
       }
       if (invitation.expiresAt.getTime() <= Date.now()) {
         throw new BadRequestException('This invite has expired');
+      }
+      if (invitation.organization?.suspendedAt) {
+        throw new BadRequestException(COMPANY_SUSPENDED);
       }
       if (await this.users.emailExists(invitation.email)) {
         throw new BadRequestException(
@@ -232,7 +293,11 @@ export class InvitationsService {
     invitationId: string,
   ): Promise<Invitation> {
     const invitation = await this.invitations.findOne({
-      where: { id: invitationId, tenantId: organizationId, acceptedAt: IsNull() },
+      where: {
+        id: invitationId,
+        tenantId: organizationId,
+        acceptedAt: IsNull(),
+      },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found');

@@ -7,9 +7,11 @@ import type { AppConfig } from '@/config/configuration';
 import { ChannelsService } from '../channels/channels.service';
 import { ChannelProviderType } from '../channels/entities/channel-config.entity';
 import { NOTICE_PROMPT_SLOT } from '../channels/services/approval-reply.service';
-import { NotificationPreference } from './entities/notification-preference.entity';
-import { approvalRecipients } from './approval-recipients';
-import { effectivePreferences, quietUntil } from './approval-notice.logic';
+import {
+  approvalRecipients,
+  notificationPreferencesOf,
+} from './approval-recipients';
+import { quietUntil } from './approval-notice.logic';
 
 /** Chats that can carry a staff notice; email channels are customer-facing. */
 const CHAT_PROVIDERS = [
@@ -113,7 +115,11 @@ export class StaffNoticeService {
     notice: StaffNotice,
     prompt?: StaffNoticePrompt,
   ): Promise<boolean> {
-    const prefs = await this.preferencesFor(tenantId, userId);
+    const prefs = await notificationPreferencesOf(
+      this.dataSource.manager,
+      tenantId,
+      userId,
+    );
     if (!prefs.approvalChannels.includes('CHAT')) return false;
     if (quietUntil(prefs, new Date())) return false;
 
@@ -187,18 +193,6 @@ export class StaffNoticeService {
       ],
     );
     return true;
-  }
-
-  private async preferencesFor(tenantId: string, userId: string) {
-    const rows = await this.dataSource.manager
-      .createQueryBuilder(NotificationPreference, 'p')
-      .where('p.tenant_id = :tenantId', { tenantId })
-      .andWhere('(p.user_id = :userId OR p.user_id IS NULL)', { userId })
-      .getMany();
-    return effectivePreferences(
-      rows.find((r) => r.userId === userId),
-      rows.find((r) => r.userId === null),
-    );
   }
 
   private absolute(link: string | null): string | null {

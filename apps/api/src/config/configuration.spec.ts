@@ -12,16 +12,6 @@ describe('validateEnv', () => {
     expect(() => validateEnv(base)).not.toThrow();
   });
 
-  it('rejects an invalid production check-in window', () => {
-    expect(() =>
-      validateEnv({
-        ...base,
-        PRODUCTION_CHECK_IN_START_HOUR_UTC: '19',
-        PRODUCTION_CHECK_IN_END_HOUR_UTC: '7',
-      }),
-    ).toThrow(/PRODUCTION_CHECK_IN_END_HOUR_UTC must be later/);
-  });
-
   it('fails when secrets are too short', () => {
     expect(() => validateEnv({ ...base, JWT_ACCESS_SECRET: 'short' })).toThrow(
       /JWT_ACCESS_SECRET must be at least 32 characters/,
@@ -32,6 +22,7 @@ describe('validateEnv', () => {
     const production = {
       ...base,
       NODE_ENV: 'production',
+      APP_SECRET: 'c'.repeat(48),
       JWT_ACCESS_SECRET: 'dev_only_access_secret_change_me_at_least_32_chars',
       JWT_REFRESH_SECRET: 'dev_only_refresh_secret_change_me_at_least_32_chars',
       DB_PASSWORD: 'crm_dev_password',
@@ -45,6 +36,7 @@ describe('validateEnv', () => {
     const production = {
       ...base,
       NODE_ENV: 'production',
+      APP_SECRET: 'c'.repeat(48),
       JWT_ACCESS_SECRET: 'a'.repeat(32),
       JWT_REFRESH_SECRET: 'b'.repeat(32),
       DB_PASSWORD: 'crm_dev_password',
@@ -56,12 +48,28 @@ describe('validateEnv', () => {
     const production = {
       ...base,
       NODE_ENV: 'production',
+      APP_SECRET: 'c'.repeat(48),
       JWT_ACCESS_SECRET: 'a'.repeat(48),
       JWT_REFRESH_SECRET: 'b'.repeat(48),
       DB_PASSWORD: 'a-real-production-password',
     };
     expect(() => validateEnv(production)).not.toThrow();
   });
+
+  it.each([undefined, '', 'default-secret-key-at-least-32-chars-long!'])(
+    'refuses to start in production with APP_SECRET %p',
+    (APP_SECRET) => {
+      expect(() =>
+        validateEnv({
+          ...base,
+          NODE_ENV: 'production',
+          DB_PASSWORD: 'a-real-production-password',
+          APP_SECRET,
+        }),
+      ).toThrow(/APP_SECRET must be set/);
+      expect(() => validateEnv({ ...base, APP_SECRET })).not.toThrow();
+    },
+  );
 
   it('rejects sameSite=none without secure cookies', () => {
     expect(() =>

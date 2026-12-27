@@ -168,7 +168,11 @@ export class AiChasersService implements ChaserSender {
   })
   async sweep(now: Date = new Date()): Promise<number> {
     const organizations = await this.tenantContext.runAsSystem(() =>
-      this.organizations.find({ select: { id: true }, order: { id: 'ASC' } }),
+      this.organizations.find({
+        select: { id: true },
+        where: { suspendedAt: IsNull() },
+        order: { id: 'ASC' },
+      }),
     );
     let drafted = 0;
     for (const { id } of organizations) {

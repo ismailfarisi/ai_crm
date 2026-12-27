@@ -38,6 +38,7 @@ import { OverheadsModule } from '@/modules/overheads/overheads.module';
 import { PayrollModule } from '@/modules/payroll/payroll.module';
 import { JobCostingModule } from '@/modules/job-costing/job-costing.module';
 import { RfqInboxModule } from '@/modules/rfq-inbox/rfq-inbox.module';
+import { PlatformModule } from '@/modules/platform/platform.module';
 import { AiChasersModule } from '@/modules/ai-chasers/ai-chasers.module';
 
 /**
@@ -101,6 +102,8 @@ export const FEATURE_MODULES = [
   RfqInboxModule,
   // AI follow-ups for quotes and overdue invoices; runs on @Cron, so API process only.
   AiChasersModule,
+  // The people running Kerf managing the companies that use it.
+  PlatformModule,
 ];
 
 /**
