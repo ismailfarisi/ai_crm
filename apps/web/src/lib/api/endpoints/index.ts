@@ -21,6 +21,7 @@ import { payablesEndpoints, payablesKeys } from './payables';
 import { ordersEndpoints, ordersKeys } from './orders';
 import { productionEndpoints, productionKeys } from './production';
 import { creditsEndpoints, creditsKeys } from './credits';
+import { eInvoicesEndpoints, eInvoicesKeys } from './e-invoices';
 import { platformEndpoints, platformKeys } from './platform';
 import { documentTemplatesEndpoints, documentTemplatesKeys } from './document-templates';
 import { savedViewsEndpoints, savedViewsKeys } from './saved-views';
@@ -48,6 +49,7 @@ export * from './payables';
 export * from './orders';
 export * from './production';
 export * from './credits';
+export * from './e-invoices';
 export * from './platform';
 export * from './document-templates';
 export * from './saved-views';
@@ -76,6 +78,7 @@ export const api = {
   ...ordersEndpoints,
   ...productionEndpoints,
   ...creditsEndpoints,
+  ...eInvoicesEndpoints,
   ...platformEndpoints,
   ...documentTemplatesEndpoints,
   ...savedViewsEndpoints,
@@ -105,6 +108,7 @@ export const queryKeys = {
   ...ordersKeys,
   ...productionKeys,
   ...creditsKeys,
+  ...eInvoicesKeys,
   ...platformKeys,
   ...documentTemplatesKeys,
   ...savedViewsKeys,

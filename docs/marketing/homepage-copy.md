@@ -285,8 +285,8 @@ happens next month — through restarts, updates and holidays.
 - **AED and every other currency** — quote in USD, buy in EUR, report in AED
 - **WhatsApp-first** — the way your customers and your floor already talk
 - **UAE data residency** — **[ROADMAP — confirm hosting region before launch]**
-- **E-invoicing ready** — **[ROADMAP — do not publish until the Peppol
-  integration ships]**
+- **E-invoicing ready** — **[ROADMAP — Kerf makes the PINT AE file, but does
+  not send it. Do not publish until a service provider is connected]**
 - **Arabic** — **[ROADMAP — show "coming soon" only]**
 
 ---

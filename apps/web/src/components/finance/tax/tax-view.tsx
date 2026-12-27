@@ -22,6 +22,7 @@ import { PageHeader } from '@/components/ui/primitives';
 import { useOrganization } from '@/hooks/use-organization';
 import { FinanceNav } from '../finance-nav';
 import { VatSettingsCard } from './vat-settings-card';
+import { EInvoicingCard } from '@/components/e-invoices/e-invoicing-card';
 import { VatReturnCard } from './vat-return-card';
 import { currentTaxRange, type TaxRange } from './vat-period';
 import { describeTreatmentChange } from './vat-boxes';
@@ -103,6 +104,7 @@ export function TaxView({ initialRange }: { initialRange?: TaxRange } = {}) {
       <FinanceNav />
 
       {orgIsUae && <VatSettingsCard />}
+      {orgIsUae && <EInvoicingCard />}
 
       <section aria-labelledby="report-heading" className="rounded-2xl border border-border bg-surface">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-4 py-3">

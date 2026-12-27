@@ -18,6 +18,7 @@ import { OrganizationsModule } from '@/modules/organizations/organizations.modul
 import { PayablesModule } from '@/modules/payables/payables.module';
 import { ProductionModule } from '@/modules/production/production.module';
 import { TaxModule } from '@/modules/tax/tax.module';
+import { EInvoicingModule } from '@/modules/einvoicing/e-invoicing.module';
 import { CreditsModule } from '@/modules/credits/credits.module';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { ApprovalNotificationsModule } from '@/modules/approval-notifications/approval-notifications.module';
@@ -84,6 +85,7 @@ export const FEATURE_MODULES = [
   ProductionModule,
   TaxModule,
   CreditsModule,
+  EInvoicingModule,
   NotificationsModule,
   // Delivers approval notices from the outbox: API process only.
   ApprovalNotificationsModule,

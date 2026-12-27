@@ -1,4 +1,5 @@
 import type { Permission } from '../rbac/permissions';
+import type { LegalIdType } from '../einvoicing/pint-ae';
 import type { Emirate, VatStatus } from '../tax/uae';
 import type { ContactSource, ContactStatus } from '../schemas/contact';
 import type { DocumentLanguage } from '../templates/document-language';
@@ -138,6 +139,10 @@ export interface CustomerDto {
   taxId: string | null;
   emirate: Emirate | null;
   vatStatus: VatStatus;
+  /** What the customer is registered as, and who says so; for UAE e-invoices. */
+  legalIdType: LegalIdType | null;
+  legalId: string | null;
+  legalIdAuthority: string | null;
   currency: string | null;
   paymentTermsDays: number | null;
   /** Null: documents use the template's language. */

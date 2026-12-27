@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { documentLanguageSchema } from '../templates/document-language';
+import { LEGAL_ID_TYPES } from '../einvoicing/pint-ae';
 import { countryCodeField } from './country';
 import { applyUaeParty, emirateField, vatStatusField } from './vat';
 
@@ -15,6 +16,11 @@ const optionalText = (max: number) =>
     .max(max)
     .nullish()
     .transform((v) => (v == null || v === '' ? null : v));
+
+const legalIdTypeField = z
+  .enum(LEGAL_ID_TYPES)
+  .nullish()
+  .transform((v) => v ?? null);
 
 /** ISO 4217 currency code, uppercased and blank-normalised. */
 const currency = z
@@ -59,6 +65,9 @@ export const createCustomerSchema = z
   taxId: optionalText(40),
   emirate: emirateField,
   vatStatus: vatStatusField,
+  legalIdType: legalIdTypeField.optional(),
+  legalId: optionalText(60).optional(),
+  legalIdAuthority: optionalText(120).optional(),
   // Left empty, the API uses the organisation's own currency, not USD.
   currency,
   paymentTermsDays: paymentTermsDays.default(30),
@@ -98,6 +107,9 @@ export const updateCustomerSchema = z
   taxId: optionalText(40).optional(),
   emirate: emirateField.optional(),
   vatStatus: vatStatusField.optional(),
+  legalIdType: legalIdTypeField.optional(),
+  legalId: optionalText(60).optional(),
+  legalIdAuthority: optionalText(120).optional(),
   currency: currency.optional(),
   paymentTermsDays: paymentTermsDays.optional(),
   documentLanguage: documentLanguageSchema.nullish().optional(),

@@ -2,7 +2,7 @@ import type { CustomerMemoryInput } from '@saas/shared';
 import type { DocumentLanguage } from '@saas/shared';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { TenantSoftDeletableEntity } from '@/common/entities/base.entity';
-import type { Emirate, VatStatus } from '@saas/shared';
+import type { Emirate, LegalIdType, VatStatus } from '@saas/shared';
 import { Organization } from '@/modules/organizations/entities/organization.entity';
 
 /**
@@ -68,6 +68,18 @@ export class Customer extends TenantSoftDeletableEntity {
   /** CHECK in the migration. */
   @Column({ type: 'varchar', length: 16, default: 'NOT_REGISTERED' })
   vatStatus: VatStatus;
+
+  /** What the customer is registered as; a UAE e-invoice must state it. CHECK in the migration. */
+  @Column({ type: 'varchar', length: 3, nullable: true })
+  legalIdType: LegalIdType | null;
+
+  /** Trade licence or other registration number. */
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  legalId: string | null;
+
+  /** Who issued it; for a passport, the country code. */
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  legalIdAuthority: string | null;
 
   /** ISO 4217 code; null until the first invoice is raised against this customer. */
   @Column({ type: 'char', length: 3, nullable: true })

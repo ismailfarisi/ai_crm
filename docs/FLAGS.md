@@ -215,19 +215,37 @@ an allocation that read the old year but reaches the row after the first
 number of the new one carries on the new year's count, rather than restarting
 it or going back a year.
 
-### UAE e-invoicing is not built — open
+### UAE e-invoices are made and tracked, not sent — open
 
 UAE e-invoicing (Ministerial Decisions 243 and 244 of 2025) makes
 businesses send invoices and credit notes as structured XML through an
 Accredited Service Provider (ASP), which reports them to the FTA. Businesses
 with annual revenue of AED 50 million or more go live on 1 January 2027;
 smaller ones appoint an ASP by 31 March 2027 and go live on 1 July 2027.
-B2C is excluded for now. Much of the data an e-invoice needs (seller and buyer TRN,
-emirate, VAT breakdown, credit notes against invoices) is captured, but
-nothing yet turns an invoice into the ASP's format or sends it. Closing this
-means choosing an ASP, mapping invoices and credit notes to its format
-(PINT AE UBL, or its own API) and storing the clearance status on each
-document.
+B2C is excluded for now.
+
+Kerf makes the PINT AE file (`packages/shared/src/einvoicing/pint-ae.ts`),
+lists what is missing, keeps the file, and records what the provider said
+(`modules/einvoicing`). A person uploads the file. What is left is choosing an
+ASP and calling its API: that code moves the same statuses.
+
+Its output was checked against the UBL 2.1 schemas and Peppol's published
+Schematron (302 rules), with 23 kinds of document, on 27 December 2026. That
+check is not in CI: it needs an XSLT 2 engine and Peppol's files. Repeat it when
+the generator or the PINT AE version changes. No ASP has received a file yet.
+
+Known limits, each reported to the user rather than guessed:
+
+- Exempt and reverse-charge sales, the profit margin scheme, deemed supplies,
+  free zone, agent and self-billing flags are not made. The two that Kerf has VAT
+  codes for are refused by name. **The free zone flag is not detected**, so a
+  supply in a free trade zone goes out without it.
+- The means of payment is always "not defined"; bank details stay on the PDF.
+- A unit of Kerf's own ("bundles") goes out as "piece".
+- Abroad, the city stands in for the region, which the format requires.
+- A UAE customer with no TRN is reported to the FTA but not delivered to.
+- An invoice whose e-invoice is out cannot be voided, or replaced, which voids
+  it. It has to be credited.
 
 ### exceljs pulls in an old unzipper — open, not reachable
 

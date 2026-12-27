@@ -25,6 +25,7 @@ import { payrollEndpoints, payrollKeys } from './payroll';
 import { timesheetsEndpoints, timesheetsKeys } from './timesheets';
 import { booksEndpoints, booksKeys } from './books';
 import { emailEndpoints, emailKeys } from './email';
+import { eInvoicesEndpoints, eInvoicesKeys } from './e-invoices';
 import { adminEndpoints, adminKeys } from './admin';
 
 /**
@@ -65,6 +66,7 @@ const SLICES = [
   ['books', booksEndpoints, booksKeys],
   ['email', emailEndpoints, emailKeys],
   ['admin', adminEndpoints, adminKeys],
+  ['eInvoices', eInvoicesEndpoints, eInvoicesKeys],
 ] as const;
 
 const API_SECTIONS = [
@@ -72,7 +74,7 @@ const API_SECTIONS = [
   'quotes', 'catalog', 'invoices', 'channels', 'channelAgents', 'aiAgents', 'intentAgentConfig',
   'automations', 'finance', 'expenses', 'ai', 'suppliers',
   'purchaseOrders', 'purchasePolicy', 'inventory', 'goodsReceipts', 'bills',
-  'salesOrders', 'quoteAcceptance', 'jobFollowUps', 'workOrders', 'board', 'creditNotes', 'deliveryNotes', 'tax',
+  'salesOrders', 'quoteAcceptance', 'jobFollowUps', 'workOrders', 'board', 'creditNotes', 'deliveryNotes', 'tax', 'eInvoices',
   'notifications', 'billing', 'currencies', 'reports', 'organization', 'branches', 'audit', 'attachments',
   'documentTemplates', 'savedViews', 'customObjects', 'assistant',
   'employees', 'payroll', 'settlements', 'timesheets', 'books', 'email', 'companies',
@@ -101,7 +103,7 @@ const QUERY_KEYS = [
   'bills', 'bill', 'billMatch', 'billPayments', 'billAging', 'billableLines',
   'salesOrders', 'salesOrder', 'salesOrderCosts', 'quoteSalesOrder',
   'jobFollowUps', 'workOrderAssignees', 'workOrders', 'workOrder', 'workOrderVariance', 'boardColumns',
-  'creditNotes', 'creditNoteRefunds', 'deliveryNotes', 'taxCodes', 'uaeVatStatus', 'taxRules', 'taxReport',
+  'creditNotes', 'creditNoteRefunds', 'deliveryNotes', 'taxCodes', 'uaeVatStatus', 'taxRules', 'taxReport', 'eInvoices', 'eInvoiceSettings', 'eInvoiceDocument',
   'notifications', 'billingPlans', 'subscription', 'currencySettings', 'fxRates', 'financialReport',
   'organization', 'branches', 'audit', 'auditForSubject', 'attachments',
   'documentTemplates', 'documentTemplate', 'resolveTemplate',

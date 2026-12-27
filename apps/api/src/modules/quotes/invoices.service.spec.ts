@@ -14,6 +14,7 @@ import { DocumentTemplatesService } from '../document-templates/document-templat
 import { DocumentPdfRendererService } from '../document-templates/document-pdf-renderer.service';
 
 describe('InvoicesService', () => {
+  let findEInvoice: jest.Mock;
   let service: InvoicesService;
   let invoiceRepo: jest.Mocked<Partial<Repository<Invoice>>>;
   let paymentRepo: jest.Mocked<Partial<Repository<InvoicePayment>>>;
@@ -123,6 +124,8 @@ describe('InvoicesService', () => {
       handleCrmEvent: jest.fn().mockResolvedValue([]),
     };
 
+    findEInvoice = jest.fn().mockResolvedValue(null);
+
     // The service works inside a transaction; route its repositories back to
     // the fakes above, looked up lazily because tests replace them per case.
     const manager = {
@@ -150,6 +153,7 @@ describe('InvoicesService', () => {
         if (entity.name === 'JournalEntry') {
           return { findOne: jest.fn().mockResolvedValue(null) };
         }
+        if (entity.name === 'EInvoice') return { findOne: findEInvoice };
         return { update: jest.fn() };
       },
     };
@@ -352,6 +356,19 @@ describe('InvoicesService', () => {
   });
 
   describe('voidInvoice', () => {
+    it.each(['SENT', 'ACCEPTED'])(
+      'refuses once its e-invoice is %s: only a credit note undoes it',
+      async (status) => {
+        invoiceRepo.findOne = jest.fn().mockResolvedValue(baseInvoice());
+        findEInvoice.mockResolvedValue({ status });
+
+        await expect(
+          service.voidInvoice(tenantId, invoiceId, {}, 'user-1'),
+        ).rejects.toThrow(/credit note/);
+        expect(invoiceRepo.save).not.toHaveBeenCalled();
+      },
+    );
+
     it('reverses every recorded payment and cancels the invoice', async () => {
       invoiceRepo.findOne = jest.fn().mockResolvedValue({
         ...baseInvoice(),
