@@ -176,7 +176,11 @@ describe('OpenRouter support', () => {
     it('turns thinking off only where the model allows it', async () => {
       const model = (id: string, mandatory: boolean) => ({
         id,
-        supported_parameters: ['reasoning', 'response_format', 'structured_outputs'],
+        supported_parameters: [
+          'reasoning',
+          'response_format',
+          'structured_outputs',
+        ],
         reasoning: { mandatory },
       });
       setOpenRouterCatalog([model('a/free', false), model('a/must', true)]);

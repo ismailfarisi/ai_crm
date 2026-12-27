@@ -11,12 +11,10 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import {
-  addCalendarDays,
   DEFAULT_WORK_WEEK,
   documentDay,
   elapsedMinutes,
   DOCUMENT_TIME_ZONE,
-  isWorkingDay,
   nextWorkingTime,
   oneWorkingDayLater,
   PERMISSIONS,

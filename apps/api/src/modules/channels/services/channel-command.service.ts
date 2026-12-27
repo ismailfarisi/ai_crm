@@ -709,11 +709,7 @@ export class ChannelCommandService {
 
     if (NEGATIVE_REPLIES.has(normalized)) {
       await this.close(conversation, 'CANCELLED');
-      return this.thenNext(
-        conversation,
-        ctx,
-        'Cancelled — no changes made.',
-      );
+      return this.thenNext(conversation, ctx, 'Cancelled — no changes made.');
     }
     if (!AFFIRMATIVE_REPLIES.has(normalized)) {
       return this.reply(
@@ -840,7 +836,8 @@ export class ChannelCommandService {
     ctx: SkillContext,
     said: string,
   ): Promise<ChannelCommandResult> {
-    const queue = done.slots[QUEUE_KEY] as Record<string, unknown>[] | undefined;
+    const queue = done.slots[QUEUE_KEY] as
+      Record<string, unknown>[] | undefined;
     const skill = this.registry
       .permittedFor(ctx.permissions, 'channel')
       .find((s) => s.name === done.skillName);
@@ -869,11 +866,7 @@ export class ChannelCommandService {
   ): Promise<ChannelCommandResult> {
     if (NEGATIVE_REPLIES.has(ctx.message.toLowerCase())) {
       await this.close(conversation, 'CANCELLED');
-      return this.thenNext(
-        conversation,
-        ctx,
-        'Cancelled — no changes made.',
-      );
+      return this.thenNext(conversation, ctx, 'Cancelled — no changes made.');
     }
 
     const skill = this.registry.byName(conversation.skillName);

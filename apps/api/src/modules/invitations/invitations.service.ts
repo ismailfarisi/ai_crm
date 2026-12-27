@@ -178,7 +178,11 @@ export class InvitationsService {
     inviter: { id: string; firstName: string; lastName: string },
     input: OwnerInvitePayload,
     manager: EntityManager,
-  ): Promise<{ acceptUrl: string; expiresAt: Date; send: () => Promise<void> }> {
+  ): Promise<{
+    acceptUrl: string;
+    expiresAt: Date;
+    send: () => Promise<void>;
+  }> {
     const repo = manager.getRepository(Invitation);
     await repo.delete({ tenantId: organization.id, acceptedAt: IsNull() });
     const rawToken = randomBytes(32).toString('hex');
@@ -289,7 +293,11 @@ export class InvitationsService {
     invitationId: string,
   ): Promise<Invitation> {
     const invitation = await this.invitations.findOne({
-      where: { id: invitationId, tenantId: organizationId, acceptedAt: IsNull() },
+      where: {
+        id: invitationId,
+        tenantId: organizationId,
+        acceptedAt: IsNull(),
+      },
     });
     if (!invitation) {
       throw new NotFoundException('Invitation not found');

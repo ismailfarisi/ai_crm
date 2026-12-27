@@ -1,5 +1,4 @@
 import { DEFAULT_WORK_WEEK } from '@saas/shared';
-import type { AiService } from '../../ai/ai.service';
 import {
   AnswerProblem,
   generateChecked,
@@ -37,7 +36,7 @@ describe('reading a reply', () => {
   const { check, options } = replyRequest(ASKED.one, 'Friday!', NOW);
 
   it('gives the model days, not sums', () => {
-    const prompt = String(options.messages[0].content);
+    const prompt = options.messages[0].content as string;
     expect(prompt).toContain('Sunday 2026-12-27 (today)');
     expect(prompt).toContain('"due": "Monday 2026-12-28 (tomorrow)"');
   });
@@ -135,7 +134,7 @@ describe('planning', () => {
   });
 
   it('works the times out first', () => {
-    expect(String(options.messages[0].content)).toContain(
+    expect(options.messages[0].content as string).toContain(
       '150 of about 120 minutes used, 30 minutes over its usual time',
     );
   });
@@ -170,7 +169,7 @@ describe('generateChecked', () => {
   };
   const run = (generateStructured: jest.Mock, check: (d: unknown) => unknown) =>
     generateChecked(
-      { generateStructured } as unknown as AiService,
+      { generateStructured },
       'f',
       options,
       { organizationId: 'o' },

@@ -54,14 +54,13 @@ describe('Job follow-ups', () => {
     context = app.get(TenantContextService);
     service = app.get(JobFollowUpService);
     jest.spyOn(app.get(AiService), 'isConfigured').mockResolvedValue(true);
-    jest.spyOn(app.get(AiService), 'generateStructured').mockImplementation(
-      async (feature, options) =>
-        ({
-          data: await ai(feature, String(options.messages[0].content)),
-          model: 'fake',
-          usage: { inputTokens: 0, outputTokens: 0 },
-        }) as never,
-    );
+    jest
+      .spyOn(app.get(AiService), 'generateStructured')
+      .mockImplementation(async (feature, options) => ({
+        data: await ai(feature, options.messages[0].content),
+        model: 'fake',
+        usage: { inputTokens: 0, outputTokens: 0 },
+      }));
   }, 60_000);
 
   afterAll(async () => {
