@@ -9,6 +9,7 @@ import { EmployeeAdvance } from './entities/employee-advance.entity';
 import { PayrollRun, PayrollRunLine } from './entities/payroll-run.entity';
 import { GratuityLedgerEntry } from './entities/gratuity-ledger-entry.entity';
 import { PayrollSettings } from './entities/payroll-settings.entity';
+import { TimesheetEntry } from '../job-costing/entities/timesheet-entry.entity';
 import { LeaveRecord } from './entities/leave-record.entity';
 import { LeaveLedgerEntry } from './entities/leave-ledger-entry.entity';
 import { Settlement } from './entities/settlement.entity';
@@ -144,6 +145,7 @@ function setup() {
     [PayrollRunLine, lines],
     [GratuityLedgerEntry, repo([])],
     [PayrollSettings, repo([])],
+    [TimesheetEntry, repo([])],
     [LeaveRecord, records],
     [LeaveLedgerEntry, repo([])],
     [Settlement, settlements],

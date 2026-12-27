@@ -70,8 +70,17 @@ function toSettingsDefaults(s?: PayrollSettingsDto): PayrollSettingsInput {
     payerRoutingCode: s?.payerRoutingCode ?? '',
     annualLeaveDays: s?.annualLeaveDays ?? 30,
     monthlyStandardHours: s?.monthlyStandardHours ?? 208,
+    weeklyRestDay: s ? s.weeklyRestDay : 0,
   };
 }
+
+const REST_DAYS = [
+  ...['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((label, i) => ({
+    value: String(i),
+    label,
+  })),
+  { value: '', label: 'None' },
+];
 
 function SettingsCard({ settings }: { settings: PayrollSettingsDto }) {
   const canManage = useCan({ permission: PERMISSIONS.PAYROLL_MANAGE });
@@ -162,6 +171,14 @@ function SettingsCard({ settings }: { settings: PayrollSettingsDto }) {
               containerClassName="max-w-xs"
               {...form.register('monthlyStandardHours')}
               error={errors.monthlyStandardHours?.message}
+            />
+            <Select
+              label="Weekly rest day"
+              hint="Timesheet hours on this day are paid as premium overtime; hours past 8 on any other day as overtime"
+              containerClassName="max-w-xs"
+              options={REST_DAYS}
+              {...form.register('weeklyRestDay', { setValueAs: (v) => (v === '' || v == null ? null : Number(v)) })}
+              error={errors.weeklyRestDay?.message}
             />
           </CardBody>
         </Card>

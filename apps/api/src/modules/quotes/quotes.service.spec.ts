@@ -735,6 +735,43 @@ describe('QuotesService', () => {
       });
     });
 
+    describe('checks what the API is sent', () => {
+      const send = (over: Partial<CreateQuotePayload>) =>
+        service.createQuote(tenantId, {
+          title: 'API quote',
+          items: sampleItems,
+          ...over,
+        });
+
+      it('refuses a billing trigger it does not know instead of changing it', async () => {
+        await expect(
+          send({
+            billingSchedule: [
+              {
+                kind: 'FINAL',
+                label: 'Balance',
+                percent: 100,
+                trigger: 'ON_FULFILMENT' as never,
+              },
+            ],
+          }),
+        ).rejects.toThrow(/ON_FULFILMENT/);
+      });
+
+      it('stores "Net 30" as the terms that give an invoice its due date', async () => {
+        await send({ paymentTerms: 'Net 30' });
+        expect(quoteRepo.create.mock.calls.at(-1)[0].paymentTerms).toBe(
+          'net_30',
+        );
+      });
+
+      it('refuses terms that give no due date', async () => {
+        await expect(
+          send({ paymentTerms: 'when we feel like it' }),
+        ).rejects.toThrow(/payment terms/i);
+      });
+    });
+
     describe("the organisation's default billing schedule (F22)", () => {
       it('starts a quote sent without a schedule with the default', async () => {
         costingService.getPolicy.mockResolvedValue({

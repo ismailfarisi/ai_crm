@@ -19,6 +19,8 @@ import {
   PrepaidAmortization,
   PrepaidSchedule,
 } from './entities/prepaid-schedule.entity';
+import { AmortizationStore } from '../overheads/amortization.store';
+import { PrepaidService } from '../overheads/prepaid.service';
 import { PayablesController } from './payables.controller';
 import { PayablesService } from './payables.service';
 import { BillCaptureService } from './bill-capture.service';
@@ -44,7 +46,12 @@ import { BillCaptureService } from './bill-capture.service';
     AiModule,
   ],
   controllers: [PayablesController],
-  providers: [PayablesService, BillCaptureService],
-  exports: [PayablesService, BillCaptureService],
+  providers: [
+    PayablesService,
+    BillCaptureService,
+    PrepaidService,
+    AmortizationStore,
+  ],
+  exports: [PayablesService, BillCaptureService, PrepaidService],
 })
 export class PayablesModule {}

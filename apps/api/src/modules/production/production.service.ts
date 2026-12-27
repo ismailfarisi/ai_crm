@@ -51,6 +51,7 @@ import { LedgerService } from '../finance/ledger.service';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
 import { InventoryService } from '../inventory/inventory.service';
 import { JobCostService } from '../job-costing/job-cost.service';
+import { machineMinutesByOperation } from '../job-costing/machine-time';
 import { lockJobCosting } from '../job-costing/job-costing.lock';
 import { LabourAbsorptionService } from '../job-costing/labour-absorption.service';
 import { TimesheetsService } from '../job-costing/timesheets.service';
@@ -1407,6 +1408,7 @@ export class ProductionService {
       .createQueryBuilder('op')
       .innerJoin(WorkOrder, 'wo', 'wo.id = op.work_order_id')
       .select([
+        'op.id AS "operationId"',
         'wo.id AS "workOrderId"',
         'wo.template_key AS "templateKey"',
         'wo.template_name AS "templateName"',
@@ -1427,6 +1429,15 @@ export class ProductionService {
     if (range.to) qb.andWhere('wo.completed_at < :to', { to: range.to });
 
     const raw = await qb.getRawMany<Record<string, string | number | null>>();
+    // Estimates are machine time: a crew's shared hours count once.
+    const ran = await machineMinutesByOperation(
+      this.dataSource.manager,
+      tenantId,
+      raw.map((r) => ({
+        id: String(r.operationId),
+        actualMinutes: Number(r.actual),
+      })),
+    );
     const rows = rankVariance(
       raw.map((r) => ({
         templateKey: (r.templateKey as string) ?? null,
@@ -1436,7 +1447,7 @@ export class ProductionService {
         workCenterId: String(r.workCenterId),
         workCenterName: String(r.workCenterName),
         estimatedMinutes: Number(r.setup) + Number(r.run),
-        actualMinutes: Number(r.actual),
+        actualMinutes: ran.get(String(r.operationId)) ?? Number(r.actual),
         laborCostPerHour: Number(r.labor),
         machineCostPerHour: Number(r.machine),
       })),

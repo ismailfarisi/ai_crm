@@ -292,6 +292,10 @@ export class PayrollRunLine {
   @Column({ name: 'leave_overridden', type: 'boolean', default: false })
   leaveOverridden: boolean;
 
+  /** Set when someone types overtime on the line; timesheets no longer change it. */
+  @Column({ name: 'overtime_overridden', type: 'boolean', default: false })
+  overtimeOverridden: boolean;
+
   // ─── pension (nationals) ─────────────────────────────────────────────────
   @Column({ name: 'pension_scheme_id', type: 'uuid', nullable: true })
   pensionSchemeId: string | null;

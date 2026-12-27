@@ -169,18 +169,29 @@ export interface PrepaidScheduleDto {
 export interface CashForecastMonthDto {
   month: string; // YYYY-MM
   opening: number;
+  /** Open invoices, on their due dates. */
   inflows: number;
+  /** Accepted orders not invoiced yet, when their invoice is expected to be paid. */
+  ordersIn: number;
   billsOut: number;
   recurringOut: number;
   payrollOut: number;
   /** Pension contributions due to the fund. */
   pensionOut: number;
+  /** Purchase orders placed and not billed yet. */
+  purchaseOrdersOut: number;
+  /** VAT due to the tax authority. */
+  vatOut: number;
   closing: number;
+  /** Quotes with customers now, at full value if they are won. Not in `closing`. */
+  quotesIfWon: number;
 }
 
 export interface CashForecastDto {
   baseCurrency: string;
   months: CashForecastMonthDto[];
+  /** Documents in a currency with no exchange rate, so not in the figures. */
+  unconverted: string[];
 }
 
 export interface JournalEntryDto {

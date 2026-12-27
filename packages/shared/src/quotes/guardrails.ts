@@ -42,7 +42,7 @@ export interface CostingPolicy {
 /** How the shop-wide overhead rate was set, so it can explain itself. */
 export interface ShopOverheadRateInfo {
   /** `BOOKS`: accepted from the suggestion. `TYPED`: entered by hand. `null`: never set. */
-  source: 'BOOKS' | 'TYPED' | null;
+  source: 'BOOKS' | 'TYPED' | 'STARTER' | null;
   setAt: string | null;
   /** The figures behind a rate accepted from the books. */
   basis: OverheadRateBasis | null;

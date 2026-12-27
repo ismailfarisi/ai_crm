@@ -201,6 +201,7 @@ export class PayrollPostingService {
         employees.set(line.id, employee);
         line.isNational = employee.isNational;
         await this.runs.fillLeave(manager, line, employee, run.period);
+        await this.runs.fillOvertime(manager, line, run.period);
         await this.runs.applyPension(manager, line, employee);
         line.flags = await this.runs.flagsFor(
           manager,

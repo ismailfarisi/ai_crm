@@ -31,6 +31,8 @@ import {
 import { PensionRemittance } from '../payroll/entities/pension-remittance.entity';
 import { Settlement } from '../payroll/entities/settlement.entity';
 import { FinanceService } from './finance.service';
+import { ForecastCommitmentsService } from './forecast-commitments.service';
+import { PayrollOutlookService } from './payroll-outlook.service';
 import { LedgerService } from './ledger.service';
 import { ExpensesService } from './expenses.service';
 import { FinanceController } from './finance.controller';
@@ -94,6 +96,8 @@ import { ExpenseReceiptsService } from './expense-receipts.service';
   ],
   providers: [
     FinanceService,
+    ForecastCommitmentsService,
+    PayrollOutlookService,
     ExpensesService,
     ExpenseReceiptsService,
     LedgerService,

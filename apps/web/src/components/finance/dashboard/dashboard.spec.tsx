@@ -235,9 +235,10 @@ describe('CashByAccount', () => {
 describe('CashForecastTable', () => {
   const forecast = {
     baseCurrency: 'AED',
+    unconverted: [] as string[],
     months: [
-      { month: '2026-11', opening: 1000, inflows: 500, billsOut: 200, recurringOut: 100, payrollOut: 3000, pensionOut: 250, closing: 1200 },
-      { month: '2026-12', opening: 1200, inflows: 0, billsOut: 0, recurringOut: 5000, payrollOut: 0, pensionOut: 0, closing: -3800 },
+      { month: '2026-11', opening: 1000, inflows: 500, ordersIn: 3410, billsOut: 200, recurringOut: 100, payrollOut: 3000, pensionOut: 250, purchaseOrdersOut: 120, vatOut: 40, closing: 1200, quotesIfWon: 7700 },
+      { month: '2026-12', opening: 1200, inflows: 0, ordersIn: 0, billsOut: 0, recurringOut: 5000, payrollOut: 0, pensionOut: 0, purchaseOrdersOut: 0, vatOut: 0, closing: -3800, quotesIfWon: 0 },
     ],
   };
 
@@ -253,13 +254,28 @@ describe('CashForecastTable', () => {
     expect(nbsp(dec.textContent!)).toContain('-AED 3,800.00');
   });
 
+  it('shows orders to invoice, purchase orders and VAT, and quotes apart from the closing balance', () => {
+    render(<CashForecastTable forecast={forecast} />);
+    const nov = nbsp(screen.getByTestId('forecast-2026-11').textContent!);
+    for (const amount of ['3,410.00', '120.00', '40.00', '7,700.00']) expect(nov).toContain(`AED ${amount}`);
+    for (const name of ['Orders to invoice', 'Purchase orders', 'VAT', 'Open quotes if won']) {
+      expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByText(/open quotes are not counted/i)).toBeInTheDocument();
+  });
+
+  it('names documents left out for want of an exchange rate', () => {
+    render(<CashForecastTable forecast={{ ...forecast, unconverted: ['SO-7', 'PO-3'] }} />);
+    expect(screen.getByText(/SO-7, PO-3/)).toHaveTextContent(/exchange rate/);
+  });
+
   it('counts a pension-only month as a movement, and says so when nothing is expected', () => {
     const { unmount } = render(
-      <CashForecastTable forecast={{ baseCurrency: 'AED', months: [{ ...forecast.months[0], inflows: 0, billsOut: 0, recurringOut: 0, payrollOut: 0, closing: 0 }] }} />,
+      <CashForecastTable forecast={{ ...forecast, months: [{ ...forecast.months[0], inflows: 0, ordersIn: 0, purchaseOrdersOut: 0, vatOut: 0, quotesIfWon: 0, billsOut: 0, recurringOut: 0, payrollOut: 0, closing: 0 }] }} />,
     );
     expect(screen.queryByTestId('cash-forecast-empty')).not.toBeInTheDocument();
     unmount();
-    render(<CashForecastTable forecast={{ baseCurrency: 'AED', months: [] }} />);
+    render(<CashForecastTable forecast={{ baseCurrency: 'AED', months: [], unconverted: [] }} />);
     expect(screen.getByTestId('cash-forecast-empty')).toBeInTheDocument();
   });
 });

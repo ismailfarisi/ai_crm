@@ -105,12 +105,12 @@ describe('OverheadRateService', () => {
     );
   });
 
-  it('scopes the ledger read to the tenant and the full months asked for', async () => {
+  it('scopes the ledger read to the tenant and the months asked for, this one included', async () => {
     await build().suggest(tenantId, 3, [], TODAY);
     const [, params] = journalQuery.mock.calls[0];
     expect(params[0]).toBe(tenantId);
     expect((params[1] as Date).toISOString()).toBe('2026-08-01T00:00:00.000Z');
-    expect((params[2] as Date).toISOString()).toBe('2026-11-01T00:00:00.000Z');
+    expect((params[2] as Date).toISOString()).toBe('2026-12-01T00:00:00.000Z');
   });
 
   it('explains the suggestion with totals, months and the templates it would change', async () => {
@@ -146,8 +146,14 @@ describe('OverheadRateService', () => {
     });
   });
 
-  it('refuses to accept when the books are too new', async () => {
+  it('accepts an early estimate while the books are new', async () => {
     firstPosting = '2026-09-15T00:00:00Z';
+    await build().accept(tenantId, 6, [], TODAY);
+    expect(saved).toMatchObject({ pct: 0.25, basis: { from: '2026-09-15' } });
+  });
+
+  it('refuses to accept when nothing has been posted', async () => {
+    firstPosting = null;
     await expect(build().accept(tenantId, 6, [], TODAY)).rejects.toThrow(
       BadRequestException,
     );

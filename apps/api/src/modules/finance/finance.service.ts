@@ -17,19 +17,17 @@ import {
 import {
   addMonthsClamped,
   calculateRunwayMonths,
-  daysEmployed,
   dueOccurrences,
   isoDate,
   LEDGER_ROLES,
   monthlyEquivalent,
   occurrenceDate,
   occurrenceIndexOnOrAfter,
-  packageGross,
-  periodBounds,
   PERMISSIONS,
   utcToday,
   TreasuryOverviewDto,
   type CashForecastDto,
+  vatPayments,
   type CreateRecurringExpensePayload,
   type Permission,
   type RecurringExpenseDto,
@@ -44,7 +42,9 @@ import { SupplierBill } from '../payables/entities/supplier-bill.entity';
 import { Invoice, InvoiceStatus } from '../quotes/entities/invoice.entity';
 import { JournalEntry } from './entities/journal-entry.entity';
 import { ExpenseClaim } from './entities/expense-claim.entity';
+import { ForecastCommitmentsService } from './forecast-commitments.service';
 import { LedgerService } from './ledger.service';
+import { grossOf, packageAt, projectedGross } from './payroll-projection';
 import { baseCurrencyFor, cashAccountAmount, transferValues } from './fx';
 import { Supplier } from '../purchasing/entities/supplier.entity';
 import { TaxService } from '../tax/tax.service';
@@ -107,36 +107,10 @@ export class FinanceService {
     private readonly pensionRemittances: Repository<PensionRemittance>,
     @InjectRepository(Settlement)
     private readonly settlements: Repository<Settlement>,
+    private readonly commitments: ForecastCommitmentsService,
   ) {}
 
   /** The package in force on `date`: greatest effectiveFrom at or before it. */
-  private packageAt(
-    packages: SalaryPackage[],
-    employeeId: string,
-    date: string,
-  ): SalaryPackage | null {
-    let best: SalaryPackage | null = null;
-    for (const p of packages) {
-      if (p.employeeId !== employeeId) continue;
-      const from = toIso(p.effectiveFrom);
-      if (from > date) continue;
-      if (!best || from > toIso(best.effectiveFrom)) best = p;
-    }
-    return best;
-  }
-
-  private gross(p: SalaryPackage): number {
-    return packageGross({
-      basic: Number(p.basic),
-      housing: Number(p.housing),
-      transport: Number(p.transport),
-      otherAllowances: (p.otherAllowances ?? []).map((a) => ({
-        label: a.label,
-        amount: Number(a.amount),
-      })),
-    });
-  }
-
   async cashForecast(
     tenantId: string,
     months: number,
@@ -162,6 +136,7 @@ export class FinanceService {
       runs,
       remittances,
       approvedSettlements,
+      expected,
     ] =
       await Promise.all([
       this.accountRepository.find({ where: { tenantId } }),
@@ -187,12 +162,43 @@ export class FinanceService {
         where: { tenantId, voidedAt: IsNull() },
       }),
       this.settlements.find({ where: { tenantId, status: 'APPROVED' as any } }),
+      this.commitments.load(tenantId, today),
     ]);
 
     const rows = new Map(
-      monthKeys.map((m) => [m, { inflows: 0, billsOut: 0, recurringOut: 0, payrollOut: 0, pensionOut: 0 }]),
+      monthKeys.map((m) => [m, {
+        inflows: 0,
+        ordersIn: 0,
+        billsOut: 0,
+        recurringOut: 0,
+        payrollOut: 0,
+        pensionOut: 0,
+        purchaseOrdersOut: 0,
+        vatOut: 0,
+        quotesIfWon: 0,
+      }]),
     );
+    for (const field of [
+      'ordersIn',
+      'purchaseOrdersOut',
+      'quotesIfWon',
+    ] as const) {
+      for (const { day, amount } of expected[field]) {
+        const key = bucket(day);
+        if (key) rows.get(key)![field] += amount;
+      }
+    }
+    // Output less input VAT per month, booked and still to come.
+    const vatByMonth = { ...expected.vatByMonth };
+    const reclaim = (day: string, tax: number) => {
+      const month = day.slice(0, 7);
+      vatByMonth[month] = (vatByMonth[month] ?? 0) - tax;
+    };
     for (const b of bills) {
+      // An approved bill's VAT is booked already; a draft's is claimed once
+      // it is approved, taken as now.
+      if (b.status === 'DRAFT')
+        reclaim(today, Number(b.taxAmount || 0) * Number(b.fxRate || 1));
       const key = bucket(toIso(b.dueDate ?? b.billDate));
       if (!key) continue;
       // Drafts have no posted rate yet, so the stored rate (default 1) is used.
@@ -216,16 +222,19 @@ export class FinanceService {
     }
     // Projected with the tax the generated bill will carry (the amount is
     // net), looked up once per code/supplier pair.
-    const rates = new Map<string, Promise<number>>();
-    const rateFor = (r: RecurringExpense): Promise<number> => {
+    const rates = new Map<string, Promise<{ rate: number; claimable: number }>>();
+    const rateFor = (r: RecurringExpense) => {
       const key = `${r.taxCodeId ?? ''}|${r.supplierId ?? ''}`;
       if (!rates.has(key)) {
         rates.set(
           key,
           this.tax
             .purchaseTaxFor(tenantId, r.taxCodeId, r.supplierId)
-            .then((t) => t.rate)
-            .catch(() => 0),
+            .then((t) => ({
+              rate: t.rate,
+              claimable: t.code?.treatment === 'BLOCKED' ? 0 : t.rate,
+            }))
+            .catch(() => ({ rate: 0, claimable: 0 })),
         );
       }
       return rates.get(key)!;
@@ -240,7 +249,8 @@ export class FinanceService {
         r.billingInterval,
         nextIso > today ? nextIso : today,
       );
-      const gross = round2(Number(r.amount) * (1 + (await rateFor(r)) / 100));
+      const { rate, claimable } = await rateFor(r);
+      const gross = round2(Number(r.amount) * (1 + rate / 100));
       for (const n of dueOccurrences({
         startDate: r.startDate,
         endDate: r.endDate,
@@ -248,8 +258,10 @@ export class FinanceService {
         fromIndex,
         today: `${last}-31`,
       })) {
-        const key = bucket(occurrenceDate(r.startDate, n, r.billingInterval));
+        const day = occurrenceDate(r.startDate, n, r.billingInterval);
+        const key = bucket(day);
         if (key) rows.get(key)!.recurringOut += gross;
+        reclaim(day, (Number(r.amount) * claimable) / 100);
       }
     }
 
@@ -284,20 +296,7 @@ export class FinanceService {
     }
     for (const month of monthKeys) {
       if (runPeriods.has(month)) continue;
-      const { last: monthEnd } = periodBounds(month);
-      let projected = 0;
-      for (const e of employees) {
-        if (
-          daysEmployed({
-            period: month,
-            joiningDate: toIso(e.joiningDate),
-            leavingDate: e.leavingDate ? toIso(e.leavingDate) : null,
-          }) <= 0
-        )
-          continue;
-        const pkg = this.packageAt(packages, e.id, monthEnd);
-        if (pkg) projected += this.gross(pkg);
-      }
+      const projected = projectedGross(employees, packages, month);
       const key = bucket(`${month}-28`);
       if (key) rows.get(key)!.payrollOut += projected;
     }
@@ -338,27 +337,45 @@ export class FinanceService {
       }
     }
 
+    if (expected.vatPeriods) {
+      for (const { dueDate, amount } of vatPayments({
+        ...expected.vatPeriods,
+        today,
+        netByMonth: vatByMonth,
+      })) {
+        const key = bucket(dueDate);
+        if (key) rows.get(key)!.vatOut += amount;
+      }
+    }
+
     let opening = round2(
       accounts.reduce((s, a) => s + Number(a.balance || 0), 0),
     );
     const out = monthKeys.map((month) => {
       const r = rows.get(month)!;
       const closing = round2(
-        opening + r.inflows -
+        opening + r.inflows +
+          r.ordersIn -
           r.billsOut -
           r.recurringOut -
           r.payrollOut -
-          r.pensionOut,
+          r.pensionOut -
+          r.purchaseOrdersOut -
+          r.vatOut,
       );
       const row = {
         month,
         opening,
         inflows: round2(r.inflows),
+        ordersIn: round2(r.ordersIn),
         billsOut: round2(r.billsOut),
         recurringOut: round2(r.recurringOut),
         payrollOut: round2(r.payrollOut),
         pensionOut: round2(r.pensionOut),
+        purchaseOrdersOut: round2(r.purchaseOrdersOut),
+        vatOut: round2(r.vatOut),
         closing,
+        quotesIfWon: round2(r.quotesIfWon),
       };
       opening = closing;
       return row;
@@ -366,6 +383,7 @@ export class FinanceService {
     return {
       baseCurrency: await baseCurrencyFor(this.accountRepository.manager, tenantId),
       months: out,
+      unconverted: expected.unconverted,
     };
   }
 
@@ -467,8 +485,8 @@ export class FinanceService {
     const todayIso = utcToday();
     const payrollMonthly = round2(
       activeEmployees.reduce((sum, e) => {
-        const pkg = this.packageAt(allPackages, e.id, todayIso);
-        return sum + (pkg ? this.gross(pkg) : 0);
+        const pkg = packageAt(allPackages, e.id, todayIso);
+        return sum + (pkg ? grossOf(pkg) : 0);
       }, 0),
     );
     const monthlyOutflow = Math.max(

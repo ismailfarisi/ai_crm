@@ -27,7 +27,7 @@ const line: PayrollRunLineDto = {
   overtimeAmount: 0, bonusAmount: 0, bonusLabel: null, unpaidLeaveDays: 0, unpaidLeaveAmount: 0,
   advanceRecovery: 0, otherDeductionAmount: 0, otherDeductionLabel: null, salaryCost: 7500, netPay: 7500,
   gratuityBefore: 0, gratuityAccrual: 100, gratuityAfter: 100, flags: [], paidAt: null,
-  halfPayDays: 0, halfPayAmount: 0, annualLeaveDays: 0, leaveDaysInPeriod: 0, leaveOverridden: false,
+  halfPayDays: 0, halfPayAmount: 0, annualLeaveDays: 0, leaveDaysInPeriod: 0, leaveOverridden: false, overtimeOverridden: false,
   pensionSchemeName: null, pensionBase: 0, pensionEmployee: 0, pensionEmployer: 0,
   leaveProvisionBefore: null, leaveProvisionChange: null, leaveProvisionAfter: null,
   standardHours: 0, loggedHours: 0, directHours: 0, labourRate: 0, labourAbsorbed: 0,

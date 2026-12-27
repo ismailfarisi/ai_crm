@@ -25,6 +25,7 @@ export const FLAG_LABELS: Record<string, string> = {
 export const EDIT_DEBOUNCE_MS = 600;
 
 const LEAVE_FIELDS: NumericField[] = ['unpaidLeaveDays', 'halfPayDays'];
+const OVERTIME_FIELDS: NumericField[] = ['overtimeHours', 'overtimeHoursPremium'];
 
 type NumericField =
   | 'overtimeHours'
@@ -86,6 +87,8 @@ export function PayrollLineEditor({
   const [unsaved, setUnsaved] = useState(false);
   // Typed into a leave field in this session: the server will flag the line overridden once saved.
   const [touchedLeave, setTouchedLeave] = useState(false);
+  // The same for overtime, which otherwise follows the timesheets.
+  const [touchedOvertime, setTouchedOvertime] = useState(false);
   const loop = useRef<Promise<void> | null>(null);
   const pending = useRef<UpdatePayrollLinePayload>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -135,12 +138,18 @@ export function PayrollLineEditor({
     };
   }, [registry, line.id]);
 
-  // When the records (not the user) move the leave days, show them; never overwrite a typed value.
+  // When the records (not the user) move the leave days or overtime, show them; never overwrite a typed value.
   useEffect(() => {
     if (unsaved) return;
-    setValues((v) => ({ ...v, unpaidLeaveDays: String(line.unpaidLeaveDays), halfPayDays: String(line.halfPayDays) }));
+    setValues((v) => ({
+      ...v,
+      unpaidLeaveDays: String(line.unpaidLeaveDays),
+      halfPayDays: String(line.halfPayDays),
+      overtimeHours: String(line.overtimeHours),
+      overtimeHoursPremium: String(line.overtimeHoursPremium),
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [line.unpaidLeaveDays, line.halfPayDays]);
+  }, [line.unpaidLeaveDays, line.halfPayDays, line.overtimeHours, line.overtimeHoursPremium]);
 
   const invalid = Object.values(values).some((raw) => raw.trim() !== '' && Number.isNaN(Number(raw)));
   const rejected = Object.keys(errors).length > 0;
@@ -169,6 +178,10 @@ export function PayrollLineEditor({
       delete next.leaveOverridden;
       setTouchedLeave(true);
     }
+    if (OVERTIME_FIELDS.includes(key)) {
+      delete next.overtimeOverridden;
+      setTouchedOvertime(true);
+    }
     pending.current = next;
     schedule();
   };
@@ -182,6 +195,17 @@ export function PayrollLineEditor({
     schedule();
     void flushRef.current();
   };
+  // And the overtime back to the timesheets, the same way.
+  const useTimesheetHours = () => {
+    const next = { ...pending.current, overtimeOverridden: false as const };
+    delete next.overtimeHours;
+    delete next.overtimeHoursPremium;
+    pending.current = next;
+    setTouchedOvertime(false);
+    schedule();
+    void flushRef.current();
+  };
+  const overtimeAuto = !line.overtimeOverridden && !touchedOvertime;
   const leaveAuto = !line.leaveOverridden && !touchedLeave;
   const onLabel = (key: LabelField, raw: string) => {
     setLabels((l) => ({ ...l, [key]: raw }));
@@ -242,6 +266,21 @@ export function PayrollLineEditor({
               </>
             ) : (
               <span className="tabular-nums text-ink-muted">{String(line[f.key])}</span>
+            )}
+            {OVERTIME_FIELDS.includes(f.key) && overtimeAuto && Number(line[f.key]) > 0 && (
+              <div className="mt-1">
+                <Badge tone="neutral">from timesheets</Badge>
+              </div>
+            )}
+            {f.key === 'overtimeHoursPremium' && line.overtimeOverridden && editable && (
+              <button
+                type="button"
+                onClick={useTimesheetHours}
+                aria-label={`Use timesheet hours for ${line.employeeName}`}
+                className="mt-1 block w-full text-right text-xs font-medium text-ink underline underline-offset-2"
+              >
+                Use timesheet hours
+              </button>
             )}
             {f.key === 'unpaidLeaveDays' && leaveAuto && (
               <div className="mt-1">

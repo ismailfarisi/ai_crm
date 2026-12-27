@@ -20,7 +20,9 @@ export const OVERHEAD_DEFAULT_MONTHS = 6;
 export type OverheadSuggestionStatus =
   /** A rate can be suggested. */
   | 'READY'
-  /** Fewer than three full months on the books. */
+  /** Fewer than three full months, but enough booked for a first rate to review monthly. */
+  | 'EARLY_ESTIMATE'
+  /** Fewer than three full months, and no rate to be had from them. */
   | 'NOT_ENOUGH_HISTORY'
   /** Nothing reached cost of sales, so there is nothing to divide by. */
   | 'NO_DIRECT_COST'
@@ -58,14 +60,14 @@ export interface OverheadMonth {
 export interface OverheadSuggestion {
   status: OverheadSuggestionStatus;
   monthsAsked: number;
-  /** The full months the figures cover, oldest first. */
+  /** The months the figures cover, oldest first: full ones, or every month so far for an early estimate. */
   monthsCounted: string[];
   /** First and last day covered (`YYYY-MM-DD`), or null when no month counts. */
   from: string | null;
   to: string | null;
   /** Day of the first posting on the books, or null for an empty ledger. */
   booksStart: string | null;
-  /** When `NOT_ENOUGH_HISTORY`: the first day a suggestion becomes possible. */
+  /** Until there are three full months: the first day a full suggestion becomes possible. */
   availableFrom: string | null;
   overheadAccounts: OverheadAccountLine[];
   directAccounts: OverheadAccountLine[];
@@ -73,7 +75,7 @@ export interface OverheadSuggestion {
   directTotal: number;
   /** Overhead ÷ direct cost, 4dp, or null when it cannot be worked out. */
   ratePct: number | null;
-  /** `ratePct` rounded to a tenth of a percent; null unless `READY`. */
+  /** `ratePct` rounded to a tenth of a percent; null unless `READY` or `EARLY_ESTIMATE`. */
   suggestedPct: number | null;
   byMonth: OverheadMonth[];
   /** Plain-words caveats the owner should read before accepting. */
@@ -92,7 +94,7 @@ export interface OverheadRateBasis {
 }
 
 export interface OverheadSuggestionInput {
-  /** Today; only months that have fully ended count. */
+  /** Today; only months that have fully ended count, except in an early estimate. */
   today: Date;
   months: number;
   /** Earliest posting on the books, or null if there is none. */
@@ -120,6 +122,16 @@ function lastDayOf(month: string): string {
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }
 
+/** Every month from the one `from` falls in to the one `to` does, a year at most. */
+function monthsBetween(from: Date, to: Date): string[] {
+  const out: string[] = [];
+  for (let back = OVERHEAD_MAX_MONTHS - 1; back >= 0; back--) {
+    const month = monthKey(addMonths(to.getUTCFullYear(), to.getUTCMonth(), -back));
+    if (month >= monthKey(from)) out.push(month);
+  }
+  return out;
+}
+
 /** The full months on the books the suggestion may use, oldest first. */
 export function overheadWindow(
   today: Date,
@@ -144,7 +156,12 @@ export function overheadWindow(
 export function suggestOverheadRate(input: OverheadSuggestionInput): OverheadSuggestion {
   const monthsAsked = Math.min(OVERHEAD_MAX_MONTHS, Math.max(OVERHEAD_MIN_MONTHS, Math.floor(input.months)));
   const excluded = new Set(input.excludeAccountCodes ?? []);
-  const { counted, firstFullMonth } = overheadWindow(input.today, monthsAsked, input.firstPosting);
+  const { counted: full, firstFullMonth } = overheadWindow(input.today, monthsAsked, input.firstPosting);
+  // A new shop still has to price its jobs. Until there are three full months
+  // it gets a first rate from everything booked so far, part months included:
+  // rough, but far nearer than the 0% it would otherwise quote with.
+  const early = full.length < OVERHEAD_MIN_MONTHS && input.firstPosting != null;
+  const counted = early ? monthsBetween(input.firstPosting!, input.today) : full;
 
   const sumOver = (account: OverheadLedgerAccount) =>
     round2(counted.reduce((sum, month) => sum + (account.byMonth[month] ?? 0), 0));
@@ -184,8 +201,9 @@ export function suggestOverheadRate(input: OverheadSuggestionInput): OverheadSug
   let availableFrom: string | null = null;
 
   let status: OverheadSuggestionStatus;
-  if (counted.length < OVERHEAD_MIN_MONTHS) {
-    status = 'NOT_ENOUGH_HISTORY';
+  if (full.length < OVERHEAD_MIN_MONTHS) {
+    status =
+      ratePct === null ? 'NOT_ENOUGH_HISTORY' : overheadTotal > directTotal ? 'ABOVE_100' : 'EARLY_ESTIMATE';
     if (firstFullMonth) {
       const [fy, fm] = firstFullMonth.split('-').map(Number);
       availableFrom = addMonths(fy, fm - 1, OVERHEAD_MIN_MONTHS).toISOString().slice(0, 10);
@@ -200,13 +218,19 @@ export function suggestOverheadRate(input: OverheadSuggestionInput): OverheadSug
     status = 'READY';
   }
 
-  if (counted.length > 0 && counted.length < monthsAsked && firstFullMonth && counted[0] === firstFullMonth) {
+  if (!early && counted.length > 0 && counted.length < monthsAsked && firstFullMonth && counted[0] === firstFullMonth) {
     notes.push(
       `Your books only have ${counted.length} full month${counted.length === 1 ? '' : 's'}, so the figures use those.`,
     );
   }
-  if (input.firstPosting && input.firstPosting.getUTCDate() !== 1 && counted.length > 0) {
+  if (!early && input.firstPosting && input.firstPosting.getUTCDate() !== 1 && counted.length > 0) {
     notes.push(`Your books start part-way through ${monthKey(input.firstPosting)}, so that month is left out.`);
+  }
+
+  if (status === 'EARLY_ESTIMATE') {
+    notes.push(
+      'This is an early estimate from part months. Costs that arrive at month end, such as payroll, are missing until they are booked, so check it again each month until there are three full months.',
+    );
   }
 
   const salaries = overheadAccounts.find((a) => a.role === SALARIES_ROLE && a.included);
@@ -226,8 +250,8 @@ export function suggestOverheadRate(input: OverheadSuggestionInput): OverheadSug
     status,
     monthsAsked,
     monthsCounted: counted,
-    from: counted.length ? `${counted[0]}-01` : null,
-    to: counted.length ? lastDayOf(counted[counted.length - 1]) : null,
+    from: early ? booksStart : counted.length ? `${counted[0]}-01` : null,
+    to: early ? input.today.toISOString().slice(0, 10) : counted.length ? lastDayOf(counted[counted.length - 1]) : null,
     booksStart,
     availableFrom,
     overheadAccounts,
@@ -235,7 +259,7 @@ export function suggestOverheadRate(input: OverheadSuggestionInput): OverheadSug
     overheadTotal,
     directTotal,
     ratePct,
-    suggestedPct: status === 'READY' && ratePct !== null ? Math.round(ratePct * 1000) / 1000 : null,
+    suggestedPct: (status === 'READY' || status === 'EARLY_ESTIMATE') && ratePct !== null ? Math.round(ratePct * 1000) / 1000 : null,
     byMonth,
     notes,
   };

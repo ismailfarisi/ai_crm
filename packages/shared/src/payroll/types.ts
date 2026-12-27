@@ -51,6 +51,8 @@ export interface PayrollRunLineDto {
   annualLeaveDays: number; leaveDaysInPeriod: number;
   /** True once someone edited the leave days; refresh keeps them. */
   leaveOverridden: boolean;
+  /** Overtime was typed on the line, so timesheets no longer change it. */
+  overtimeOverridden: boolean;
   advanceRecovery: number; otherDeductionAmount: number; otherDeductionLabel: string | null;
   salaryCost: number; netPay: number;
   gratuityBefore: number | null; gratuityAccrual: number | null; gratuityAfter: number | null;

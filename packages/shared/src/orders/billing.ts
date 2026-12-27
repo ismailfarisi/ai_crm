@@ -109,6 +109,11 @@ export function validateBillingSchedule(stages: BillingStage[]): string[] {
 
   for (const [i, s] of stages.entries()) {
     if (!(s.percent > 0)) problems.push(`Stage ${i + 1} ("${s.label}") must bill more than 0%.`);
+    if (!(BILLING_TRIGGERS as readonly string[]).includes(s.trigger)) {
+      problems.push(
+        `Stage ${i + 1} ("${s.label}") has an unknown trigger "${s.trigger}". Use one of ${BILLING_TRIGGERS.join(', ')}.`,
+      );
+    }
   }
 
   const total = Math.round(stages.reduce((sum, s) => sum + (s.percent || 0), 0) * 1000) / 1000;

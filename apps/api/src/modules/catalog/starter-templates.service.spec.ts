@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { findStarterTemplate, STARTER_TEMPLATES } from '@saas/shared';
+import { CostingPolicy } from './entities/costing-policy.entity';
 import { Material } from './entities/material.entity';
 import { ProductTemplate } from './entities/product-template.entity';
 import { Tooling } from './entities/tooling.entity';
@@ -37,6 +38,9 @@ describe('StarterTemplatesService', () => {
   let workCenters: ReturnType<typeof table<Partial<WorkCenter>>>;
   let tooling: ReturnType<typeof table<Partial<Tooling>>>;
   let templates: ReturnType<typeof table<Partial<ProductTemplate>>>;
+  let policies: ReturnType<typeof table<Partial<CostingPolicy>>> & {
+    findOne: jest.Mock;
+  };
   let transaction: jest.Mock;
   let service: StarterTemplatesService;
 
@@ -45,11 +49,15 @@ describe('StarterTemplatesService', () => {
     workCenters = table();
     tooling = table();
     templates = table();
+    policies = Object.assign(table<Partial<CostingPolicy>>(), {
+      findOne: jest.fn(async () => policies.rows[0] ?? null),
+    });
     const repos = new Map<unknown, unknown>([
       [Material, materials],
       [WorkCenter, workCenters],
       [Tooling, tooling],
       [ProductTemplate, templates],
+      [CostingPolicy, policies],
     ]);
     transaction = jest.fn(async (run: (manager: unknown) => unknown) =>
       run({ getRepository: (entity: unknown) => repos.get(entity) }),
@@ -63,6 +71,29 @@ describe('StarterTemplatesService', () => {
     const list = service.list();
     expect(list.map((s) => s.key)).toEqual(STARTER_TEMPLATES.map((s) => s.key));
     for (const s of list) expect(s.example.unitPrice).toBeGreaterThan(0);
+  });
+
+  it('follows the shop overhead rate, which starts at the starter’s own', async () => {
+    const result = await service.install(tenantId, 'rsc-carton', userId);
+    expect(templates.rows[0].pricing!.overheadPct).toBeNull();
+    expect(policies.rows).toHaveLength(1);
+    expect(policies.rows[0]).toMatchObject({
+      tenantId,
+      defaultOverheadPct: 0.12,
+      defaultOverheadSource: 'STARTER',
+    });
+    expect(result.shopOverheadPct).toBe(0.12);
+  });
+
+  it('leaves a shop rate someone set alone, 0% included', async () => {
+    policies.rows.push({
+      tenantId,
+      defaultOverheadPct: 0,
+      defaultOverheadSource: 'TYPED',
+    });
+    const result = await service.install(tenantId, 'rsc-carton', userId);
+    expect(policies.save).not.toHaveBeenCalled();
+    expect(result.shopOverheadPct).toBe(0);
   });
 
   it('creates the template and every primitive in one transaction', async () => {

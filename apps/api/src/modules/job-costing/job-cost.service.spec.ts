@@ -334,6 +334,35 @@ describe('JobCostService.split', () => {
   });
 });
 
+describe('JobCostService.costFor machine time', () => {
+  it('charges one press for a crew that worked on it together', async () => {
+    const w = makeWorld();
+    seedJob(w);
+    w.tables.WorkOrderLabour = [];
+    w.tables.TimesheetEntry = ['e-expat', 'e-national'].map((employeeId) => ({
+      id: `t-${employeeId}`,
+      tenantId,
+      employeeId,
+      workDate: '2026-10-02',
+      hours: 3,
+      workOrderId: 'wo1',
+      operationId: 'op1',
+      runLineId: null,
+    }));
+    // Six worked hours; the press ran three, at 40 an hour.
+    w.tables.WorkOrderOperation[0].actualMinutes = 360;
+    const { cost } = await w.service.costFor(
+      w.manager,
+      tenantId,
+      w.tables.WorkOrder[0],
+      w.tables.WorkOrderOperation,
+      0,
+      10,
+    );
+    expect(cost.machine).toBe(120);
+  });
+});
+
 describe('JobCostService.recompute', () => {
   it('rewrites a completed job’s actual cost, status and split, and nothing else', async () => {
     const w = makeWorld();

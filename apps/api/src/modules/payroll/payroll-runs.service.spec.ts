@@ -13,6 +13,7 @@ import { LeaveLedgerEntry } from './entities/leave-ledger-entry.entity';
 import { LeaveRecord } from './entities/leave-record.entity';
 import { PensionScheme } from './entities/pension-scheme.entity';
 import { PayrollSettings } from './entities/payroll-settings.entity';
+import { TimesheetEntry } from '../job-costing/entities/timesheet-entry.entity';
 import { Settlement, SettlementLine } from './entities/settlement.entity';
 import { EmployeesService } from './employees.service';
 import { PayrollCryptoService } from './payroll-crypto.service';
@@ -30,7 +31,11 @@ function repo(rows: any[]) {
   let n = 0;
   const locks: string[] = [];
   const match = (r: any, where: any) =>
-    Object.entries(where ?? {}).every(([k, v]) => r[k] === v);
+    Object.entries(where ?? {}).every(([k, v]: [string, any]) =>
+      v && typeof v === 'object' && v._type === 'between'
+        ? r[k] >= v._value[0] && r[k] <= v._value[1]
+        : r[k] === v,
+    );
   return {
     rows,
     create: (d: any) => ({ ...d }),
@@ -165,6 +170,8 @@ function setup() {
   const leaveLedger = repo([]);
   const leaveRecords = repo([]);
   const schemes = repo([]);
+  const timesheets = repo([]);
+  const settings = repo([]);
   const orgs = repo([
     {
       id: T,
@@ -189,7 +196,8 @@ function setup() {
     [LeaveLedgerEntry, leaveLedger],
     [LeaveRecord, leaveRecords],
     [PensionScheme, schemes],
-    [PayrollSettings, repo([])],
+    [PayrollSettings, settings],
+    [TimesheetEntry, timesheets],
     [Organization, orgs],
     [Settlement, repo([])],
     [SettlementLine, repo([])],
@@ -231,6 +239,8 @@ function setup() {
     leaveLedger,
     leaveRecords,
     schemes,
+    timesheets,
+    settings,
   };
 }
 
@@ -238,6 +248,74 @@ const lineOf = (dto: any, num: string) =>
   dto.lines.find((l: any) => l.employeeNumber === num);
 
 describe('PayrollRunsService', () => {
+  describe('overtime from timesheets', () => {
+    let n = 0;
+    const entry = (employeeId: string, workDate: string, hours: number) => ({
+      id: `t${++n}`,
+      tenantId: T,
+      employeeId,
+      workDate,
+      hours,
+    });
+    const october = { period: '2026-10', payDate: null };
+
+    it('pays hours past eight a day and Sunday hours, for the month only', async () => {
+      const { service, timesheets } = setup();
+      timesheets.rows.push(
+        entry('a', '2026-10-05', 10),
+        entry('a', '2026-10-04', 6), // a Sunday
+        entry('a', '2026-11-01', 9), // next month
+        entry('b', '2026-10-20', 8),
+      );
+      const run = await service.create(T, ACTOR, october);
+      const a = lineOf(run, 'EMP-001');
+      expect(a).toMatchObject({
+        overtimeHours: 2,
+        overtimeHoursPremium: 6,
+        overtimeOverridden: false,
+      });
+      // Basic 6000 / 30 / 8 = 25 an hour: 25 × (1.25 × 2 + 1.5 × 6).
+      expect(a.overtimeAmount).toBe(287.5);
+      expect(lineOf(run, 'EMP-002').overtimeAmount).toBe(0);
+    });
+
+    it('follows the rest day in payroll settings', async () => {
+      const { service, timesheets, settings } = setup();
+      settings.rows.push({ tenantId: T, annualLeaveDays: 30, weeklyRestDay: 5 });
+      timesheets.rows.push(
+        entry('a', '2026-10-02', 4), // a Friday
+        entry('a', '2026-10-04', 6),
+      );
+      const run = await service.create(T, ACTOR, october);
+      expect(lineOf(run, 'EMP-001').overtimeHoursPremium).toBe(4);
+    });
+
+    it('picks up later timesheets on refresh, but keeps hours someone typed', async () => {
+      const { service, timesheets } = setup();
+      const run = await service.create(T, ACTOR, october);
+      timesheets.rows.push(entry('a', '2026-10-05', 11));
+      const refreshed = lineOf(await service.refresh(T, run.id), 'EMP-001');
+      expect(refreshed.overtimeHours).toBe(3);
+
+      const typed = lineOf(
+        await service.updateLine(T, run.id, refreshed.id, { overtimeHours: 1 }),
+        'EMP-001',
+      );
+      expect(typed).toMatchObject({ overtimeHours: 1, overtimeOverridden: true });
+      expect(
+        lineOf(await service.refresh(T, run.id), 'EMP-001').overtimeHours,
+      ).toBe(1);
+
+      const back = lineOf(
+        await service.updateLine(T, run.id, refreshed.id, {
+          overtimeOverridden: false,
+        }),
+        'EMP-001',
+      );
+      expect(back).toMatchObject({ overtimeHours: 3, overtimeOverridden: false });
+    });
+  });
+
   describe('create', () => {
     it('creates lines only for ACTIVE employees employed in the month; prorates a mid-month joiner', async () => {
       const { service } = setup();

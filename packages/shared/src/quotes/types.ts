@@ -451,6 +451,21 @@ export function isQuoteValidityPast(
 }
 
 /**
+ * Payment terms as they are stored (`immediate`, `net_N`, `end_of_month`),
+ * read from the ways people and other systems write them ("Net 30", "30
+ * days", "Due on receipt"). Null when the text gives no due date.
+ */
+export function normalisePaymentTerms(terms: string | null | undefined): string | null {
+  const text = String(terms ?? '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+  if (['immediate', 'immediately', 'due on receipt', 'on receipt', 'cod', 'cash on delivery'].includes(text)) {
+    return 'immediate';
+  }
+  if (['end of month', 'eom'].includes(text)) return 'end_of_month';
+  const days = /^(?:net ?(\d{1,3})(?: days?)?|(\d{1,3}) days?)$/.exec(text);
+  return days ? paymentTermsFromDays(Number(days[1] ?? days[2])) : null;
+}
+
+/**
  * Shared by the Nest service (sync fallback) and the DI-free Temporal
  * activity that creates the invoice when the quote is accepted, so both paths agree
  * on how a quote's paymentTerms turn into a due date.
@@ -460,7 +475,9 @@ export function isQuoteValidityPast(
  * invoice issued at 01:00 on 1 Dec in Dubai is still 30 Nov in UTC. A net or
  * month-end due date is the last moment of its UAE due day.
  */
-export function calculateInvoiceDueDate(issuedAt: Date, paymentTerms: string): Date | null {
+export function calculateInvoiceDueDate(issuedAt: Date, terms: string): Date | null {
+  // Quotes saved before terms were checked can hold "Net 30" as typed.
+  const paymentTerms = normalisePaymentTerms(terms) ?? terms;
   if (paymentTerms === 'immediate') {
     return new Date(issuedAt);
   }

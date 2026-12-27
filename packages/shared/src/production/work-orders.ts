@@ -180,7 +180,10 @@ export interface OperationCostInput {
   estimatedRunMinutes: number;
   /** Minutes the engine charged, after the work centre's minimum charge. */
   estimatedChargedMinutes: number;
+  /** Everyone's time on it, added up. */
   actualMinutes: number;
+  /** How long the machine ran; `actualMinutes` when not worked out. See `machineMinutes`. */
+  machineMinutes?: number;
   /** Rates as they were when the work order was created, so a rate change does not rewrite history. */
   machineCostPerHour: number;
   laborCostPerHour: number;
@@ -200,7 +203,8 @@ export interface CostSplit {
  * What the job actually cost, built the way the estimate was built.
  *
  * Material is what was issued to the job at the moving average, net of
- * returns. Machine and labour are actual minutes at the snapshotted rates.
+ * returns. Machine and labour are actual minutes at the snapshotted rates,
+ * the machine's own running time where a crew worked on it together.
  * Tooling is carried over from the estimate — a die is bought once, not
  * consumed by the minute — and overhead is the template's own burden applied
  * to the actual direct cost, exactly as the engine applied it to the
@@ -224,7 +228,7 @@ export function actualCost(input: {
   for (const op of input.operations) {
     if (op.status === 'SKIPPED') continue;
     const hours = Math.max(0, op.actualMinutes) / 60;
-    machine += hours * op.machineCostPerHour;
+    machine += (Math.max(0, op.machineMinutes ?? op.actualMinutes) / 60) * op.machineCostPerHour;
     labor += hours * op.laborCostPerHour;
   }
   if (input.labour != null) labor = input.labour;

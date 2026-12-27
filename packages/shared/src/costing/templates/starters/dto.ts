@@ -37,4 +37,6 @@ export interface StarterInstallResultDto {
   templateKey: string;
   created: { materials: number; workCenters: number; tooling: number };
   reused: { materials: number; workCenters: number; tooling: number };
+  /** The shop-wide overhead rate the template uses. */
+  shopOverheadPct: number;
 }

@@ -14,7 +14,7 @@ const line = {
   overtimeAmount: 0, bonusAmount: 0, bonusLabel: null, unpaidLeaveDays: 0, unpaidLeaveAmount: 0,
   advanceRecovery: 0, otherDeductionAmount: 0, otherDeductionLabel: null, salaryCost: 5000, netPay: 5000,
   gratuityBefore: 0, gratuityAccrual: 0, gratuityAfter: 0, flags: [], paidAt: null,
-  halfPayDays: 0, halfPayAmount: 0, annualLeaveDays: 0, leaveDaysInPeriod: 0, leaveOverridden: false,
+  halfPayDays: 0, halfPayAmount: 0, annualLeaveDays: 0, leaveDaysInPeriod: 0, leaveOverridden: false, overtimeOverridden: false,
   pensionSchemeName: null, pensionBase: 0, pensionEmployee: 0, pensionEmployer: 0,
   leaveProvisionBefore: null, leaveProvisionChange: null, leaveProvisionAfter: null,
   standardHours: 0, loggedHours: 0, directHours: 0, labourRate: 0, labourAbsorbed: 0,
@@ -89,6 +89,22 @@ describe('PayrollLineEditor', () => {
     expect(screen.queryByText('auto')).toBeNull();
     await act(async () => { vi.advanceTimersByTime(EDIT_DEBOUNCE_MS + 10); });
     expect(mutateAsync.mock.calls[0][0].input).toEqual({ halfPayDays: 3 });
+  });
+
+  it('hands typed overtime back to the timesheets', async () => {
+    mutateAsync.mockResolvedValue({});
+    render(
+      <table>
+        <tbody>
+          <PayrollLineEditor runId="r1" line={{ ...line, overtimeHours: 4, overtimeOverridden: true }} editable />
+        </tbody>
+      </table>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Use timesheet hours for/ }));
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(mutateAsync.mock.calls[0][0].input).toEqual({ overtimeOverridden: false });
   });
 
   it('Use leave records sends leaveOverridden false through the serialised save', async () => {

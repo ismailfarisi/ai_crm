@@ -72,6 +72,8 @@ export const updatePayrollLineSchema = z
     halfPayDays: z.coerce.number().min(0).max(31).optional(),
     /** Only `false`: hand the leave fields back to the records. */
     leaveOverridden: z.literal(false).optional(),
+    /** Only `false`: hand the overtime hours back to the timesheets. */
+    overtimeOverridden: z.literal(false).optional(),
   })
   .transform(stripUndefined);
 

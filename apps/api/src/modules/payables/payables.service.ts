@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -46,6 +47,7 @@ import {
   type RecordBillPaymentPayload,
   toBase,
   utcDay,
+  utcToday,
 } from '@saas/shared';
 import {
   allocateNextSequence,
@@ -66,6 +68,7 @@ import { PurchaseOrderLine } from '../purchasing/entities/purchase-order-line.en
 import { PurchasePolicyEntity } from '../purchasing/entities/purchase-policy.entity';
 import { Supplier } from '../purchasing/entities/supplier.entity';
 import { carryLandedCost } from '../inventory/landed-cost';
+import { PrepaidService } from '../overheads/prepaid.service';
 import { PrepaidSchedule } from './entities/prepaid-schedule.entity';
 import {
   BillPayment,
@@ -151,6 +154,8 @@ const POSTED_BILL_STATUSES: BillStatus[] = [
 
 @Injectable()
 export class PayablesService {
+  private readonly logger = new Logger(PayablesService.name);
+
   constructor(
     @InjectRepository(SupplierBill)
     private readonly bills: Repository<SupplierBill>,
@@ -160,6 +165,7 @@ export class PayablesService {
     private readonly dataSource: DataSource,
     private readonly tax: TaxService,
     private readonly notifications: NotificationsService,
+    private readonly prepaid: PrepaidService,
   ) {}
 
   /* ------------------------------------------------------------------ *
@@ -783,7 +789,8 @@ export class PayablesService {
       );
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const schedules: PrepaidSchedule[] = [];
+    const approved = await this.dataSource.transaction(async (manager) => {
       const bill = await this.lockBill(manager, tenantId, id);
       this.assertTransition(bill, 'APPROVED');
 
@@ -942,7 +949,6 @@ export class PayablesService {
       // it is released. Same transaction as the posting, so a schedule exists
       // exactly when the prepaid debit does.
       const scheduleRepo = manager.getRepository(PrepaidSchedule);
-      const schedules: PrepaidSchedule[] = [];
       for (const line of bill.lines ?? []) {
         if (line.purchaseOrderLineId || !isSpread(line)) continue;
         schedules.push(
@@ -980,7 +986,8 @@ export class PayablesService {
             last.totalBase = money(Number(last.totalBase) + diff);
           }
         }
-        for (const schedule of schedules) await scheduleRepo.save(schedule);
+        for (const [i, schedule] of schedules.entries())
+          schedules[i] = await scheduleRepo.save(schedule);
       }
 
       await this.notifications.resolve(tenantId, bill.id, manager);
@@ -994,6 +1001,19 @@ export class PayablesService {
       bill.journalEntryId = entry.id;
       return manager.getRepository(SupplierBill).save(bill);
     });
+
+    // The months already begun belong in this month's costs today, not after
+    // the nightly run. That run picks up anything that fails here.
+    for (const schedule of schedules) {
+      try {
+        await this.prepaid.releaseSchedule(schedule, utcToday());
+      } catch (err) {
+        this.logger.warn(
+          `Prepaid release after approving ${approved.billNumber} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return approved;
   }
 
   /**

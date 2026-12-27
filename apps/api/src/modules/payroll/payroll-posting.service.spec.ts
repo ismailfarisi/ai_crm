@@ -646,6 +646,26 @@ describe('PayrollPostingService', () => {
       expect(ctx.entries.rows).toHaveLength(0);
     });
 
+    it('pays overtime from timesheets added after the draft was made', async () => {
+      const ctx = setup();
+      const run = await draft(ctx, '2026-10');
+      ctx.timesheets.rows.push({
+        id: 'late-1',
+        tenantId: T,
+        employeeId: 'a',
+        workDate: '2026-10-05',
+        hours: 10,
+        operationId: null,
+        workOrderId: null,
+        indirectCategory: 'OTHER',
+        runLineId: null,
+      });
+      await ctx.service.approve(T, run.id, APPROVER);
+      const row = ctx.lines.rows.find((l) => l.employeeId === 'a');
+      expect(row.overtimeHours).toBe(2);
+      expect(row.overtimeAmount).toBeGreaterThan(0);
+    });
+
     it('refuses (409) a line whose employee has an approved or paid settlement', async () => {
       const ctx = setup();
       const run = await draft(ctx, '2026-10');
@@ -1451,16 +1471,17 @@ describe('PayrollPostingService', () => {
       const out = await ctx.service.approve(T, run.id, APPROVER);
 
       const a = ctx.lines.rows.find((l) => l.employeeId === 'a');
-      // cost = salary + pension + gratuity + leave provision, over 208 h.
+      // cost = salary + pension + gratuity + leave provision, over 208 h and
+      // the 4 h of overtime in the two ten-hour days.
       const cost = r2(
         a.salaryCost +
           a.pensionEmployer +
           a.gratuityAccrual +
           a.leaveProvisionChange,
       );
-      const rate = Math.round((cost / 208) * 10000) / 10000;
+      const rate = Math.round((cost / 212) * 10000) / 10000;
       expect(a).toMatchObject({
-        standardHours: 208,
+        standardHours: 212,
         loggedHours: 68,
         directHours: 60,
         labourRate: rate,
@@ -1505,13 +1526,18 @@ describe('PayrollPostingService', () => {
       ).toBe('ACTUAL');
     });
 
-    it('leaves the payroll journal exactly as it is without timesheets', async () => {
+    it('leaves the payroll journal as it is without timesheets, overtime aside', async () => {
       const plain = setup();
       const plainRun = await draft(plain, '2026-10');
       await plain.service.approve(T, plainRun.id, APPROVER);
       const withJobs = setup();
       addJobs(withJobs);
       const jobsRun = await draft(withJobs, '2026-10');
+      // Typed as none, so the ten-hour days add no overtime.
+      Object.assign(
+        withJobs.lines.rows.find((l) => l.employeeId === 'a'),
+        { overtimeHours: 0, overtimeOverridden: true },
+      );
       await withJobs.service.approve(T, jobsRun.id, APPROVER);
       const main = (ctx: Ctx, n: string) =>
         ctx.entries.rows.find((e) => e.entryNumber === `JE-${n}`);

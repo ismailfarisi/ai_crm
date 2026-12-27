@@ -85,7 +85,7 @@ export class OverheadRateService {
       baseCurrencyFor(this.journal.manager, tenantId),
     ]);
     if (
-      suggestion.status !== 'READY' ||
+      !['READY', 'EARLY_ESTIMATE'].includes(suggestion.status) ||
       suggestion.suggestedPct === null ||
       !suggestion.from ||
       !suggestion.to
@@ -122,8 +122,9 @@ export class OverheadRateService {
     });
     const classified = classifyAccounts(ledger);
 
+    // The current month is read too: an early estimate for new books counts it.
     const end = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1),
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1),
     );
     const start = new Date(
       Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - months, 1),

@@ -4,9 +4,11 @@ import { useState } from 'react';
 import { AlertTriangle, Download } from 'lucide-react';
 import {
   PERMISSIONS,
+  periodBounds,
   todayInDubai,
   type BalanceSheetDto,
   type MarginReportDto,
+  type PendingPayrollDto,
   type ProfitAndLossDto,
   type ReceivablesAgingDto,
   type StatementLineDto,
@@ -42,7 +44,9 @@ export function ReportsView({ initialReport }: { initialReport?: string } = {}) 
     () => TABS.find((t) => t.key === initialReport)?.key ?? 'profit-and-loss',
   );
   const [from, setFrom] = useState(() => `${todayInDubai().slice(0, 4)}-01-01`);
-  const [to, setTo] = useState(() => todayInDubai());
+  // To the month's end: payroll and labour post on its last day, so stopping
+  // today would leave out what the month has already cost.
+  const [to, setTo] = useState(() => periodBounds(todayInDubai().slice(0, 7)).last);
   const [asOf, setAsOf] = useState(() => todayInDubai());
   const [period, setPeriod] = useState(lastMonth);
   const [by, setBy] = useState<'customer' | 'template'>('customer');
@@ -155,15 +159,49 @@ function Section({ title, lines, total, totalLabel }: { title: string; lines: St
   );
 }
 
+const PENDING_BASIS: Record<PendingPayrollDto['basis'], string> = {
+  POSTED_LATER: 'posted later in the month',
+  DRAFT: 'draft run, not approved',
+  ESTIMATE: 'estimate from salary packages',
+};
+
+const monthName = (month: string) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 function ProfitAndLoss({ params }: { params: ReportParams }) {
   const { data, error } = useFinancialReport<ProfitAndLossDto>('profit-and-loss', params);
   if (!data) return <Loading error={error} />;
+  const pending = data.pendingPayroll ?? [];
+  const net = pending.length > 0 ? data.netProfitAfterPending : data.netProfit;
   return (
     <div className="space-y-4">
       <Section title="Income" lines={data.income} total={data.totalIncome} totalLabel="Total income" />
       <Section title="Expenses" lines={data.expenses} total={data.totalExpenses} totalLabel="Total expenses" />
-      <p className="rounded bg-surface-sunk px-4 py-3 text-lg font-semibold tabular-nums text-ink">
-        Net {data.netProfit >= 0 ? 'profit' : 'loss'}: {money(Math.abs(data.netProfit))} {data.baseCurrency}
+      {pending.length > 0 && (
+        <section data-testid="pending-payroll" className="rounded border border-line bg-surface px-4 py-3 text-sm">
+          <h2 className="font-medium text-ink">Payroll not in these figures yet</h2>
+          <ul className="mt-1 space-y-1 text-ink-muted">
+            {pending.map((p) => (
+              <li key={`${p.month}-${p.basis}`} className="flex justify-between gap-4">
+                <span>
+                  {monthName(p.month)}, whole month ({PENDING_BASIS[p.basis]})
+                </span>
+                <span className="tabular-nums">{money(p.amount)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 flex justify-between gap-4 text-ink-muted">
+            <span>Net {data.netProfit >= 0 ? 'profit' : 'loss'} in the books</span>
+            <span className="tabular-nums">{money(Math.abs(data.netProfit))}</span>
+          </p>
+        </section>
+      )}
+      <p
+        data-testid="net-profit"
+        className="rounded bg-surface-sunk px-4 py-3 text-lg font-semibold tabular-nums text-ink"
+      >
+        Net {net >= 0 ? 'profit' : 'loss'}
+        {pending.length > 0 ? ' after payroll' : ''}: {money(Math.abs(net))} {data.baseCurrency}
       </p>
     </div>
   );
