@@ -2476,6 +2476,37 @@ API restart mid-download or a provider outage stays failed.
 - **Quoted cost is the quote's line costs as snapshotted**, so lines typed with
   no cost make it low (the card says so) until improvement 1 lands.
 
+## Die lines
+
+How it works: a box is a *description* (`DielineSpec` in
+`packages/shared/src/dielines/spec.ts`). The AI only ever fills that in, with
+every "not stated" left as a gap; plain code draws it, folds it up in 3D,
+measures the fit and refuses what does not work. So a new kind of box is a new
+style or field there, never a new prompt trick.
+
+- **Reading has not been measured against a live model — open.** The tests
+  script the model's answers. They prove what happens to an answer, not how
+  often it is right. Sizes the request does not contain are flagged for a
+  person whatever the model says, and sizes read off a picture always are.
+- **Not drawn yet — open:** collapsible magnetic boxes, hinges and other
+  hardware, snap-lock and auto-lock bottoms, slit locks on tucks, ears on the
+  mailer's lid, trays with curved walls, dividers in a shaped box, wood
+  joints. The AI lists these under "asked for, but not on this drawing".
+- **No CF2 export — by design for now.** There was no reader to check one
+  against. Die makers take the DXF (millimetres, one layer per kind of line)
+  or the PDF (full size, one spot colour per kind of line).
+- **It is a drawing to quote and sample from, not a finished die.** Knife and
+  crease widths, nicks, ejection rubber, grain and sheet layout stay with the
+  die maker. Every file says DRAFT until somebody with `dieline:approve` has
+  approved that revision, and carries the list of what to check.
+- **An approved drawing is kept as drawn** (`dielines.approved_drawing`), so a
+  later fix to the drawing code never changes what was signed off. Drafts are
+  redrawn each time they are opened.
+- **It can differ from the costing blank by a few millimetres — by design.**
+  Rigid box bases match the costing template exactly; the drawn lid is about
+  2 mm bigger because it allows for the covering. Mailers and handmade boxes
+  are costed from rougher formulas.
+
 ## Staging environment
 
 True of the staging box (`ssh ismail`, `~/ai_crm`), not of the code.

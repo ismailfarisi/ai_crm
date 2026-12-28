@@ -35,6 +35,7 @@ import { inventoryDomain, INVENTORY_PERMISSIONS } from './inventory';
 import { billsDomain, BILL_PERMISSIONS } from './payables';
 import { salesOrdersDomain, SALES_ORDER_PERMISSIONS } from './orders';
 import { workOrdersDomain, WORK_ORDER_PERMISSIONS } from './production';
+import { dielinesDomain, DIELINE_PERMISSIONS } from './dielines';
 import {
   creditNotesDomain,
   deliveryNotesDomain,
@@ -78,6 +79,7 @@ export {
   billsDomain,
   salesOrdersDomain,
   workOrdersDomain,
+  dielinesDomain,
   creditNotesDomain,
   deliveryNotesDomain,
   taxDomain,
@@ -120,6 +122,7 @@ export const PERMISSION_DOMAINS: PermissionDomain[] = [
   billsDomain,
   salesOrdersDomain,
   workOrdersDomain,
+  dielinesDomain,
   creditNotesDomain,
   deliveryNotesDomain,
   taxDomain,
@@ -155,6 +158,7 @@ export const PERMISSIONS = {
   ...BILL_PERMISSIONS,
   ...SALES_ORDER_PERMISSIONS,
   ...WORK_ORDER_PERMISSIONS,
+  ...DIELINE_PERMISSIONS,
   ...CREDIT_NOTE_PERMISSIONS,
   ...DELIVERY_NOTE_PERMISSIONS,
   ...TAX_PERMISSIONS,

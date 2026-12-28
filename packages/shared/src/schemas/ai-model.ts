@@ -81,6 +81,13 @@ export const AI_MODEL_FEATURES = [
     features: ['quote.rfq_extract', 'email.rfq_check', 'order.po_read'],
   },
   {
+    key: 'die_lines',
+    label: 'Die lines',
+    description:
+      'Reading a request, a sketch or a change into the description a box is drawn from.',
+    features: ['dieline.read', 'dieline.change'],
+  },
+  {
     key: 'inbox',
     label: 'Customer inbox and follow-ups',
     description:

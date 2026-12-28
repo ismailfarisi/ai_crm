@@ -73,6 +73,7 @@ import { useLiveRecost } from './use-live-recost';
 import { QuickCostDialog, type QuickCostResult } from './quick-cost-dialog';
 import { AttachmentsPanel } from '@/components/platform/attachments-panel';
 import { QuoteProofsPanel } from '@/components/quotes/quote-proofs-panel';
+import { QuoteDielinesCard } from '@/components/dielines/quote-dielines-card';
 import { ActivityTimeline } from '@/components/platform/activity-timeline';
 import { useQuoteSalesOrder } from '@/hooks/use-sales-orders';
 import { useQuoteDepositDefault } from '@/hooks/use-online-payments';
@@ -1154,6 +1155,8 @@ export function QuoteEditorPage({
           customerName={headerData.customerName || null}
         />
       )}
+
+      {id && <QuoteDielinesCard quoteId={id} lines={items} unsaved={hasUnsavedChanges} />}
 
       {/* Files and history, once the quote exists to hang them off */}
       {id && (

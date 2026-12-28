@@ -15,6 +15,7 @@ import { inventoryEndpoints, inventoryKeys } from './inventory';
 import { payablesEndpoints, payablesKeys } from './payables';
 import { ordersEndpoints, ordersKeys } from './orders';
 import { productionEndpoints, productionKeys } from './production';
+import { dielinesEndpoints, dielinesKeys } from './dielines';
 import { creditsEndpoints, creditsKeys } from './credits';
 import { platformEndpoints, platformKeys } from './platform';
 import { documentTemplatesEndpoints, documentTemplatesKeys } from './document-templates';
@@ -55,6 +56,7 @@ const SLICES = [
   ['payables', payablesEndpoints, payablesKeys],
   ['orders', ordersEndpoints, ordersKeys],
   ['production', productionEndpoints, productionKeys],
+  ['dielines', dielinesEndpoints, dielinesKeys],
   ['credits', creditsEndpoints, creditsKeys],
   ['platform', platformEndpoints, platformKeys],
   ['documentTemplates', documentTemplatesEndpoints, documentTemplatesKeys],
@@ -74,7 +76,7 @@ const API_SECTIONS = [
   'quotes', 'catalog', 'invoices', 'channels', 'channelAgents', 'aiAgents', 'intentAgentConfig',
   'automations', 'finance', 'expenses', 'ai', 'suppliers',
   'purchaseOrders', 'purchasePolicy', 'inventory', 'goodsReceipts', 'bills',
-  'salesOrders', 'quoteAcceptance', 'jobFollowUps', 'workOrders', 'board', 'creditNotes', 'deliveryNotes', 'tax', 'eInvoices',
+  'salesOrders', 'quoteAcceptance', 'jobFollowUps', 'workOrders', 'board', 'dielines', 'creditNotes', 'deliveryNotes', 'tax', 'eInvoices',
   'notifications', 'billing', 'currencies', 'reports', 'organization', 'branches', 'audit', 'attachments',
   'documentTemplates', 'savedViews', 'customObjects', 'assistant',
   'employees', 'payroll', 'settlements', 'timesheets', 'books', 'email', 'companies',
@@ -103,6 +105,7 @@ const QUERY_KEYS = [
   'bills', 'bill', 'billMatch', 'billPayments', 'billAging', 'billableLines',
   'salesOrders', 'salesOrder', 'salesOrderCosts', 'quoteSalesOrder',
   'jobFollowUps', 'workOrderAssignees', 'workOrders', 'workOrder', 'workOrderVariance', 'boardColumns',
+  'dielines', 'dieline', 'quoteDielines',
   'creditNotes', 'creditNoteRefunds', 'deliveryNotes', 'taxCodes', 'uaeVatStatus', 'taxRules', 'taxReport', 'eInvoices', 'eInvoiceSettings', 'eInvoiceDocument',
   'notifications', 'billingPlans', 'subscription', 'currencySettings', 'fxRates', 'financialReport',
   'organization', 'branches', 'audit', 'auditForSubject', 'attachments',

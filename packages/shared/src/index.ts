@@ -53,6 +53,7 @@ export * from './schemas/books';
 export * from './ai/types';
 export * from './costing';
 export * from './packaging';
+export * from './dielines';
 export * from './imports';
 export * from './inventory/valuation';
 export * from './payables/matching';

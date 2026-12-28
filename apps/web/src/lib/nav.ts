@@ -25,6 +25,7 @@ import {
   Radio,
   Receipt,
   ReceiptText,
+  Scissors,
   ShieldCheck,
   Store,
   UserRoundCog,
@@ -136,6 +137,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: PackageCheck,
         rule: { permission: PERMISSIONS.SALES_ORDER_READ },
         hint: 'Accepted jobs, from deposit to delivery and final invoice',
+      },
+      {
+        href: '/dielines',
+        label: 'Die lines',
+        icon: Scissors,
+        rule: { permission: PERMISSIONS.DIELINE_READ },
+        hint: 'Cutting drawings for boxes, read from a request or typed in',
       },
       {
         href: '/production',
