@@ -26,6 +26,7 @@ export const APP_ROUTES = [
   'contacts',
   'customers',
   'dashboard',
+  'dielines',
   'email',
   'finance',
   'inbox',
