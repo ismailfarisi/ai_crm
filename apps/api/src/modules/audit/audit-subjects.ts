@@ -39,6 +39,7 @@ import {
   EInvoice,
   EInvoiceSettings,
 } from '../einvoicing/entities/e-invoice.entity';
+import { Dieline } from '../dielines/entities/dieline.entity';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
 import { LedgerAccount } from '../finance/entities/ledger-account.entity';
 import { BankStatementLine } from '../finance/entities/bank-statement-line.entity';
@@ -82,6 +83,7 @@ export const AUDIT_SUBJECTS: Record<string, AuditSubject> = {
   'job-follow-ups': { subject: 'JOB_FOLLOW_UP', entity: JobFollowUp },
   'credit-notes': { subject: 'CREDIT_NOTE', entity: CreditNote },
   'delivery-notes': { subject: 'DELIVERY_NOTE', entity: DeliveryNote },
+  dielines: { subject: 'DIELINE', entity: Dieline },
   'e-invoices': { subject: 'E_INVOICE', entity: EInvoice },
   'e-invoices/settings': {
     subject: 'E_INVOICE_SETTINGS',

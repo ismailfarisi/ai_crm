@@ -47,7 +47,7 @@ It's one system instead of five, live in days rather than months, and priced for
 
 ## Capabilities and Constraints
 
-**Modules in the app today:** dashboard, shared inbox, contacts, customers, custom objects, quotes, orders, invoices, catalog (costing formulas, materials, rates, costing accuracy), production (work orders, time logging), inventory, purchasing (POs, bills with capture and three-way matching), finance (books, bank reconciliation with group matching, expenses, VAT), people and payroll, automations, the assistant, and settings.
+**Modules in the app today:** dashboard, shared inbox, contacts, customers, custom objects, quotes, orders, invoices, catalog (costing formulas, materials, rates, costing accuracy), production (work orders, time logging), die lines (read from a request or typed in, drawn, checked and approved for cutting), inventory, purchasing (POs, bills with capture and three-way matching), finance (books, bank reconciliation with group matching, expenses, VAT), people and payroll, automations, the assistant, and settings.
 
 **Constraints:**
 - The app is English only today. Arabic is promised as "coming", so layouts must not rule out RTL later. Short sentences translate cleanly.

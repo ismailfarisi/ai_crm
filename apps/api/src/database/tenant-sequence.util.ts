@@ -25,7 +25,8 @@ export type TenantSequenceName =
   | 'employee_number'
   | 'payroll_run_number'
   | 'settlement_number'
-  | 'journal_number';
+  | 'journal_number'
+  | 'dieline_number';
 
 /**
  * Sequences that keep counting across years. Everything else restarts at 1 on

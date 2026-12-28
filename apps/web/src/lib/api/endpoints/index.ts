@@ -20,6 +20,7 @@ import { inventoryEndpoints, inventoryKeys } from './inventory';
 import { payablesEndpoints, payablesKeys } from './payables';
 import { ordersEndpoints, ordersKeys } from './orders';
 import { productionEndpoints, productionKeys } from './production';
+import { dielinesEndpoints, dielinesKeys } from './dielines';
 import { creditsEndpoints, creditsKeys } from './credits';
 import { eInvoicesEndpoints, eInvoicesKeys } from './e-invoices';
 import { platformEndpoints, platformKeys } from './platform';
@@ -48,6 +49,7 @@ export * from './inventory';
 export * from './payables';
 export * from './orders';
 export * from './production';
+export * from './dielines';
 export * from './credits';
 export * from './e-invoices';
 export * from './platform';
@@ -77,6 +79,7 @@ export const api = {
   ...payablesEndpoints,
   ...ordersEndpoints,
   ...productionEndpoints,
+  ...dielinesEndpoints,
   ...creditsEndpoints,
   ...eInvoicesEndpoints,
   ...platformEndpoints,
@@ -107,6 +110,7 @@ export const queryKeys = {
   ...payablesKeys,
   ...ordersKeys,
   ...productionKeys,
+  ...dielinesKeys,
   ...creditsKeys,
   ...eInvoicesKeys,
   ...platformKeys,
