@@ -6,7 +6,7 @@ import { buildDieline, DIELINE_EXAMPLES, PERMISSIONS, type DielineDto, type Diel
 import { useDieline, useDielineActions, useDownloadDieline, useMakeDielines, useQuoteDielines, useRedrawDieline } from '@/hooks/use-dielines';
 import { useCan } from '@/lib/session-context';
 import { DielinePage } from './dieline-page';
-import { NewDieline } from './new-dieline';
+import { DRAWN_EXAMPLES, NewDieline } from './new-dieline';
 import { QuoteDielinesCard } from './quote-dielines-card';
 
 const push = vi.fn();
@@ -181,9 +181,13 @@ describe('a new die line', () => {
     expect(make.mutate.mock.calls[0][0]).toMatchObject({ kind: 'spec', spec: { footprint: 'heart' } });
   });
 
-  it('shows a picture of the finished box for every kind', () => {
+  it('shows the finished box for every kind, or its die line where there is no picture', () => {
     render(<NewDieline />);
     for (const { key, label } of DIELINE_EXAMPLES) {
+      if (DRAWN_EXAMPLES.has(key)) {
+        expect(button(label).querySelector('svg'), `${key} shows nothing`).not.toBeNull();
+        continue;
+      }
       const src = button(label).querySelector('img')?.getAttribute('src');
       expect(src).toBe(`/dielines/${key}.webp`);
       expect(existsSync(join(process.cwd(), 'public', src!)), `${key} has no picture in public/dielines`).toBe(true);

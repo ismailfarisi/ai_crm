@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Sparkles } from 'lucide-react';
-import { DIELINE_EXAMPLES, DIELINE_REQUEST_MAX, type DielineListItemDto } from '@saas/shared';
+import { buildDieline, DIELINE_EXAMPLES, DIELINE_REQUEST_MAX, dielineSvg, type DielineListItemDto } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/field';
 import { Card, CardBody, CardHeader, CardTitle, PageHeader } from '@/components/ui/primitives';
@@ -13,6 +13,14 @@ import { DielineStatusBadge } from './dieline-status';
 
 const FILE_TYPES = 'application/pdf,image/png,image/jpeg,image/webp';
 const FILE_MAX = 10 * 1024 * 1024;
+
+/** Examples with no picture in public/dielines yet. They show their die line instead. */
+export const DRAWN_EXAMPLES: ReadonlyMap<string, string> = new Map(
+  DIELINE_EXAMPLES.filter((e) => ['fold-flat', 'hinged'].includes(e.key)).map((e) => [
+    e.key,
+    dielineSvg(buildDieline(e.spec), { labels: false, dimensions: false }),
+  ]),
+);
 
 export function NewDieline({ quoteId }: { quoteId?: string }) {
   const router = useRouter();
@@ -128,15 +136,23 @@ export function NewDieline({ quoteId }: { quoteId?: string }) {
                     className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-start transition hover:border-border-strong focus-visible:outline-2 focus-visible:outline-brand-ring disabled:opacity-60"
                   >
                     {/* The finished box, one picture per example key. The label below names it. */}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/dielines/${e.key}.webp`}
-                      alt=""
-                      width={640}
-                      height={427}
-                      loading="lazy"
-                      className="aspect-[3/2] w-full object-cover"
-                    />
+                    {DRAWN_EXAMPLES.has(e.key) ? (
+                      <span
+                        aria-hidden
+                        className="flex aspect-[3/2] w-full items-center justify-center overflow-hidden p-3 [&_svg]:h-full [&_svg]:w-full"
+                        dangerouslySetInnerHTML={{ __html: DRAWN_EXAMPLES.get(e.key)! }}
+                      />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`/dielines/${e.key}.webp`}
+                        alt=""
+                        width={640}
+                        height={427}
+                        loading="lazy"
+                        className="aspect-[3/2] w-full object-cover"
+                      />
+                    )}
                     <span className="p-3 text-sm font-medium text-ink">{e.label}</span>
                   </button>
                 </li>
