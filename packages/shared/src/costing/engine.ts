@@ -17,6 +17,7 @@ import type {
   PriceBreak,
   PriceResult,
   ProductTemplate,
+  TemplateMaterial,
   TemplateParameter,
   ToolingCostLine,
 } from './types';
@@ -184,6 +185,25 @@ function validateParameter(parameter: TemplateParameter, raw: ExprValue): ExprVa
   }
 }
 
+/**
+ * The parameter a bought-in line is priced from, when the line is nothing but
+ * that price: what a supplier or factory charges for one piece. Worked out
+ * from the template itself, so the templates a shop installed long ago are
+ * covered without a new version of each.
+ */
+function priceParameterOf(template: ProductTemplate, line: TemplateMaterial): TemplateParameter | null {
+  if (line.mode !== 'PER_UNIT') return null;
+  const parameter = template.parameters.find((p) => p.key === line.quantityFormula?.trim());
+  if (!parameter || parameter.type !== 'NUMBER') return null;
+  return parameter.unit === template.currency || parameter.key.endsWith('_price') ? parameter : null;
+}
+
+/** Why a template cannot be priced yet, for the person filling it in. */
+export function missingPriceMessage(labels: string[]): string {
+  const names = labels.map((label) => label.toLowerCase()).join(' and ');
+  return `Enter the ${names} first. Without it there is no cost to work a price out from.`;
+}
+
 /* ------------------------------------------------------------------ *
  * The costing run
  * ------------------------------------------------------------------ */
@@ -204,6 +224,7 @@ export function costTemplate(
   const resolvedParameters = resolveParameters(template, parameters);
 
   const scope: Record<string, ExprValue> = { ...resolvedParameters, quantity };
+  const missingPrices: string[] = [];
 
   const read = (formula: string, label: string): ExprValue => {
     try {
@@ -331,6 +352,8 @@ export function costTemplate(
       if (per < 0) {
         throw new CostingError(`Material line "${line.key}" produced a negative quantity`);
       }
+      const unpriced = per === 0 ? priceParameterOf(template, line) : null;
+      if (unpriced && !missingPrices.includes(unpriced.label)) missingPrices.push(unpriced.label);
       const total = (line.mode === 'PER_UNIT' ? per * quantity : per) * (1 + wastePct);
       // Discrete stock is bought whole; bulk stock is not.
       purchaseUnits = material.uom === 'EACH' || material.uom === 'SHEET' ? Math.ceil(total) : total;
@@ -502,6 +525,7 @@ export function costTemplate(
     criticalPathMinutes: criticalPath(operationLines),
     scope: { ...scope },
     warnings,
+    missingPrices,
     ...(swapped ? { dieline: swapped.dieline } : {}),
   };
 }

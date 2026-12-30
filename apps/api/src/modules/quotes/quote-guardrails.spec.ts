@@ -231,6 +231,28 @@ describe('QuotesService — margin guardrails', () => {
       }
     });
 
+    it('lets nobody approve a line whose supplier price is missing', async () => {
+      withViolations([
+        {
+          code: 'SUPPLIER_PRICE_MISSING',
+          message: '"Jars" has no supplier unit price',
+          lineId: 'line-1',
+          actual: 0,
+          limit: 0,
+          blocking: true,
+        },
+      ]);
+      withPermissions([
+        PERMISSIONS.QUOTE_APPROVE,
+        PERMISSIONS.QUOTE_APPROVE_BELOW_MARGIN,
+      ]);
+
+      await expect(
+        service.sendSignal(tenantId, quoteId, 'APPROVE', undefined, approverId),
+      ).rejects.toThrow('has no supplier unit price');
+      expect(quoteRepo.update).not.toHaveBeenCalled();
+    });
+
     it('lets an actor holding the override through', async () => {
       withViolations([BELOW_FLOOR]);
       withPermissions([

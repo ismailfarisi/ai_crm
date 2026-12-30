@@ -3,6 +3,7 @@ import { Repository } from 'typeorm';
 import {
   buildDieline,
   dielineSpecFromCosting,
+  findStarterTemplate,
   PERMISSIONS,
   RIGID_BOX_TEMPLATE,
   stockNeeds,
@@ -1425,9 +1426,7 @@ describe('CostingService', () => {
       });
       const {
         items: [again],
-      } = await service.recostLines(tenantId, [
-        { ...line, quantity: 200 } as never,
-      ]);
+      } = await service.recostLines(tenantId, [{ ...line, quantity: 200 }]);
       // 90 for the job whatever the quantity, and 1.50 on each of 200.
       expect(again.cost!.machineCost + again.cost!.laborCost).toBeCloseTo(
         390,
@@ -1441,6 +1440,96 @@ describe('CostingService', () => {
       await expect(
         service.recostLines(tenantId, [{ ...line, operations } as never]),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('a bought-in line with no supplier price', () => {
+    const starter = findStarterTemplate('bought-in-item')!;
+    const boughtId = '55555555-5555-4555-8555-555555555555';
+
+    beforeEach(() => {
+      materials.find = jest.fn().mockResolvedValue(
+        Object.values(starter.catalog.materials).map((m) => ({
+          ...m,
+          tenantId,
+        })),
+      );
+      workCenters.find = jest.fn().mockResolvedValue(
+        Object.values(starter.catalog.workCenters).map((w) => ({
+          ...w,
+          tenantId,
+        })),
+      );
+      templates.findOne = jest.fn().mockResolvedValue({
+        ...starter.template,
+        id: boughtId,
+        tenantId,
+        templateKey: 'bought-in-item',
+      });
+    });
+
+    const line = (supplier_unit_price: number): QuoteLineItem => ({
+      id: 'jars',
+      type: 'product',
+      description: 'Glass jars',
+      templateId: boughtId,
+      quantity: 500,
+      unitPrice: 0.4,
+      parameters: { supplier_unit_price, freight_per_order: 150 },
+      cost: { unitCost: 0.02, totalCost: 8.12, source: 'COMPUTED' },
+    });
+
+    it('is not added to a quote, and says what is missing', async () => {
+      const add = (supplier_unit_price: number) =>
+        service.resolveLines(tenantId, {
+          lines: [
+            {
+              kind: 'TEMPLATE',
+              templateId: boughtId,
+              quantity: 500,
+              parameters: { supplier_unit_price, freight_per_order: 150 },
+              discount: 0,
+              toolingAlreadyOwned: [],
+            },
+          ],
+        });
+      await expect(add(0)).rejects.toThrow(
+        'Enter the supplier unit price first',
+      );
+      const { lines } = await add(3.2);
+      expect(lines[0].unitPrice).toBeGreaterThan(3.5);
+    });
+
+    it('gives no price breaks to pick from', async () => {
+      const prices = (supplier_unit_price: number) =>
+        service.priceBreaks(tenantId, boughtId, {
+          quantities: [100, 500],
+          parameters: { supplier_unit_price },
+          toolingAlreadyOwned: [],
+        });
+      expect(await prices(0)).toMatchObject({
+        breaks: [],
+        missingPrices: ['Supplier unit price'],
+      });
+      expect((await prices(3.2)).breaks).toHaveLength(2);
+    });
+
+    it('stops a quote saved before the check, and clears once it is priced', async () => {
+      const before = await service.recostLines(tenantId, [line(0)]);
+      expect(before.items[0].cost).toBeUndefined();
+      expect(before.violations).toEqual([
+        expect.objectContaining({
+          code: 'SUPPLIER_PRICE_MISSING',
+          lineId: 'jars',
+          blocking: true,
+        }),
+      ]);
+
+      const after = await service.recostLines(tenantId, [
+        { ...line(3.2), unitPrice: 5.25, missingPrices: ['sent by a client'] },
+      ]);
+      expect(after.items[0]).not.toHaveProperty('missingPrices');
+      expect(after.violations).toEqual([]);
     });
   });
 });

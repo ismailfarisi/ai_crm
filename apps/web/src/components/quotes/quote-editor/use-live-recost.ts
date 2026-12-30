@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { toast } from 'sonner';
 import { convertLineCost, quickCostSnapshot, type QuoteLineItem } from '@saas/shared';
+import { priceAtSameMargin, pricedAtOf, templateOffer, type PricedAt, type PriceOffer } from './price-offer';
 import { api } from '@/lib/api/endpoints';
 
 /** How long a quantity has to sit still before a template line is re-costed. */
@@ -29,6 +30,11 @@ const round2 = (value: number) => Number(value.toFixed(2));
  * costing engine, and the margin says "Re-costing…" until the answer is in.
  * Answers come back in the quote's `currency`. `recost` does the same when a
  * line's size or its die line changes, which its quantity does not show.
+ *
+ * The price stays the estimator's own. It was worked out for the old quantity
+ * though, so `priceOffers` holds what the new one would be, to take or leave:
+ * freight and setup spread over 2,000 pieces instead of 10,000 turned a quote
+ * at 25% margin into a loss that nothing on the line explained.
  */
 export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>>, currency: string) {
   const [recosting, setRecosting] = useState<ReadonlySet<string>>(() => new Set());
@@ -38,6 +44,24 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
   const requested = useRef(new Map<string, string | number>());
   // The price the template itself gives at the latest cost, to offer beside the line's own.
   const [templatePrices, setTemplatePrices] = useState<Readonly<Record<string, number>>>({});
+
+  // What each line was priced for, from before its quantity was first edited.
+  const pricedAt = useRef(new Map<string, PricedAt>());
+  const [priceOffers, setPriceOffers] = useState<Readonly<Record<string, PriceOffer>>>({});
+
+  const offer = useCallback((lineId: string, unitPrice: number | null | undefined) => {
+    const was = pricedAt.current.get(lineId);
+    if (!was || !unitPrice) return;
+    setPriceOffers((prev) => ({ ...prev, [lineId]: { ...was, offer: unitPrice } }));
+  }, []);
+
+  const dropOffer = useCallback((lineId: string) => {
+    pricedAt.current.delete(lineId);
+    setPriceOffers((prev) => {
+      if (!(lineId in prev)) return prev;
+      return Object.fromEntries(Object.entries(prev).filter(([id]) => id !== lineId));
+    });
+  }, []);
 
   useEffect(() => {
     const pending = timers.current;
@@ -78,6 +102,8 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         const cost = resolved.lines[0]?.cost ?? null;
         const price = resolved.lines[0]?.unitPrice;
         if (price !== undefined) setTemplatePrices((prev) => ({ ...prev, [line.id]: price }));
+        const was = pricedAt.current.get(line.id);
+        offer(line.id, was && templateOffer(was, price, cost && Number(cost.unitCost), Number(line.discount) || 0));
         setItems((prev) =>
           prev.map((item) =>
             item.id === line.id && costedFor(item) === wanted ? { ...item, cost } : item,
@@ -93,7 +119,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         toast.warning(`Could not re-cost "${line.description || 'a line'}". It is re-costed when you save.`);
       }
     },
-    [setItems, settle, currency],
+    [setItems, settle, currency, offer],
   );
 
   const recostQuick = useCallback(
@@ -108,6 +134,8 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         });
         if (requested.current.get(line.id) !== quantity) return;
         const cost = convertLineCost(quickCostSnapshot(preview.breakdown), preview.currencyFactor);
+        const was = pricedAt.current.get(line.id);
+        offer(line.id, was && priceAtSameMargin(was, Number(cost.unitCost), Number(line.discount) || 0));
         setItems((prev) =>
           prev.map((item) => (item.id === line.id && Number(item.quantity) === quantity ? { ...item, cost } : item)),
         );
@@ -119,7 +147,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         toast.warning(`Could not re-cost "${line.description || 'a line'}". It is re-costed when you save.`);
       }
     },
-    [setItems, settle, currency],
+    [setItems, settle, currency, offer],
   );
 
   /** Costs a template line again shortly, once the edit has settled. */
@@ -143,7 +171,14 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         if (item.type !== 'product' || !item.cost) return item;
         const before = prev.find((line) => line.id === item.id);
         const quantity = Number(item.quantity) || 0;
+        // A price typed by hand is a decision; there is nothing left to offer.
+        if (before && Number(before.unitPrice) !== Number(item.unitPrice)) dropOffer(item.id);
         if (!before || (Number(before.quantity) || 0) === quantity) return item;
+        // Only from a settled cost: halfway through typing 2000 the line still
+        // carries the cost of another quantity.
+        if (!pricedAt.current.has(item.id) && !timers.current.has(item.id) && !requested.current.has(item.id)) {
+          pricedAt.current.set(item.id, pricedAtOf(before));
+        }
 
         if (item.templateId && quantity > 0) {
           schedule(item);
@@ -165,7 +200,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
         // Linear: the standing unit cost times the quantity, as the server does it.
         return { ...item, cost: { ...item.cost, totalCost: round2(Number(item.cost.unitCost) * quantity) } };
       }),
-    [schedule, recostQuick],
+    [schedule, recostQuick, dropOffer],
   );
 
   /** A line that went away has nothing left to re-cost. */
@@ -174,10 +209,11 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
       for (const lineId of lineIds) {
         clearTimeout(timers.current.get(lineId));
         settle(lineId);
+        dropOffer(lineId);
       }
     },
-    [settle],
+    [settle, dropOffer],
   );
 
-  return { apply, recosting, forget, recost: schedule, templatePrices };
+  return { apply, recosting, forget, recost: schedule, templatePrices, priceOffers, dropOffer };
 }

@@ -13,8 +13,8 @@ const CONTROL =
 interface OperationsFieldsProps {
   value: OperationsForm;
   onChange: (next: OperationsForm) => void;
-  /** What the server made of it at this quantity; undefined while it is working. */
-  cost?: OperationsCost;
+  /** What the server made of it at this quantity; null when the line has no price yet, undefined while it is working. */
+  cost?: OperationsCost | null;
   quantity: number;
   /** Costs are typed and shown in the books' currency. */
   currency: string;
@@ -51,7 +51,7 @@ export function OperationsFields({ value, onChange, cost, quantity, currency, so
     <fieldset className="space-y-3">
       <legend className="text-xs font-semibold text-ink-muted">Workshop operations</legend>
       <p className={cn('text-xs text-ink-muted tabular-nums', value.useBudget && 'line-through')}>
-        {cost ? `${source}: ${each(cost.calculated)}` : 'Working out the operations…'}
+        {cost ? `${source}: ${each(cost.calculated)}` : cost === null ? 'Shown once the line has a price' : 'Working out the operations…'}
       </p>
 
       <label className="flex min-h-8 items-center gap-2 text-sm text-ink">

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { lineMargin } from './margin-status';
 import { describeOperations } from './operations-form';
+import { PriceOfferNote, worthOffering, type PriceOffer } from './price-offer';
 
 export interface QuoteLinesTableProps {
   items: QuoteLineItem[];
@@ -44,6 +45,9 @@ export interface QuoteLinesTableProps {
   marginFloor?: number | null;
   /** Lines whose cost is being worked out again after a quantity change. */
   recostingIds?: ReadonlySet<string>;
+  /** For lines whose quantity changed: the price for the new one, to take or leave. */
+  priceOffers?: Readonly<Record<string, PriceOffer>>;
+  onKeepPrice?: (lineId: string) => void;
 }
 
 const LINE_ACTION =
@@ -160,6 +164,8 @@ export function QuoteLinesTable({
   canSeeCost = false,
   marginFloor = null,
   recostingIds,
+  priceOffers,
+  onKeepPrice,
 }: QuoteLinesTableProps) {
   const taxRateOptions =
     taxCodes.length > 0
@@ -450,6 +456,16 @@ export function QuoteLinesTable({
                           <Calculator className="size-3.5" aria-hidden />
                           {item.cost ? 'Costed from materials and hours. Change' : 'Costing needs checking'}
                         </button>
+                      )}
+                      {!readOnly && !recostingIds?.has(item.id) && worthOffering(item, priceOffers?.[item.id]) && (
+                        <PriceOfferNote
+                          line={item}
+                          lineNo={lineNo}
+                          offer={priceOffers![item.id]}
+                          currency={currency}
+                          onUse={() => handleItemChange(item.id, 'unitPrice', priceOffers![item.id].offer)}
+                          onKeep={() => onKeepPrice?.(item.id)}
+                        />
                       )}
                     </td>
 

@@ -134,6 +134,69 @@ describe('useLiveRecost', () => {
     expect(items[0].cost).toMatchObject({ totalCost: 72, source: 'QUICK' });
   });
 
+  // 10,000 jars cut to 2,000 kept the price freight had been spread over 10,000 for.
+  describe('the price for a new quantity', () => {
+    const harness = (line: QuoteLineItem) => {
+      const state = { items: [line] };
+      const setItems = vi.fn((update: QuoteLineItem[] | ((prev: QuoteLineItem[]) => QuoteLineItem[])) => {
+        state.items = typeof update === 'function' ? update(state.items) : update;
+      });
+      const { result } = renderHook(() => useLiveRecost(setItems, 'AED'));
+      const edit = async (patch: Partial<QuoteLineItem>, wait = 400) => {
+        act(() => {
+          state.items = result.current.apply(state.items, [{ ...state.items[0], ...patch }]);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(wait);
+        });
+      };
+      return { state, result, edit };
+    };
+    const jars: QuoteLineItem = {
+      ...catalogLine,
+      catalogItemId: null,
+      quantity: 10_000,
+      unitPrice: 4,
+      quickCost: { materials: [], hours: [], boughtIn: [], overheadPct: 0, costedForQuantity: 10_000 },
+      cost: { unitCost: 3, totalCost: 30_000, source: 'QUICK' },
+    };
+    const quickAnswer = (unitCost: number, quantity: number) =>
+      vi.mocked(api.catalog.quickCost).mockResolvedValue({
+        currencyFactor: 1,
+        breakdown: { unitCost, totalCost: unitCost * quantity },
+      } as never);
+
+    it('keeps the margin of a quick-costed line, and leaves the price alone', async () => {
+      const { state, result, edit } = harness(jars);
+      quickAnswer(4.5, 2000);
+      // Typed a digit at a time: the offer still compares with 10,000.
+      await edit({ quantity: 2 }, 100);
+      await edit({ quantity: 2000 });
+      expect(result.current.priceOffers['line-1']).toMatchObject({ quantity: 10_000, unitPrice: 4, offer: 6 });
+      expect(state.items[0].unitPrice).toBe(4);
+    });
+
+    it('is dropped once a price is typed', async () => {
+      const { result, edit } = harness(jars);
+      quickAnswer(4.5, 2000);
+      await edit({ quantity: 2000 });
+      await edit({ unitPrice: 5 });
+      expect(result.current.priceOffers).toEqual({});
+    });
+
+    it('is the price the template gives, unless the line was sold at another margin', async () => {
+      const answer = { lines: [{ unitPrice: 5.2, cost: { unitCost: 2.6, totalCost: 260, source: 'COMPUTED' } }] };
+      vi.mocked(api.catalog.resolveLines).mockResolvedValue(answer as never);
+      const atTemplate = harness({ ...templateLine, unitPrice: 4 });
+      await atTemplate.edit({ quantity: 50 });
+      expect(atTemplate.result.current.priceOffers['line-2'].offer).toBe(5.2);
+
+      const agreed = harness({ ...templateLine, unitPrice: 2.5 });
+      await agreed.edit({ quantity: 50 });
+      expect(agreed.result.current.priceOffers['line-2'].offer).toBe(3.25);
+    });
+  });
+
   it('costs a line again when its die line changes, and ignores the answer for the one before', async () => {
     const [first, second] = ['66666666-6666-4666-8666-666666666666', '77777777-7777-4777-8777-777777777777'];
     let items: QuoteLineItem[] = [{ ...templateLine, dielineId: first }];

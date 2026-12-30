@@ -48,6 +48,19 @@ function template(blankPreview: ProductTemplateDto['blankPreview']): ProductTemp
   } as unknown as ProductTemplateDto;
 }
 
+describe('TemplateConfigurator with no supplier price', () => {
+  it('asks for the price instead of showing one, and adds nothing', () => {
+    priceBreaks.mockReturnValueOnce({
+      data: { breaks: [], warnings: [], leadTimeDays: 0, missingPrices: ['Supplier unit price'] },
+      isLoading: false,
+      error: null,
+    } as never);
+    render(<TemplateConfigurator template={template(null)} onBack={vi.fn()} onAdd={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toContain('Enter the supplier unit price first');
+    expect((screen.getByRole('button', { name: /add to quote/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('TemplateConfigurator blank preview', () => {
   it('draws the box net for a template that opts in', () => {
     render(<TemplateConfigurator template={template('RIGID_BOX')} onBack={vi.fn()} onAdd={vi.fn()} />);

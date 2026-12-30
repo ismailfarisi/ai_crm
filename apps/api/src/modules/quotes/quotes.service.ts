@@ -28,6 +28,7 @@ import {
   UpdateQuotePayload,
   type GuardrailViolation,
   blockingQuoteViolations,
+  unwaivableQuoteViolations,
   keepStoredQuickCosts,
   type Permission,
   quoteTermsText,
@@ -339,6 +340,9 @@ export class QuotesService {
     // Warnings (a policy that is not enforced) are shown, never blocking.
     violations = blockingQuoteViolations(violations);
     if (!violations.length) return;
+
+    const [unknown] = unwaivableQuoteViolations(violations);
+    if (unknown) throw new BadRequestException(unknown.message);
 
     // No actor, or an automation acting as its owner, is an automated path.
     // A bot must never be the thing that waives a margin floor — not even
@@ -1324,7 +1328,10 @@ export class QuotesService {
     name: string,
     limit = 10,
   ): Promise<Quote[]> {
-    const pattern = `%${name.trim().toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const pattern = `%${name
+      .trim()
+      .toLowerCase()
+      .replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     return this.quoteRepository
       .createQueryBuilder('q')
       .where('q.tenantId = :tenantId', { tenantId })
