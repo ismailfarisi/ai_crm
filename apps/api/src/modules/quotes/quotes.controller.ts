@@ -449,11 +449,14 @@ export class QuotesController {
     return {
       totals: stripTotalsCosts(result.totals),
       violations: result.violations.map((violation) =>
-        violation.code === 'MARGIN_BELOW_FLOOR'
+        violation.code === 'MARGIN_BELOW_FLOOR' ||
+        violation.code === 'LINE_BELOW_COST'
           ? {
               ...violation,
               message:
-                'The margin is below the floor. Someone who can see costs needs to approve it.',
+                violation.code === 'LINE_BELOW_COST'
+                  ? 'A line is priced below what it costs. Someone who can see costs needs to approve it.'
+                  : 'The margin is below the floor. Someone who can see costs needs to approve it.',
               actual: 0,
               limit: 0,
             }

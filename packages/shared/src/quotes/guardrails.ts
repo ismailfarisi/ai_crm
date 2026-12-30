@@ -1,5 +1,5 @@
 import type { OverheadRateBasis } from '../costing/overhead';
-import { calculateQuoteTotals, quoteLineSubtotal, type QuoteLineItem, type QuoteTotals } from './types';
+import { calculateQuoteTotals, isPricedQuoteLine, quoteLineSubtotal, type QuoteLineItem, type QuoteTotals } from './types';
 
 /**
  * Commercial floors a tenant sets on its own quoting.
@@ -60,7 +60,12 @@ export const DEFAULT_COSTING_POLICY: CostingPolicy = {
   defaultBillingPreset: 'full',
 };
 
-export type GuardrailCode = 'MARGIN_BELOW_FLOOR' | 'DISCOUNT_ABOVE_CAP' | 'COST_UNKNOWN';
+export type GuardrailCode =
+  | 'MARGIN_BELOW_FLOOR'
+  | 'DISCOUNT_ABOVE_CAP'
+  | 'COST_UNKNOWN'
+  | 'LINE_BELOW_COST'
+  | 'SUPPLIER_PRICE_MISSING';
 
 export interface GuardrailViolation {
   code: GuardrailCode;
@@ -74,6 +79,7 @@ export interface GuardrailViolation {
    * Whether it stops approval. `false` while the tenant's policy is not
    * enforced: the problem is still reported, as a warning, so a thin quote is
    * never invisible. Absent on violations from older callers: blocking.
+   * A line sold below its cost and a missing supplier price block either way.
    */
   blocking?: boolean;
 }
@@ -95,6 +101,8 @@ export function evaluateGuardrails(
   // Always evaluated: `enforce` only decides whether what is found blocks
   // approval or is shown as a warning.
   const violations: GuardrailViolation[] = [];
+  // These two are not a matter of policy, so they block whatever it says.
+  const always: GuardrailViolation[] = [...linesMissingPrice(items), ...linesBelowCost(items)];
 
   for (const item of items || []) {
     if (item.type !== 'product') continue;
@@ -145,12 +153,74 @@ export function evaluateGuardrails(
     }
   }
 
-  return violations.map((violation) => ({ ...violation, blocking: policy.enforce }));
+  return [
+    ...always.map((violation) => ({ ...violation, blocking: true })),
+    ...violations.map((violation) => ({ ...violation, blocking: policy.enforce })),
+  ];
+}
+
+const lineName = (item: QuoteLineItem): string => `"${item.description || 'Untitled line'}"`;
+
+/** Lines whose template was never told what the supplier charges. */
+function linesMissingPrice(items: QuoteLineItem[]): GuardrailViolation[] {
+  return (items || [])
+    .filter((item) => isPricedQuoteLine(item) && item.missingPrices?.length)
+    .map((item) => ({
+      code: 'SUPPLIER_PRICE_MISSING',
+      message: `${lineName(item)} has no ${item.missingPrices!.map((label) => label.toLowerCase()).join(' or ')}, so nobody knows what it costs. Add the line again with that price.`,
+      lineId: item.id,
+      actual: 0,
+      limit: 0,
+    }));
+}
+
+/**
+ * Lines sold for less than they cost. A healthy line beside one hides it: the
+ * quote's own margin still clears the floor.
+ *
+ * Tooling billed on its own line is judged together with the product it is
+ * for, since a shop may carry part of a die in the piece price. A line given
+ * away (no price at all) is a choice everyone can see, so it is left to the
+ * margin of the whole quote.
+ */
+function linesBelowCost(items: QuoteLineItem[]): GuardrailViolation[] {
+  const priced = (items || []).filter(isPricedQuoteLine);
+  const ids = new Set(priced.map((item) => item.id));
+  const parentOf = (item: QuoteLineItem) =>
+    item.toolingForLineId && ids.has(item.toolingForLineId) ? item.toolingForLineId : item.id;
+
+  return priced.flatMap((item): GuardrailViolation[] => {
+    if (parentOf(item) !== item.id) return [];
+    const group = priced.filter((other) => parentOf(other) === item.id);
+    const costs = group.map((line) => (line.cost ? Number(line.cost.totalCost) : NaN));
+    if (!costs.every(Number.isFinite)) return [];
+    const cost = costs.reduce((sum, value) => sum + value, 0);
+    const subtotal = group.reduce((sum, line) => sum + quoteLineSubtotal(line), 0);
+    if (!(subtotal > 0) || subtotal >= cost - 0.01) return [];
+    const margin = (subtotal - cost) / subtotal;
+    return [
+      {
+        code: 'LINE_BELOW_COST',
+        message: `${lineName(item)} is priced below what it costs: ${asPercent(margin)} margin`,
+        lineId: item.id,
+        actual: margin,
+        limit: 0,
+      },
+    ];
+  });
 }
 
 /** The violations that stop approval; the rest are warnings. */
 export function blockingQuoteViolations(violations: GuardrailViolation[]): GuardrailViolation[] {
   return violations.filter((violation) => violation.blocking !== false);
+}
+
+/**
+ * The violations nobody can sign off, whatever they are allowed to approve:
+ * there is no margin to accept while a supplier's price is unknown.
+ */
+export function unwaivableQuoteViolations(violations: GuardrailViolation[]): GuardrailViolation[] {
+  return violations.filter((violation) => violation.code === 'SUPPLIER_PRICE_MISSING');
 }
 
 /** A line billing a template line's tooling at cost, not below it. */

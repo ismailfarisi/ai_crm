@@ -1854,6 +1854,23 @@ inputs in `quickCost`.
 - **The suggested price aims for the costing policy's margin floor
   (`minMarginPct`), even when enforcement is off.** There is no separate
   target margin setting.
+- **A line sold below its cost blocks approval even when the floors are not
+  enforced — by design.** `LINE_BELOW_COST` names the line, and only someone
+  with `quote:approve_below_margin` can sign it off; a chat skill or an
+  automation never can. Tooling on its own line is judged with the product it
+  is for. A line with no price at all is left to the quote's own margin, since
+  the customer can see it is free.
+- **A supplier price left at zero gives no price — by design.** The engine
+  works out which parameter a bought-in line is priced from
+  (`missingPrices`), so templates installed before the check are covered too.
+  A quote saved with such a line can be edited but not approved by anyone:
+  there is no margin to accept. A line that really costs nothing to buy is
+  typed by hand instead.
+- **Changing a quantity offers a new price and never applies it — by design.**
+  The template's own price, or the price that keeps the margin the line had.
+  Only for people who can see costs, and only until the price is changed or
+  the quote is closed. A quantity changed through the API or a chat skill gets
+  no offer, only the guardrails.
 - **A quick-costed line still cannot go into production — by design for now.**
   It has no template, so no routing and no work order. The hours per work
   centre are enough to create work orders later (one operation per hours

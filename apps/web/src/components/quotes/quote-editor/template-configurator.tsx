@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Clock, Loader2, Plus, TriangleAlert } from 'lucide-react';
 import type { CustomerToolingDto, ProductTemplateDto, TemplateParameter } from '@saas/shared';
-import { PERMISSIONS } from '@saas/shared';
+import { missingPriceMessage, PERMISSIONS } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { useCan } from '@/lib/session-context';
 import { usePriceBreaks } from '@/hooks/use-catalog';
@@ -266,6 +266,14 @@ export function TemplateConfigurator({
                 <p className="mt-0.5 text-xs text-ink-muted">{error}</p>
               </div>
             </div>
+          ) : data?.missingPrices?.length ? (
+            <div role="status" className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+              <div>
+                <p className="text-sm font-semibold text-ink">No price yet</p>
+                <p className="mt-0.5 text-xs text-ink-muted">{missingPriceMessage(data.missingPrices)}</p>
+              </div>
+            </div>
           ) : (
             <>
               <div className="flex items-center justify-between">
@@ -378,7 +386,7 @@ export function TemplateConfigurator({
               </span>
             </>
           ) : (
-            <span className="text-ink-subtle">Choose a quantity</span>
+            <span className="text-ink-subtle">{data?.missingPrices?.length ? 'No price yet' : 'Choose a quantity'}</span>
           )}
         </div>
 

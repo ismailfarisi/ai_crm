@@ -278,6 +278,12 @@ export interface CostBreakdown {
   /** Full evaluation scope, so a quote can explain itself six months later. */
   scope: Record<string, ExprValue>;
   warnings: string[];
+  /**
+   * Labels of supplier prices this run needed and was not given. The totals
+   * above then leave out what the goods cost, so neither they nor the price
+   * may be quoted.
+   */
+  missingPrices?: string[];
 }
 
 export interface PriceBreak {

@@ -35,6 +35,8 @@ import {
   depositSchedule,
   evaluateGuardrails,
   blockingQuoteViolations,
+  DEFAULT_COSTING_POLICY,
+  unwaivableQuoteViolations,
   PERMISSIONS,
   quoteLineSubtotal,
 } from '@saas/shared';
@@ -88,6 +90,9 @@ interface FocusTarget {
   lineId: string;
   field: 'description' | 'quantity';
 }
+
+/** Until the organisation's own floors are in, only what holds without any: a line sold at a loss is one. */
+const NO_FLOORS = { ...DEFAULT_COSTING_POLICY, minMarginPct: 0, maxDiscountPct: 100 };
 
 interface QuoteEditorPageProps {
   quoteId?: string;
@@ -379,11 +384,15 @@ export function QuoteEditorPage({
    * that copy is the one that decides.
    */
   const { policy } = useCostingPolicy();
-  const violations = useMemo<GuardrailViolation[]>(
-    () => (policy ? evaluateGuardrails(items, totals, policy) : []),
-    [items, totals, policy],
-  );
   const recost = useLiveRecost(setItems, currency);
+  const { dropOffer, recosting } = recost;
+  const violations = useMemo<GuardrailViolation[]>(() => {
+    // A line being re-costed still carries the cost of its old quantity.
+    const settled = items.map((item) => (recosting.has(item.id) ? { ...item, cost: null } : item));
+    return evaluateGuardrails(settled, calculateQuoteTotals(settled), policy ?? NO_FLOORS);
+  }, [items, policy, recosting]);
+  // Nobody can sign off a line whose supplier price was never typed.
+  const cannotApprove = unwaivableQuoteViolations(violations).length > 0;
   const uncostedLines = linesWithoutCost(items);
   const margin = marginStatus(totals, policy, uncostedLines, recost.recosting.size);
   const marginFloor = marginFloorOf(policy);
@@ -474,6 +483,7 @@ export function QuoteEditorPage({
   const [quickCostLineId, setQuickCostLineId] = useState<string | null>(null);
 
   const handleApplyQuickCost = useCallback((lineId: string, result: QuickCostResult) => {
+    dropOffer(lineId);
     setItems((prev) =>
       prev.map((item) => {
         if (item.id !== lineId) return item;
@@ -486,7 +496,7 @@ export function QuoteEditorPage({
       }),
     );
     setQuickCostLineId(null);
-  }, []);
+  }, [dropOffer]);
 
   const handleAddLines = useCallback(
     (lines: QuoteLineItem[]) => {
@@ -957,9 +967,11 @@ export function QuoteEditorPage({
                 ))}
               </ul>
               <p className="mt-1.5 text-xs text-ink-muted">
-                {blocks
-                  ? 'It can still be saved and submitted, but only someone who can sign off below the floor can approve it.'
-                  : 'Your rules are not enforced, so this is a warning: check it before you approve or send.'}
+                {cannotApprove
+                  ? 'It can still be saved, but nobody can approve it until the supplier price is in.'
+                  : blocks
+                    ? 'It can still be saved and submitted, but only someone who can sign off below the floor can approve it.'
+                    : 'Your rules are not enforced, so this is a warning: check it before you approve or send.'}
               </p>
             </div>
           </div>
@@ -1087,6 +1099,8 @@ export function QuoteEditorPage({
           canSeeCost={canSeeCost}
           marginFloor={marginFloor}
           recostingIds={recost.recosting}
+          priceOffers={recost.priceOffers}
+          onKeepPrice={recost.dropOffer}
           currency={currency}
           readOnly={isReadOnly}
           taxCodes={salesTaxCodes}
@@ -1227,6 +1241,7 @@ export function QuoteEditorPage({
                   type="button"
                   variant="primary"
                   loading={isSignaling === 'APPROVE'}
+                  disabled={cannotApprove}
                   onClick={() => handleSignal('APPROVE')}
                 >
                   <CheckCircle2 className="size-4" aria-hidden />

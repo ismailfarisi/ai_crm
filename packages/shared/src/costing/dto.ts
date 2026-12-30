@@ -121,9 +121,12 @@ export interface ResolvedLinesDto {
 export interface TemplatePriceBreaksDto {
   templateId: string;
   templateVersion: number;
+  /** Empty while `missingPrices` names something. */
   breaks: PriceBreak[];
   warnings: string[];
   leadTimeDays: number;
+  /** Supplier prices still to be typed before the template can be priced. */
+  missingPrices?: string[];
 }
 
 export interface QuoteGuardrailsDto {

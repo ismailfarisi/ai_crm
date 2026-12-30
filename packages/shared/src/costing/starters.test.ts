@@ -111,6 +111,24 @@ describe('starter template library', () => {
     expect(bought.price.unitPrice).toBeGreaterThan(3900 / 500);
   });
 
+  // 500 jars with no supplier price came out at 0.40 each and a 96% margin.
+  it.each(['bought-in-item', 'paper-bag', 'fabric-bag', 'rigid-cylinder', 'eflute-mailer', 'folded-card'])(
+    '%s says when the price it is bought at was never typed',
+    (key) => {
+      const source: Record<string, string> = key === 'bought-in-item' ? {} : { source: 'buy from factory' };
+      const without = cost(key, { ...source, supplier_unit_price: 0, freight_per_order: 900 }, 500);
+      expect(without.missingPrices).toHaveLength(1);
+      expect(without.missingPrices![0]).toMatch(/unit price/i);
+      expect(cost(key, { ...source, supplier_unit_price: 0.01 }, 500).missingPrices).toEqual([]);
+    },
+  );
+
+  it('does not ask for a supplier price on anything made in-house, or for the freight', () => {
+    for (const { template, catalog, example } of STARTER_TEMPLATES) {
+      expect(costTemplate(template, catalog, example.parameters, example.quantity).missingPrices).toEqual([]);
+    }
+  });
+
   it('mailer: E-flute blank, peel-and-seal and tear strip tapes, cradle and wax seal', () => {
     const result = cost('eflute-mailer');
     const keys = result.materials.map((m) => m.key);

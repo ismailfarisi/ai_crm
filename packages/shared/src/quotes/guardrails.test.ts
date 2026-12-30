@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blockingQuoteViolations, DEFAULT_COSTING_POLICY, evaluateGuardrails, isWithinPolicy } from './guardrails';
+import { blockingQuoteViolations, DEFAULT_COSTING_POLICY, evaluateGuardrails, isWithinPolicy, unwaivableQuoteViolations } from './guardrails';
 import { calculateQuoteTotals } from './types';
 import type { QuoteLineItem } from './types';
 
@@ -31,7 +31,7 @@ describe('evaluateGuardrails', () => {
   });
 
   it('warns without blocking while enforcement is off', () => {
-    const thin = [line({ unitPrice: 2.5, discount: 90 })];
+    const thin = [line({ unitPrice: 3.3, discount: 25 })];
     const warnings = check(thin, { ...policy, enforce: false });
     expect(warnings.map((v) => v.code).sort()).toEqual(['DISCOUNT_ABOVE_CAP', 'MARGIN_BELOW_FLOOR']);
     expect(warnings.every((v) => v.blocking === false)).toBe(true);
@@ -139,7 +139,46 @@ describe('evaluateGuardrails', () => {
     });
 
     it('still counts a die billed below its cost', () => {
-      expect(check([product, die(100)]).map((v) => v.code)).toEqual(['MARGIN_BELOW_FLOOR']);
+      expect(check([product, die(100)]).map((v) => v.code)).toEqual(['LINE_BELOW_COST', 'MARGIN_BELOW_FLOOR']);
     });
+
+    it('lets the piece price carry part of a die', () => {
+      const dear = line({ unitPrice: 8, cost: { unitCost: 3, totalCost: 1500, source: 'COMPUTED' } });
+      expect(check([dear, die(1000)])).toEqual([]);
+    });
+  });
+
+  // Jars at a 68% loss sat unnamed inside a quote at 30% margin.
+  describe('a line sold below its cost', () => {
+    const box = line({ id: 'box', description: 'Gift box', quantity: 300, unitPrice: 185, cost: { unitCost: 99.3, totalCost: 29790, source: 'COMPUTED' } });
+    const jars = line({ id: 'jars', description: 'Glass jars', quantity: 3000, unitPrice: 3, cost: { unitCost: 5.04, totalCost: 15120, source: 'QUICK' } });
+
+    it('is named even when the quote as a whole is healthy', () => {
+      expect(calculateQuoteTotals([box, jars]).marginPct).toBeGreaterThan(0.2);
+      const [violation, ...rest] = check([box, jars]);
+      expect(rest).toEqual([]);
+      expect(violation).toMatchObject({ code: 'LINE_BELOW_COST', lineId: 'jars', blocking: true });
+      expect(violation.message).toBe('"Glass jars" is priced below what it costs: -68.0% margin');
+    });
+
+    it('blocks even while the floors are only warnings', () => {
+      expect(isWithinPolicy(check([box, jars], { ...policy, enforce: false }))).toBe(false);
+    });
+
+    it('allows break-even, a rounding cent and a line given away', () => {
+      const at = (unitPrice: number, totalCost: number) => line({ id: 'x', quantity: 1, unitPrice, cost: { unitCost: totalCost, totalCost, source: 'QUICK' } });
+      expect(check([box, at(100, 100)])).toEqual([]);
+      expect(check([box, at(100, 100.01)])).toEqual([]);
+      expect(check([box, at(0, 100)])).toEqual([]);
+    });
+  });
+
+  it('blocks a line with no supplier price, and nobody can waive it', () => {
+    const violations = check([line({ cost: undefined, description: 'Jars', missingPrices: ['Supplier unit price'] })], { ...policy, enforce: false });
+    expect(violations.map((v) => v.code)).toEqual(['SUPPLIER_PRICE_MISSING']);
+    expect(violations[0]).toMatchObject({ lineId: 'line-1', blocking: true });
+    expect(violations[0].message).toContain('"Jars" has no supplier unit price');
+    expect(unwaivableQuoteViolations(violations)).toHaveLength(1);
+    expect(unwaivableQuoteViolations(check([line({ unitPrice: 1 })]))).toEqual([]);
   });
 });
