@@ -52,6 +52,7 @@ import {
   type Tooling as ToolingSpec,
   type WorkCenter as WorkCenterSpec,
   costMoved,
+  missingPriceMessage,
   ceilToStep,
   UNIT_PRICE_STEP,
 } from '@saas/shared';
@@ -107,6 +108,7 @@ export interface TemplatePriceBreaks {
   breaks: PriceBreak[];
   warnings: string[];
   leadTimeDays: number;
+  missingPrices?: string[];
 }
 
 /**
@@ -241,6 +243,14 @@ export class CostingService {
         },
         drawn,
       );
+
+      // A price worked out without the supplier's is a loss waiting to be
+      // sent: 500 jars came out at 0.40 each and a 96% margin.
+      if (breakdown.missingPrices?.length) {
+        throw new BadRequestException(
+          `${entity.name}: ${missingPriceMessage(breakdown.missingPrices)}`,
+        );
+      }
 
       warnings.push(
         ...breakdown.warnings.map((warning) => `${entity.name}: ${warning}`),
@@ -471,7 +481,9 @@ export class CostingService {
     // been, wherever the two sit on the quote.
     const toolingSlots: number[] = [];
 
-    for (const item of items ?? []) {
+    for (const sent of items ?? []) {
+      const item = { ...sent };
+      delete item.missingPrices;
       if (item.type !== 'product') {
         recosted.push(item);
         continue;
@@ -510,6 +522,14 @@ export class CostingService {
             },
             drawn,
           );
+          if (breakdown.missingPrices?.length) {
+            // Saved before the check existed, or sent straight to the API.
+            recosted.push({
+              ...this.asManualLine(item),
+              missingPrices: breakdown.missingPrices,
+            });
+            continue;
+          }
           breakdowns.set(item.id, breakdown);
           noteMove(item, breakdown.totalCost);
           templatePrices[item.id] = breakdown.price.unitPrice;
@@ -741,6 +761,17 @@ export class CostingService {
       },
       drawn,
     );
+
+    if (breakdown.missingPrices?.length) {
+      return {
+        templateId: entity.id,
+        templateVersion: entity.version,
+        breaks: [],
+        warnings: [],
+        leadTimeDays: 0,
+        missingPrices: breakdown.missingPrices,
+      };
+    }
 
     const factor = await this.quoteFactor(tenantId, payload.currency);
     return {

@@ -363,6 +363,21 @@ describe('QuoteEditorPage - orders, costs and undo', () => {
     expect(screen.getAllByText('· Loss').length).toBeGreaterThan(0);
   });
 
+  it('names a line that loses money inside a healthy quote', () => {
+    mockSession([PERMISSIONS.QUOTE_READ, PERMISSIONS.QUOTE_UPDATE, PERMISSIONS.QUOTE_VIEW_COST]);
+    const item = { type: 'product' as const, uom: 'pcs', discount: 0, taxRate: 0 };
+    const draft: QuoteDto = {
+      ...sampleQuote,
+      status: 'DRAFT',
+      items: [
+        { ...item, id: 'box', description: 'Gift box', quantity: 300, unitPrice: 185, subtotal: 55500, cost: { unitCost: 99.3, totalCost: 29790, source: 'QUICK' } },
+        { ...item, id: 'jars', description: 'Glass jars', quantity: 3000, unitPrice: 3, subtotal: 9000, cost: { unitCost: 5.04, totalCost: 15120, source: 'QUICK' } },
+      ],
+    };
+    renderWithClient(<QuoteEditorPage initialQuote={draft} />);
+    expect(screen.getByRole('alert').textContent).toContain('"Glass jars" is priced below what it costs');
+  });
+
   it('takes a removed line back on Undo', () => {
     mockSession([PERMISSIONS.QUOTE_READ, PERMISSIONS.QUOTE_UPDATE]);
     renderWithClient(<QuoteEditorPage initialQuote={{ ...sampleQuote, status: 'DRAFT' }} />);

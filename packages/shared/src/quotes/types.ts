@@ -126,6 +126,13 @@ export interface QuoteLineItem {
   cost?: QuoteLineCostSnapshot | null;
 
   /**
+   * Set by the server when the line's template needs a supplier price nobody
+   * typed: the labels of what is missing. Such a line has a price and no cost,
+   * so the quote cannot be approved until it is filled in.
+   */
+  missingPrices?: string[] | null;
+
+  /**
    * What a typed line is made of, so the server can cost it at catalog rates
    * (see `costQuickLine`). Reveals cost, so it travels with `cost` and is
    * stripped with it.

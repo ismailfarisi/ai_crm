@@ -444,7 +444,8 @@ export class RfqCostingService {
     spec: RfqItemSpec,
     playbook: QuotingPlaybook,
   ): { spec: RfqItemSpec; note: string } | null {
-    if (spec.kind !== 'bought_in' || spec.supplier_unit_price != null) return null;
+    if (spec.kind !== 'bought_in' || spec.supplier_unit_price != null)
+      return null;
     if (!spec.quantity) return null;
     const part = findBoughtInPart(spec.description, playbook.boughtInParts);
     if (!part) return null;
@@ -561,7 +562,7 @@ export class RfqCostingService {
         quantities,
         toolingAlreadyOwned: [],
       });
-      return result.breaks;
+      return result.breaks.length ? result.breaks : undefined;
     } catch (error) {
       this.logger.warn(
         `Indicative prices failed: ${error instanceof Error ? error.message : String(error)}`,
