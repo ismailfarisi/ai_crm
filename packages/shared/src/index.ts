@@ -62,6 +62,7 @@ export * from './payables/capture-matching';
 export * from './schemas/bill';
 export * from './schemas/inventory';
 export * from './purchasing/types';
+export * from './purchasing/traded-goods';
 export * from './purchasing/guardrails';
 export * from './purchasing/minimum-order';
 export * from './channels/skills';

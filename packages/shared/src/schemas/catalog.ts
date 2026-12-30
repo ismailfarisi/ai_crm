@@ -156,6 +156,8 @@ export const createCatalogItemSchema = z.object({
   isActive: z.boolean().default(true),
   /** Customer agents may tell customers this item's list price. Off until the owner ticks it. */
   showPriceToCustomers: z.boolean().default(false),
+  /** Bought in and resold from stock. Left out: as it is. */
+  keepInStock: z.boolean().optional(),
 });
 
 export const updateCatalogItemSchema = patchOf(createCatalogItemSchema);

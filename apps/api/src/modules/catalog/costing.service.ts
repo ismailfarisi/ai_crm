@@ -15,6 +15,9 @@ import {
   hasQuickCostInputs,
   isTradedCosting,
   isTradingTemplate,
+  isWholeUnit,
+  stockUnitFor,
+  tradedGoodsOf,
   priceForMargin,
   QuickCostError,
   quickCostSnapshot,
@@ -70,16 +73,20 @@ import { Material } from './entities/material.entity';
 import { ProductTemplate } from './entities/product-template.entity';
 import { Tooling } from './entities/tooling.entity';
 import { WorkCenter } from './entities/work-center.entity';
+import { stockItemsForLines } from './traded-goods';
 
 /** Raw stock a quote will consume, ready to become purchase order lines. */
 export interface MaterialDemand {
-  materialId: string;
+  /** Null for a product nobody keeps in stock yet: it can be listed, not received. */
+  materialId: string | null;
   materialName: string;
   uom: MaterialUom;
   /** Whole purchase units, as the engine computed them. */
   purchaseUnits: number;
   /** The engine's standing cost, shown only when no supplier price exists. */
   estimatedUnitCost: number;
+  /** The supplier the goods were quoted from, before anybody's preferred one. */
+  supplierId?: string | null;
 }
 
 export interface ResolvedLines {
@@ -330,6 +337,8 @@ export class CostingService {
       );
 
       for (const line of breakdown.materials) {
+        // What a supplier is paid for finished goods; the goods are listed below.
+        if (line.uom === 'AMOUNT') continue;
         const existing = byMaterial.get(line.materialId);
         if (existing) {
           existing.purchaseUnits += line.purchaseUnits;
@@ -346,12 +355,54 @@ export class CostingService {
       }
     }
 
+    for (const goods of await this.tradedDemand(tenantId, items ?? [])) {
+      const key = goods.materialId ?? `item:${goods.materialName}`;
+      const existing = byMaterial.get(key);
+      if (existing) existing.purchaseUnits += goods.purchaseUnits;
+      else byMaterial.set(key, goods);
+    }
+
     return [...byMaterial.values()].map((demand) => ({
       ...demand,
       // Re-round after summing: two lines each needing 1.5 sheets need three,
       // not three point zero after a float add.
       purchaseUnits: Math.round(demand.purchaseUnits * 1000) / 1000,
     }));
+  }
+
+  /**
+   * The finished goods a quote's lines buy and resell: 10,000 jars, 3 rolls of
+   * ribbon. Goods quoted for the first time get their stock item here, so the
+   * order raised from this can be received into stock.
+   */
+  private async tradedDemand(
+    tenantId: string,
+    items: QuoteLineItem[],
+  ): Promise<MaterialDemand[]> {
+    const lines = items.filter(
+      (item) =>
+        item.type === 'product' && (item.catalogItemId || tradedGoodsOf(item)),
+    );
+    if (!lines.length) return [];
+    return this.materials.manager.transaction(async (manager) => {
+      const stock = await stockItemsForLines(manager, tenantId, lines);
+      const rows = await manager.getRepository(Material).find({
+        where: { tenantId, id: In([...stock.values()]) },
+      });
+      return lines.map((item): MaterialDemand => {
+        const material = rows.find((row) => row.id === stock.get(item.id));
+        const quantity = Number(item.quantity) || 0;
+        const uom = material?.uom ?? stockUnitFor(item.uom);
+        return {
+          materialId: material?.id ?? null,
+          materialName: material?.name ?? item.description,
+          uom,
+          purchaseUnits: isWholeUnit(uom) ? Math.ceil(quantity) : quantity,
+          estimatedUnitCost: material?.costPerUom ?? 0,
+          supplierId: tradedGoodsOf(item)?.supplierId ?? null,
+        };
+      });
+    });
   }
 
   /**

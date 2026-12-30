@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, IsNull, Repository } from 'typeorm';
+import { Brackets, IsNull, Not, Repository } from 'typeorm';
 import type {
   CreatePurchaseOrderInput,
   CreateSupplierPayload,
@@ -78,15 +78,23 @@ export interface SuggestedPurchaseOrder {
 }
 
 export interface UnsourcedDemand {
-  materialId: string;
+  materialId: string | null;
   materialName: string;
   uom: string;
   purchaseUnits: number;
   reason: string;
 }
 
+/** Already on a purchase order for this job, so not suggested again. */
+export interface OrderedDemand {
+  materialName: string;
+  uom: string;
+  qtyOrdered: number;
+}
+
 export interface PurchaseSuggestion {
   orders: SuggestedPurchaseOrder[];
+  ordered: OrderedDemand[];
   /** Demand nobody can be asked to fulfil yet. Never silently dropped. */
   unsourced: UnsourcedDemand[];
 }
@@ -211,10 +219,17 @@ export class PurchasingService {
   async findPreferredSupplierFor(
     tenantId: string,
     materialId: string,
+    /** Asked first: the supplier the customer's price was built on. */
+    quotedFrom?: string | null,
   ): Promise<{ supplier: Supplier; price: SupplierMaterial } | null> {
-    const price = await this.supplierMaterials.findOne({
-      where: { tenantId, materialId, isPreferred: true },
-    });
+    const price =
+      (quotedFrom &&
+        (await this.supplierMaterials.findOne({
+          where: { tenantId, materialId, supplierId: quotedFrom },
+        }))) ||
+      (await this.supplierMaterials.findOne({
+        where: { tenantId, materialId, isPreferred: true },
+      }));
     if (!price) return null;
     const supplier = await this.suppliers.findOne({
       where: { id: price.supplierId, tenantId, deletedAt: IsNull() },
@@ -309,7 +324,9 @@ export class PurchasingService {
     return this.suppliers.save(
       this.suppliers.create({
         ...input,
-        currency: input.currency ?? (await baseCurrencyFor(this.suppliers.manager, tenantId)),
+        currency:
+          input.currency ??
+          (await baseCurrencyFor(this.suppliers.manager, tenantId)),
         tenantId,
         vatStatus: resolveVatStatus(null, input),
       }),
@@ -626,16 +643,49 @@ ${from}`,
   async suggestFromQuote(
     tenantId: string,
     demand: MaterialDemand[],
+    /** The job it is for: what is already ordered for that job is left out. */
+    salesOrderId?: string | null,
   ): Promise<PurchaseSuggestion> {
     const groups = new Map<string, SuggestedPurchaseOrder>();
     // A supplier with no currency of its own trades in ours.
     const base = await baseCurrencyFor(this.suppliers.manager, tenantId);
     const unsourced: UnsourcedDemand[] = [];
+    const ordered: OrderedDemand[] = [];
+    const onOrder = salesOrderId
+      ? await this.orderedForJob(tenantId, salesOrderId)
+      : new Map<string, number>();
 
-    for (const item of demand) {
+    for (const needed of demand) {
+      if (!needed.materialId) {
+        unsourced.push({
+          materialId: null,
+          materialName: needed.materialName,
+          uom: needed.uom,
+          purchaseUnits: needed.purchaseUnits,
+          reason:
+            'This product is not kept in stock. If you buy it in, tick “Bought in and kept in stock” on it in the catalog.',
+        });
+        continue;
+      }
+      const already = onOrder.get(needed.materialId) ?? 0;
+      if (already > 0) {
+        ordered.push({
+          materialName: needed.materialName,
+          uom: needed.uom,
+          qtyOrdered: already,
+        });
+      }
+      const left = Math.round((needed.purchaseUnits - already) * 1000) / 1000;
+      if (left <= 0) continue;
+      const item = {
+        ...needed,
+        materialId: needed.materialId,
+        purchaseUnits: left,
+      };
       const preferred = await this.findPreferredSupplierFor(
         tenantId,
         item.materialId,
+        item.supplierId,
       );
       if (!preferred) {
         unsourced.push({
@@ -687,7 +737,34 @@ ${from}`,
       groups.set(supplier.id, group);
     }
 
-    return { orders: [...groups.values()], unsourced };
+    return { orders: [...groups.values()], ordered, unsourced };
+  }
+
+  /** How much of each material is on the purchase orders raised for one job. */
+  private async orderedForJob(
+    tenantId: string,
+    salesOrderId: string,
+  ): Promise<Map<string, number>> {
+    const orders = await this.purchaseOrders.find({
+      where: {
+        tenantId,
+        salesOrderId,
+        status: Not('CANCELLED'),
+        deletedAt: IsNull(),
+      },
+      relations: { lines: true },
+    });
+    const out = new Map<string, number>();
+    for (const order of orders) {
+      for (const line of order.lines) {
+        if (!line.materialId) continue;
+        // One closed short brought only what arrived.
+        const qty =
+          order.status === 'RECEIVED' ? line.qtyReceived : line.qtyOrdered;
+        out.set(line.materialId, (out.get(line.materialId) ?? 0) + Number(qty));
+      }
+    }
+    return out;
   }
 
   /* ------------------------------------------------------------------ *
@@ -736,7 +813,13 @@ ${from}`,
         tenantId,
         'purchase_order_number',
       );
-      const poNumber = await formatTenantSequenceNumber(manager, tenantId, 'purchase_order_number', 'PO', sequenceValue);
+      const poNumber = await formatTenantSequenceNumber(
+        manager,
+        tenantId,
+        'purchase_order_number',
+        'PO',
+        sequenceValue,
+      );
 
       const lines = input.lines.map((line) =>
         manager.create(PurchaseOrderLine, {
@@ -768,7 +851,8 @@ ${from}`,
         supplierId: supplier.id,
         supplierName: supplier.companyName,
         status: 'DRAFT' as const,
-        currency: supplier.currency ?? (await baseCurrencyFor(manager, tenantId)),
+        currency:
+          supplier.currency ?? (await baseCurrencyFor(manager, tenantId)),
         orderDate: new Date(),
         expectedDate,
         subtotalAmount: subtotal,

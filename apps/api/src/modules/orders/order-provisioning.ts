@@ -26,6 +26,7 @@ import type { LedgerService } from '../finance/ledger.service';
 import { JournalEntry } from '../finance/entities/journal-entry.entity';
 import { TaxCode } from '../tax/entities/tax.entity';
 import { fxRateFor } from '../finance/fx';
+import { stockItemsForLines } from '../catalog/traded-goods';
 import { Quote } from '../quotes/entities/quote.entity';
 import { Invoice, InvoiceStatus } from '../quotes/entities/invoice.entity';
 import { DeliveryNote } from '../credits/entities/credit-note.entity';
@@ -135,7 +136,13 @@ export async function provisionOrderForQuoteInTransaction(
   const order = await orders.save(
     orders.create({
       tenantId,
-      orderNumber: await formatTenantSequenceNumber(manager, tenantId, 'sales_order_number', 'SO', number),
+      orderNumber: await formatTenantSequenceNumber(
+        manager,
+        tenantId,
+        'sales_order_number',
+        'SO',
+        number,
+      ),
       quoteId: quote.id,
       quoteNumber: quote.quoteNumber,
       customerId: quote.customerId,
@@ -157,6 +164,7 @@ export async function provisionOrderForQuoteInTransaction(
     (item) => (item.type ?? 'product') === 'product',
   );
   if (products.length) {
+    const stock = await stockItemsForLines(manager, tenantId, products);
     await lineRepo.save(
       products.map((item, index) =>
         lineRepo.create({
@@ -164,9 +172,8 @@ export async function provisionOrderForQuoteInTransaction(
           salesOrderId: order.id,
           sequence: index + 1,
           quoteLineId: item.id ?? null,
-          catalogItemId: isUuid(item.catalogItemId)
-            ? item.catalogItemId
-            : null,
+          catalogItemId: isUuid(item.catalogItemId) ? item.catalogItemId : null,
+          stockMaterialId: stock.get(item.id) ?? null,
           description: item.description || 'Item',
           uom: item.uom?.slice(0, 40) ?? null,
           // Read as quoteLineSubtotal reads it, so quantity × price agrees
@@ -431,11 +438,7 @@ export async function issueInvoice(
   },
 ): Promise<Invoice> {
   const invoices = manager.getRepository(Invoice);
-  const value = await allocateNextSequence(
-    manager,
-    tenantId,
-    'invoice_number',
-  );
+  const value = await allocateNextSequence(manager, tenantId, 'invoice_number');
   const issuedAt = new Date();
   // The rate the receivable is booked at, for good: payments and credits
   // clear it at this rate, and any difference is an exchange gain or loss.
@@ -458,7 +461,13 @@ export async function issueInvoice(
       billingScheduleLineId: p.billingScheduleLineId,
       deliveryNoteId: p.deliveryNoteId,
       stageLabel: p.stageLabel,
-      invoiceNumber: await formatTenantSequenceNumber(manager, tenantId, 'invoice_number', 'INV', value),
+      invoiceNumber: await formatTenantSequenceNumber(
+        manager,
+        tenantId,
+        'invoice_number',
+        'INV',
+        value,
+      ),
       customerId: p.order.customerId,
       customerName: p.order.customerName,
       customerEmail: p.order.customerEmail,

@@ -219,7 +219,9 @@ export class InventoryService {
    */
   async reorderSummary(tenantId: string) {
     // Stock is stored to four decimal places, matching needsReorder.
-    const [summary] = await this.stockItems.query<Array<{count: number; empty: number}>>(
+    const [summary] = await this.stockItems.query<
+      Array<{ count: number; empty: number }>
+    >(
       `SELECT count(*)::int AS count,
               count(*) FILTER (WHERE qty_on_hand <= qty_reserved)::int AS empty
        FROM stock_items WHERE tenant_id = $1 AND reorder_point IS NOT NULL
@@ -941,6 +943,8 @@ export class InventoryService {
       qty: number;
       deliveryNoteId: string;
       deliveryNoteNumber: string;
+      /** Names the line that is short, on a delivery of several. */
+      itemName?: string;
       actorId: string | null;
     },
   ): Promise<{ movement: StockMovement; value: number }> {
@@ -962,6 +966,7 @@ export class InventoryService {
       referenceType: 'WORK_ORDER' | 'DELIVERY_NOTE';
       referenceId: string;
       referenceNumber: string;
+      itemName?: string;
       actorId: string | null;
       returnUnitCost?: number;
     },
@@ -988,7 +993,7 @@ export class InventoryService {
             const available = Number(position.qtyOnHand ?? 0);
             if (available < params.qty) {
               throw new BadRequestException(
-                `Only ${available} on hand at ${location.name}. Book in the delivery or correct the count before issuing ${params.qty}.`,
+                `Only ${available}${params.itemName ? ` of "${params.itemName}"` : ''} on hand at ${location.name}. Book in the delivery or correct the count before issuing ${params.qty}.`,
               );
             }
           }

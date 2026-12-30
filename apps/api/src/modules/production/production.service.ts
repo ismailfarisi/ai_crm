@@ -513,6 +513,8 @@ export class ProductionService {
     const netNeed = new Map<string, number>();
     const matRepo = manager.getRepository(WorkOrderMaterial);
     for (const m of breakdown.materials) {
+      // Money paid to a supplier is billed, not drawn from the shelf.
+      if (m.uom === 'AMOUNT') continue;
       const net = m.purchaseUnits / (1 + (m.wastePct ?? 0));
       netNeed.set(m.materialId, (netNeed.get(m.materialId) ?? 0) + net);
       const existing = byMaterial.get(m.materialId);
