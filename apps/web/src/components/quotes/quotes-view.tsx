@@ -17,6 +17,7 @@ import { useCostingPolicy } from '@/hooks/use-catalog';
 import { useSession } from '@/lib/session-context';
 import { api } from '@/lib/api/endpoints';
 import { formatMoney } from '@/lib/utils';
+import { searchQuotes } from '@/lib/search-quotes';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/primitives';
 import { QuotesTable } from '@/components/quotes/quotes-table';
@@ -107,14 +108,7 @@ export function QuotesView() {
   const baseCurrency = orgProfile?.baseCurrency;
 
   const filteredQuotes = useMemo(() => {
-    if (!search.trim()) return quotes;
-    const q = search.toLowerCase();
-    return quotes.filter(
-      (item) =>
-        item.title?.toLowerCase().includes(q) ||
-        item.quoteNumber?.toLowerCase().includes(q) ||
-        item.customerName?.toLowerCase().includes(q),
-    );
+    return searchQuotes(quotes, search);
   }, [quotes, search]);
 
   // Every figure follows the search, so the numbers describe the rows shown.
@@ -134,7 +128,7 @@ export function QuotesView() {
       return otherCurrencies > 0 ? `${sum}, plus ${otherCurrencies} in other currencies` : sum;
     };
 
-    const stages: QuoteDisplayStatus[] = ['DRAFT', 'AWAITING_APPROVAL', 'APPROVED', 'ACCEPTED', 'REJECTED'];
+    const stages: QuoteDisplayStatus[] = ['DRAFT', 'AWAITING_APPROVAL', 'APPROVED', 'SENT', 'ACCEPTED', 'REJECTED'];
     return stages.map((key) => ({ key, label: QUOTE_STATUS_LABELS[key], summaryTotal: calcTotal(key) }));
   }, [filteredQuotes, baseCurrency]);
 
@@ -178,6 +172,15 @@ export function QuotesView() {
     }
     if (nextStageKey === 'ACCEPTED') {
       toast.error(`Only the customer can accept ${nameOf(quote)}. Send them the quote to accept.`);
+      return;
+    }
+
+    if (nextStageKey === 'SENT') {
+      toast.error(
+        quote.status === 'APPROVED'
+          ? `Open ${nameOf(quote)} to send it to the customer.`
+          : `${nameOf(quote)} has to be approved before it can be sent.`,
+      );
       return;
     }
 
@@ -287,6 +290,7 @@ export function QuotesView() {
             <QuotesTable
               quotes={filteredQuotes}
               isLoading={isLoading}
+              searchTerm={search}
               onDecide={canApprove ? (quote, action) => setDecision({ quote, action }) : undefined}
               onPrint={setPrintingQuote}
             />

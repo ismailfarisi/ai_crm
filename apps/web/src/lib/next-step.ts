@@ -54,7 +54,12 @@ export type OrderStepAction =
 const STARTED: SalesOrderStatus[] = ['IN_PRODUCTION', 'FULFILLED', 'CLOSED'];
 const DELIVERED: SalesOrderStatus[] = ['FULFILLED', 'CLOSED'];
 
-export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[] = []): NextStep<OrderStepAction> {
+export function orderNextStep(
+  order: SalesOrderDto,
+  deliveries: DeliveryNoteDto[] = [],
+  /** Work orders on this order that nobody has finished or cancelled, by number. */
+  openWork: string[] = [],
+): NextStep<OrderStepAction> {
   const stages = [...order.billingSchedule].sort((a, b) => a.sequence - b.sequence);
   const upfront = stages.filter((s) => s.trigger === 'ON_APPROVAL');
   const later = stages.filter((s) => s.trigger !== 'ON_APPROVAL');
@@ -88,12 +93,16 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
     { label: 'Paid', done: allBilled && outstanding <= 0 && order.invoicedAmount > 0 },
   ];
   const base = { trail };
+  const openWorkNote =
+    openWork.length > 0
+      ? `${openWork.join(', ')} ${openWork.length === 1 ? 'is' : 'are'} not finished in Production, so this order’s cost is not complete.`
+      : undefined;
 
   if (order.status === 'CANCELLED') {
     return { ...base, title: 'Cancelled', detail: 'This order was cancelled. Nothing more to do.', finished: true };
   }
   if (order.status === 'CLOSED') {
-    return { ...base, title: 'Closed', detail: 'Everything is shipped and invoiced. Nothing more to do.', finished: true };
+    return { ...base, note: openWorkNote, title: 'Closed', detail: 'Everything is shipped and invoiced. Nothing more to do.', finished: true };
   }
 
   const nextStage = stages.find((s) => !s.invoiceId && !(s.trigger === 'ON_DELIVERY' && s.invoicedAt));
@@ -159,6 +168,7 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
   if (!delivered && order.canClose && !draft) {
     return {
       ...base,
+      note: openWorkNote,
       title: 'Close the order',
       detail:
         'Not everything shipped, but what did is invoiced and paid. Close the order to accept the short delivery, or deliver the rest.',
@@ -227,6 +237,7 @@ export function orderNextStep(order: SalesOrderDto, deliveries: DeliveryNoteDto[
   // 8. Done: close it.
   return {
     ...base,
+    note: openWorkNote,
     title: 'Close the order',
     detail: 'Delivered, invoiced and paid. Close the order to take it off your open list.',
     action: { kind: 'status', to: 'CLOSED', label: 'Close order' },
@@ -253,6 +264,7 @@ export interface QuoteStepInput {
   supersededAt: string | null;
   order: Pick<SalesOrderDto, 'id' | 'orderNumber' | 'status'> | null;
   deposit: QuoteDepositStatusDto | null;
+  /** This person can sign this quote off as it stands, submitted or not. */
   canApprove: boolean;
 }
 
@@ -270,6 +282,12 @@ export function quoteNextStep(q: QuoteStepInput): NextStep<QuoteStepAction> {
 
   if (q.supersededAt) {
     return { ...base, title: 'Replaced by a newer version', detail: 'Work on the latest version of this quote.', finished: true };
+  }
+  if (q.status === 'DRAFT' && q.canApprove) {
+    return { ...base, title: 'Approve it', detail: 'Check the lines and prices, then approve the quote. You can send it to the customer in the same step.', action: { kind: 'toolbar' } };
+  }
+  if (q.status === 'REJECTED' && q.canApprove) {
+    return { ...base, title: 'Fix it and approve', detail: 'The quote was rejected. Make the changes asked for, then approve it.', action: { kind: 'toolbar' } };
   }
   if (q.status === 'DRAFT') {
     return { ...base, title: 'Get it approved', detail: 'Check the lines and prices, then submit the quote for approval.', action: { kind: 'toolbar' }, whoCan: 'Ask someone who can edit quotes to submit it.' };

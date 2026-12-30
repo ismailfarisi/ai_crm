@@ -32,7 +32,7 @@ const saved = {
   taan: null,
 };
 
-const valueOf = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+const valueOf = (label: string) => (screen.getByLabelText(label, { exact: false }) as HTMLInputElement).value;
 
 describe('VatSettingsCard', () => {
   beforeEach(() => {
@@ -63,18 +63,18 @@ describe('VatSettingsCard', () => {
     render(<VatSettingsCard />);
     expect(valueOf('VAT start date')).toBe('');
 
-    fireEvent.change(screen.getByLabelText('First tax period starts'), { target: { value: '2026-02-01' } });
+    fireEvent.change(screen.getByLabelText(/^First tax period starts/), { target: { value: '2026-02-01' } });
     // Quarters from February: the one after today (Aug-Oct) starts 1 Nov.
     expect(valueOf('VAT start date')).toBe('2026-11-01');
 
     fireEvent.change(screen.getByLabelText('Return frequency'), { target: { value: 'MONTHLY' } });
     expect(valueOf('VAT start date')).toBe('2026-11-01');
-    fireEvent.change(screen.getByLabelText('First tax period starts'), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText(/^First tax period starts/), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText('Return frequency'), { target: { value: 'QUARTERLY' } });
     expect(valueOf('VAT start date')).toBe('2027-01-01');
 
-    fireEvent.change(screen.getByLabelText('VAT start date'), { target: { value: '2026-10-01' } });
-    fireEvent.change(screen.getByLabelText('First tax period starts'), { target: { value: '2026-02-01' } });
+    fireEvent.change(screen.getByLabelText(/^VAT start date/), { target: { value: '2026-10-01' } });
+    fireEvent.change(screen.getByLabelText(/^First tax period starts/), { target: { value: '2026-02-01' } });
     expect(valueOf('VAT start date')).toBe('2026-10-01');
   });
 
@@ -84,7 +84,7 @@ describe('VatSettingsCard', () => {
 
     fireEvent.change(screen.getByLabelText('Return frequency'), { target: { value: 'MONTHLY' } });
     // Two months ahead of 19 Oct 2026.
-    fireEvent.change(screen.getByLabelText('First tax period starts'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText(/^First tax period starts/), { target: { value: '2026-12-01' } });
     expect(valueOf('VAT start date')).toBe('2026-12-01');
   });
 
@@ -106,7 +106,7 @@ describe('VatSettingsCard', () => {
 
     expect(screen.getByText('Set the emirate of your head office')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Branches' }).getAttribute('href')).toBe('/settings/branches');
-    expect(screen.getByLabelText('VAT start date')).toBeTruthy();
+    expect(screen.getByLabelText(/^VAT start date/)).toBeTruthy();
   });
 
   it('is read-only without tax:manage', () => {
@@ -114,7 +114,7 @@ describe('VatSettingsCard', () => {
     withStatus({ enabled: true, problems: [], settings: null, suggestedVatStartDate: null });
     render(<VatSettingsCard />);
 
-    expect(screen.getByLabelText('VAT start date').matches(':disabled')).toBe(true);
+    expect(screen.getByLabelText(/^VAT start date/).matches(':disabled')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save VAT settings' })).toBeNull();
   });
 

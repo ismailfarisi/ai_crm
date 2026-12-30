@@ -40,6 +40,23 @@ const base: OrderJobCostDto = {
 };
 
 describe('JobCostBody', () => {
+  it('does not call the whole price margin before any cost is recorded', () => {
+    render(
+      <JobCostBody
+        cost={{
+          ...base,
+          actual: { material: 0, labour: 0, machineAndOverhead: 0, boughtIn: 0, total: 0 },
+          onOrder: 0,
+          marginLeft: base.price,
+          marginLeftPct: 1,
+          sources: [],
+        }}
+      />,
+    );
+    expect(screen.getByText('Not known yet')).toBeTruthy();
+    expect(screen.queryByText(/100% of the price/)).toBeNull();
+  });
+
   it('flags a loss from open orders before bills arrive and avoids unconverted comparisons', () => {
     const cost = { ...base, onOrder: 18000 };
     const { rerender } = render(<JobCostBody cost={cost} />);

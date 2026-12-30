@@ -186,7 +186,9 @@ describe('quoteNextStep', () => {
   };
 
   it('follows draft → approval → send → acceptance', () => {
-    expect(quoteNextStep({ ...base, status: 'DRAFT' }).title).toBe('Get it approved');
+    expect(quoteNextStep({ ...base, status: 'DRAFT', canApprove: false }).title).toBe('Get it approved');
+    // Someone who can approve is not sent through their own approval queue.
+    expect(quoteNextStep({ ...base, status: 'DRAFT' }).title).toBe('Approve it');
     expect(quoteNextStep({ ...base, status: 'AWAITING_APPROVAL' }).action).toEqual({ kind: 'toolbar' });
     expect(quoteNextStep({ ...base, status: 'AWAITING_APPROVAL', canApprove: false }).action).toBeUndefined();
     expect(quoteNextStep(base).title).toBe('Send it to the customer');

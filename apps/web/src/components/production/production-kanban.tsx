@@ -393,7 +393,7 @@ export function ProductionKanban({
               <div className="flex-1 space-y-2.5">
                 {jobs.length === 0 ? (
                   <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-line/60 text-xs text-ink-subtle">
-                    No jobs in {column.name.toLowerCase()}
+                    Nothing in “{column.name}”
                   </div>
                 ) : (
                   jobs.map((wo) => (

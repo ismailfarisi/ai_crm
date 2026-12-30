@@ -103,6 +103,8 @@ export interface BranchDto {
 
 const isoDate = z
   .string()
+  // An empty date box was answered with the format, which the date picker never shows.
+  .min(1, 'Choose a date')
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD')
   .refine((v) => !/^\d{4}-\d{2}-\d{2}$/.test(v) || isIsoDate(v), 'That date does not exist');
 

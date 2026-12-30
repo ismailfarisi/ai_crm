@@ -82,7 +82,7 @@ export function usePurchaseOrderAction() {
       reason,
     }: {
       id: string;
-      action: 'submit' | 'reopen' | 'approve' | 'send' | 'cancel' | 'closeShort';
+      action: 'submit' | 'reopen' | 'approve' | 'send' | 'markOrdered' | 'cancel' | 'closeShort';
       reason?: CancelPurchaseOrderPayload['reason'];
     }) => {
       if (action === 'cancel') return api.purchaseOrders.cancel(id, { reason: reason ?? null });
@@ -99,6 +99,7 @@ export function usePurchaseOrderAction() {
           reopen: `${order.poNumber} reopened for changes`,
           approve: `${order.poNumber} approved`,
           send: `${order.poNumber} emailed to ${order.supplierName}`,
+          markOrdered: `${order.poNumber} marked as ordered. Nothing was emailed.`,
           cancel: `${order.poNumber} cancelled`,
           closeShort: `${order.poNumber} closed short — the balance is no longer on order`,
         }[variables.action],

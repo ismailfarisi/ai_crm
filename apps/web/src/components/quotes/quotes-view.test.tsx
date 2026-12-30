@@ -127,6 +127,25 @@ describe('QuotesView', () => {
     expect(screen.getByText('Plus 1 quote in other currencies')).toBeDefined();
   });
 
+  it('shows a quote that went to the customer as Sent, and names a search with no match', () => {
+    mockUseQuotes.mockReturnValue({
+      quotes: [
+        quote({ title: 'Gift set', status: 'APPROVED', acceptanceExpiresAt: '2027-02-01T00:00:00Z', items: [
+          { id: 'a', type: 'product', description: 'Rigid box 200 x 150', quantity: 1, unitPrice: 1 },
+        ] as Quote['items'] }),
+      ],
+      isLoading: false, error: null, refetch: vi.fn(),
+    });
+    renderWithClient(<QuotesView />);
+    expect(screen.getAllByText('Sent').length).toBeGreaterThan(0);
+    const search = screen.getByPlaceholderText(/search/i);
+    fireEvent.change(search, { target: { value: 'rigid 200x150' } });
+    expect(screen.getAllByText('Gift set').length).toBeGreaterThan(0);
+    fireEvent.change(search, { target: { value: 'umbrella' } });
+    expect(screen.queryByText('Gift set')).toBeNull();
+    expect(screen.getAllByText(/No quotes match “umbrella”/).length).toBeGreaterThan(0);
+  });
+
   it('works the figures out from the rows the search leaves', () => {
     mockUseQuotes.mockReturnValue({
       quotes: [

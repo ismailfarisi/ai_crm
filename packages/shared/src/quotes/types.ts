@@ -12,15 +12,18 @@ export type QuoteStatus = 'DRAFT' | 'AWAITING_APPROVAL' | 'APPROVED' | 'REJECTED
 /**
  * The state a person sees. A quote the customer has accepted keeps
  * `status = 'APPROVED'` (the quote workflow, acceptance links and order
- * creation all read that), so "accepted" is worked out from `acceptedAt`.
+ * creation all read that), so "accepted" is worked out from `acceptedAt`, and
+ * "sent" from the acceptance link: issuing one, by email, WhatsApp or copy, is
+ * how a quote goes out, and it always sets `acceptanceExpiresAt`.
  * Every screen, filter and export shows this rather than the raw status.
  */
-export type QuoteDisplayStatus = QuoteStatus | 'ACCEPTED';
+export type QuoteDisplayStatus = QuoteStatus | 'SENT' | 'ACCEPTED';
 
 export const QUOTE_DISPLAY_STATUSES: readonly QuoteDisplayStatus[] = [
   'DRAFT',
   'AWAITING_APPROVAL',
   'APPROVED',
+  'SENT',
   'ACCEPTED',
   'REJECTED',
 ];
@@ -29,6 +32,7 @@ export const QUOTE_STATUS_LABELS: Record<QuoteDisplayStatus, string> = {
   DRAFT: 'Draft',
   AWAITING_APPROVAL: 'Awaiting approval',
   APPROVED: 'Approved',
+  SENT: 'Sent',
   ACCEPTED: 'Accepted',
   REJECTED: 'Rejected',
 };
@@ -37,8 +41,14 @@ export function quoteDisplayStatus(quote: {
   /** A `QuoteStatus`; typed loosely so the API's enum can be passed as it is. */
   status: string;
   acceptedAt?: string | Date | null;
+  /** When the acceptance link expires; null until the quote has been sent. */
+  acceptanceExpiresAt?: string | Date | null;
 }): QuoteDisplayStatus {
-  return quote.status === 'APPROVED' && quote.acceptedAt ? 'ACCEPTED' : (quote.status as QuoteStatus);
+  if (quote.status === 'APPROVED') {
+    if (quote.acceptedAt) return 'ACCEPTED';
+    if (quote.acceptanceExpiresAt) return 'SENT';
+  }
+  return quote.status as QuoteStatus;
 }
 export type QuoteCreatedBy = 'AI' | 'HUMAN';
 

@@ -6,6 +6,7 @@ import {
   CircleSlash,
   FilePlus2,
   PackageCheck,
+  PhoneCall,
   Send,
   ShieldCheck,
   Undo2,
@@ -44,6 +45,7 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
   const [receiving, setReceiving] = useState(false);
   const [billing, setBilling] = useState(false);
   const [sending, setSending] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [closingShort, setClosingShort] = useState(false);
   const [reason, setReason] = useState('');
   // Only needed to show who the email goes to, so only fetched once asked.
@@ -118,12 +120,24 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
                   <Send className="size-4" />
                   Email to supplier
                 </Button>
+                <Button
+                  variant="secondary"
+                  title="Ordered by phone, WhatsApp or in person: moves the order on without an email"
+                  onClick={() => setMarking(true)}
+                >
+                  <PhoneCall className="size-4" />
+                  Mark as ordered
+                </Button>
               </Can>
             )}
 
-            {(status === 'SENT' || status === 'PARTIALLY_RECEIVED') && (
+            {/* The goods can turn up whether or not the order was emailed from here. */}
+            {(status === 'APPROVED' || status === 'SENT' || status === 'PARTIALLY_RECEIVED') && (
               <Can permission={PERMISSIONS.GOODS_RECEIPT_CREATE}>
-                <Button onClick={() => setReceiving(true)}>
+                <Button
+                  variant={status === 'APPROVED' ? 'secondary' : 'primary'}
+                  onClick={() => setReceiving(true)}
+                >
                   <PackageCheck className="size-4" />
                   Book in delivery
                 </Button>
@@ -234,17 +248,38 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
       <ReceiveDialog open={receiving} order={order} onClose={() => setReceiving(false)} />
       <EnterBillDialog open={billing} order={order} onClose={() => setBilling(false)} />
 
+      {/* It cannot be emailed from here afterwards, so it is not a one-click step. */}
+      <ConfirmDialog
+        open={marking}
+        onClose={() => setMarking(false)}
+        onConfirm={() => act.mutateAsync({ id, action: 'markOrdered' })}
+        title={`Mark ${order.poNumber} as ordered?`}
+        description="For an order placed by phone, WhatsApp or in person. Nobody is emailed, and it cannot be emailed from here afterwards."
+        confirmLabel="Mark as ordered"
+      />
+
       {noEmail ? (
         <Dialog
           open
           onClose={() => setSending(false)}
           size="sm"
           title={`${order.supplierName} has no email address`}
-          description="Add one to the supplier, then send the order from here."
+          description="Add one to the supplier to email the order from here. If you order another way, mark it as ordered instead."
           footer={
-            <Button variant="outline" onClick={() => setSending(false)}>
-              Close
-            </Button>
+            <>
+              <Button variant="outline" onClick={() => setSending(false)}>
+                Close
+              </Button>
+              <Button
+                loading={act.isPending}
+                onClick={async () => {
+                  await act.mutateAsync({ id, action: 'markOrdered' });
+                  setSending(false);
+                }}
+              >
+                Mark as ordered
+              </Button>
+            </>
           }
         >
           <p className="text-sm text-ink-muted">Nothing has been sent.</p>

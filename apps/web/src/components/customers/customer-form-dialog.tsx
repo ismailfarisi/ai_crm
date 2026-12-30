@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
@@ -66,6 +67,9 @@ const EMPTY: FormValues = {
   documentLanguage: null,
 };
 
+/** What stays in view. Everything else sits under "More details". */
+const MAIN_FIELDS = ['companyName', 'contactName', 'email', 'phone', 'country'];
+
 const VAT_STATUS_OPTIONS = [
   { value: 'REGISTERED', label: 'Registered in the UAE' },
   { value: 'NOT_REGISTERED', label: 'Not registered' },
@@ -100,6 +104,8 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
     defaultValues: EMPTY,
   });
 
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
   // Once the user picks a status themselves, country and TRN stop steering it.
   const statusTouched = useRef(false);
   const followDefaultStatus = () => {
@@ -112,6 +118,12 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
   useEffect(() => {
     if (!open) return;
     statusTouched.current = false;
+    // Open when there is something in there to see: an existing record, or a
+    // field filled in from a contact.
+    setDetailsOpen(
+      Boolean(customer) ||
+        Object.entries(defaults ?? {}).some(([field, value]) => !MAIN_FIELDS.includes(field) && Boolean(value)),
+    );
 
     reset(
       customer
@@ -151,6 +163,11 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
     if (open && baseCurrency && !getValues('currency')) setValue('currency', baseCurrency);
   }, [open, baseCurrency, getValues, setValue]);
 
+  /** A refused field nobody can see would look like a dead button. */
+  const showHiddenErrors = (fields: string[]) => {
+    if (fields.some((field) => !MAIN_FIELDS.includes(field))) setDetailsOpen(true);
+  };
+
   const onSubmit = handleSubmit(async (values) => {
     try {
       if (orgIsUae) {
@@ -176,9 +193,10 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
         for (const [field, message] of Object.entries(error.fieldErrors)) {
           setError(field as keyof FormValues, { message });
         }
+        showHiddenErrors(Object.keys(error.fieldErrors));
       }
     }
-  });
+  }, (invalid) => showHiddenErrors(Object.keys(invalid)));
 
   const isUae = orgIsUae && isUaeCountry(watch('country'));
   const vatStatus = watch('vatStatus');
@@ -224,60 +242,6 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input label="Phone" type="tel" error={errors.phone?.message} {...register('phone')} />
-          <Input
-            label={isUae ? 'TRN' : orgIsUae ? 'Tax ID' : 'Tax ID / VAT'}
-            hint={isUae ? '15 digits, as on the FTA certificate' : undefined}
-            error={errors.taxId?.message}
-            {...register('taxId', { onChange: followDefaultStatus })}
-          />
-        </div>
-
-        <Input
-          label="Address line 1"
-          error={errors.addressLine1?.message}
-          {...register('addressLine1')}
-        />
-        <Input
-          label="Address line 2"
-          error={errors.addressLine2?.message}
-          {...register('addressLine2')}
-        />
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
-            label="Name in Arabic"
-            dir="auto"
-            lang="ar"
-            hint="Printed on Arabic and bilingual documents."
-            error={errors.companyNameAr?.message}
-            {...register('companyNameAr')}
-          />
-          <Select
-            label="Document language"
-            hint="Quotes and invoices print in this language."
-            options={[
-              { value: '', label: 'Use the template default' },
-              ...DOCUMENT_LANGUAGES.map((value) => ({ value, label: DOCUMENT_LANGUAGE_LABELS[value] })),
-            ]}
-            error={errors.documentLanguage?.message}
-            {...register('documentLanguage', { setValueAs: (v) => v || null })}
-          />
-        </div>
-        <Input
-          label="Address in Arabic"
-          dir="auto"
-          lang="ar"
-          error={errors.addressAr?.message}
-          {...register('addressAr')}
-        />
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Input label="City" error={errors.city?.message} {...register('city')} />
-          <Input
-            label="Postal code"
-            error={errors.postalCode?.message}
-            {...register('postalCode')}
-          />
           {/*
             `value` is watched rather than left to `register`, so a country
             typed before this was a picker stays visible instead of reading as
@@ -292,81 +256,154 @@ export function CustomerFormDialog({ open, onClose, customer, defaults, onSaved 
           />
         </div>
 
-        {orgIsUae && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Select
-              label="VAT status"
-              options={VAT_STATUS_OPTIONS}
-              error={errors.vatStatus?.message}
-              {...register('vatStatus', {
-                onChange: () => {
-                  statusTouched.current = true;
-                },
-              })}
+        {/* Everything a quote or invoice may need later. Closed for a new
+            customer, so adding one is five boxes; open to edit one. */}
+        <details
+          open={detailsOpen}
+          onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+          className="group rounded-2xl border border-border"
+        >
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 text-sm font-medium text-ink">
+            <span>
+              More details
+              <span className="block text-xs font-normal text-ink-muted">
+                Address, tax number, currency, payment terms, Arabic and notes
+              </span>
+            </span>
+            <ChevronDown className="size-4 shrink-0 text-ink-subtle transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="space-y-4 border-t border-border p-4">
+            <Input
+              label="Address line 1"
+              error={errors.addressLine1?.message}
+              {...register('addressLine1')}
             />
-            {isUae && (
-              <Select
-                label="Emirate"
-                placeholder="Select an emirate"
-                options={EMIRATE_OPTIONS}
-                error={errors.emirate?.message}
-                {...register('emirate', { setValueAs: (v) => v || null })}
+            <Input
+              label="Address line 2"
+              error={errors.addressLine2?.message}
+              {...register('addressLine2')}
+            />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                label="Name in Arabic"
+                dir="auto"
+                lang="ar"
+                hint="Printed on Arabic and bilingual documents."
+                error={errors.companyNameAr?.message}
+                {...register('companyNameAr')}
               />
+              <Select
+                label="Document language"
+                hint="Quotes and invoices print in this language."
+                options={[
+                  { value: '', label: 'Use the template default' },
+                  ...DOCUMENT_LANGUAGES.map((value) => ({ value, label: DOCUMENT_LANGUAGE_LABELS[value] })),
+                ]}
+                error={errors.documentLanguage?.message}
+                {...register('documentLanguage', { setValueAs: (v) => v || null })}
+              />
+            </div>
+            <Input
+              label="Address in Arabic"
+              dir="auto"
+              lang="ar"
+              error={errors.addressAr?.message}
+              {...register('addressAr')}
+            />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input label="City" error={errors.city?.message} {...register('city')} />
+              <Input
+                label="Postal code"
+                error={errors.postalCode?.message}
+                {...register('postalCode')}
+              />
+            </div>
+
+            <Input
+              label={isUae ? 'TRN' : orgIsUae ? 'Tax ID' : 'Tax ID / VAT'}
+              hint={isUae ? '15 digits, as on the FTA certificate' : undefined}
+              error={errors.taxId?.message}
+              {...register('taxId', { onChange: followDefaultStatus })}
+            />
+            {orgIsUae && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Select
+                  label="VAT status"
+                  options={VAT_STATUS_OPTIONS}
+                  error={errors.vatStatus?.message}
+                  {...register('vatStatus', {
+                    onChange: () => {
+                      statusTouched.current = true;
+                    },
+                  })}
+                />
+                {isUae && (
+                  <Select
+                    label="Emirate"
+                    placeholder="Select an emirate"
+                    options={EMIRATE_OPTIONS}
+                    error={errors.emirate?.message}
+                    {...register('emirate', { setValueAs: (v) => v || null })}
+                  />
+                )}
+              </div>
             )}
-          </div>
-        )}
-        {orgIsUae && vatStatus === 'REGISTERED' && !(taxId ?? '').trim() && (
-          <p role="alert" className="text-sm text-amber-600 dark:text-amber-400">
-            Add their TRN: tax invoices to a registered customer must show it, and it will be missing until you do.
-          </p>
-        )}
-        {orgIsUae && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Input
-              label="Trade licence number"
-              hint="Needed on a UAE e-invoice."
-              error={errors.legalId?.message}
-              {...register('legalId')}
-            />
-            <Select
-              label="Number is from a"
-              placeholder="Choose one"
-              options={LEGAL_ID_OPTIONS}
-              error={errors.legalIdType?.message}
-              {...register('legalIdType', { setValueAs: (v) => v || null })}
-            />
-            <Input
-              label={legalIdType === 'PAS' ? 'Passport country' : 'Issued by'}
-              hint={legalIdType === 'PAS' ? 'Two letters, such as IN' : 'Such as Dubai Economy and Tourism'}
-              error={errors.legalIdAuthority?.message}
-              {...register('legalIdAuthority')}
-            />
-          </div>
-        )}
+            {orgIsUae && vatStatus === 'REGISTERED' && !(taxId ?? '').trim() && (
+              <p role="alert" className="text-sm text-amber-600 dark:text-amber-400">
+                Add their TRN: tax invoices to a registered customer must show it, and it will be missing until you do.
+              </p>
+            )}
+            {orgIsUae && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Input
+                  label="Trade licence number"
+                  hint="Needed on a UAE e-invoice."
+                  error={errors.legalId?.message}
+                  {...register('legalId')}
+                />
+                <Select
+                  label="Number is from a"
+                  placeholder="Choose one"
+                  options={LEGAL_ID_OPTIONS}
+                  error={errors.legalIdType?.message}
+                  {...register('legalIdType', { setValueAs: (v) => v || null })}
+                />
+                <Input
+                  label={legalIdType === 'PAS' ? 'Passport country' : 'Issued by'}
+                  hint={legalIdType === 'PAS' ? 'Two letters, such as IN' : 'Such as Dubai Economy and Tourism'}
+                  error={errors.legalIdAuthority?.message}
+                  {...register('legalIdAuthority')}
+                />
+              </div>
+            )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input
-            label="Currency"
-            placeholder={baseCurrency || undefined}
-            hint="3-letter ISO code, used when invoicing this customer."
-            error={errors.currency?.message}
-            {...register('currency')}
-          />
-          <Input
-            label="Payment terms"
-            type="number"
-            hint="Days until payment is due. Used when invoicing."
-            error={errors.paymentTermsDays?.message}
-            {...register('paymentTermsDays')}
-          />
-        </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                label="Currency"
+                placeholder={baseCurrency || undefined}
+                hint="3-letter ISO code, used when invoicing this customer."
+                error={errors.currency?.message}
+                {...register('currency')}
+              />
+              <Input
+                label="Payment terms"
+                type="number"
+                hint="Days until payment is due. Used when invoicing."
+                error={errors.paymentTermsDays?.message}
+                {...register('paymentTermsDays')}
+              />
+            </div>
 
-        <Textarea
-          label="Notes"
-          placeholder="Context, contact details, anything worth remembering."
-          error={errors.notes?.message}
-          {...register('notes')}
-        />
+            <Textarea
+              label="Notes"
+              placeholder="Context, contact details, anything worth remembering."
+              error={errors.notes?.message}
+              {...register('notes')}
+            />
+          </div>
+        </details>
       </form>
     </Dialog>
   );

@@ -300,7 +300,9 @@ export class PurchaseOrderLifecycleService {
   }
 
   /**
-   * Marks an approved order as sent. Emailing it is the caller's job.
+   * Marks an approved order as placed with the supplier. Emailing it, if it is
+   * emailed at all, is the caller's job: an order placed by phone or WhatsApp
+   * comes through here too.
    *
    * Under the lock this is also a claim: of two concurrent calls, exactly one
    * moves the order to SENT and the other fails `assertTransition`. That is
