@@ -87,6 +87,7 @@ export function QuoteCustomerPanel({
   const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [busy, setBusy] = useState<'link' | 'send' | 'revise' | 'accept' | 'order' | null>(null);
   const [acceptName, setAcceptName] = useState('');
+  const [openedAt] = useState(() => Date.now());
   const approved = status === 'APPROVED';
   const { data: orderResult, refetch: refetchOrder } = useQuoteSalesOrder(
     quoteId,
@@ -241,7 +242,7 @@ export function QuoteCustomerPanel({
             </>
           ),
         };
-  const linkExpired = Boolean(sentExpiresAt) && new Date(sentExpiresAt!).getTime() < Date.now();
+  const linkExpired = Boolean(sentExpiresAt) && new Date(sentExpiresAt!).getTime() < openedAt;
   if (awaitingCustomer && sentExpiresAt) {
     state.tone = linkExpired ? 'warning' : 'success';
     state.title = linkExpired ? 'Sent, but the link has expired' : 'Sent';

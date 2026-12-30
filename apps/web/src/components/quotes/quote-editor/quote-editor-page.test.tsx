@@ -523,6 +523,14 @@ describe('QuoteEditorPage - an approver writing their own quote', () => {
     expect(await screen.findByRole('button', { name: 'Send to customer' })).toBeDefined();
   });
 
+  it('says when the link that went out has expired', () => {
+    renderWithClient(
+      <QuoteEditorPage initialQuote={{ ...draft, status: 'APPROVED', acceptanceExpiresAt: '2026-01-05T00:00:00Z' }} />,
+    );
+    expect(screen.getByText('Sent, but the link has expired')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeDefined();
+  });
+
   it('can still be submitted to somebody else, from the menu', async () => {
     renderWithClient(<QuoteEditorPage initialQuote={draft} />);
     fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
