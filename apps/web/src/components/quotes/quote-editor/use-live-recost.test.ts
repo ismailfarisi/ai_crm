@@ -53,6 +53,15 @@ describe('useLiveRecost', () => {
     expect(result.current.apply([catalogLine], [edited])[0]).toBe(edited);
   });
 
+  it('re-costs a line with the operations typed on it', async () => {
+    vi.mocked(api.catalog.resolveLines).mockResolvedValue({ lines: [templateLine] } as never);
+    const { result } = renderHook(() => useLiveRecost(vi.fn(), 'AED'));
+    const line = { ...templateLine, operations: { added: [{ name: 'UV printing', amount: 1.5, per: 'piece' as const }] } };
+    act(() => void result.current.apply([line], [{ ...line, quantity: 500 }]));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+    expect(vi.mocked(api.catalog.resolveLines).mock.calls[0][0].lines[0]).toMatchObject({ quantity: 500, operations: line.operations });
+  });
+
   /** A template has steps in its cost, so the costing engine answers, once the typing stops. */
   it('sends a template line back to the costing engine and waits for it', async () => {
     let items = [templateLine];

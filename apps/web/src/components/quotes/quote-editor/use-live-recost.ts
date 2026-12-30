@@ -11,7 +11,7 @@ const SETTLE_MS = 400;
 
 /** What a template line's cost depends on: an answer for anything else is for an older edit. */
 const costedFor = (line: QuoteLineItem): string =>
-  JSON.stringify([Math.max(1, Math.round(Number(line.quantity) || 0)), line.dielineId ?? null, line.parameters ?? {}, line.toolingAlreadyOwned ?? []]);
+  JSON.stringify([Math.max(1, Math.round(Number(line.quantity) || 0)), line.dielineId ?? null, line.parameters ?? {}, line.toolingAlreadyOwned ?? [], line.operations ?? null]);
 
 const round2 = (value: number) => Number(value.toFixed(2));
 
@@ -93,6 +93,7 @@ export function useLiveRecost(setItems: Dispatch<SetStateAction<QuoteLineItem[]>
               parameters: line.parameters ?? {},
               toolingAlreadyOwned: line.toolingAlreadyOwned ?? [],
               ...(line.dielineId ? { dielineId: line.dielineId } : {}),
+              ...(line.operations ? { operations: line.operations } : {}),
               discount: 0,
             },
           ],

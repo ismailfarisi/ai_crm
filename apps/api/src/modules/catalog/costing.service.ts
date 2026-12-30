@@ -47,6 +47,9 @@ import {
   type OverheadRateBasis,
   type UpdateCostingPolicyPayload,
   type GuardrailViolation,
+  hasLineOperations,
+  lineOperationsSchema,
+  type LineOperations,
   type ResolveLineInput,
   type ResolveLinesPayload,
   type Tooling as ToolingSpec,
@@ -240,6 +243,7 @@ export class CostingService {
         {
           toolingAlreadyOwned: input.toolingAlreadyOwned,
           dielineId: input.dielineId,
+          operations: input.operations,
         },
         drawn,
       );
@@ -408,6 +412,7 @@ export class CostingService {
     parameters: Record<string, unknown>,
     quantity: number,
     dielineId?: string | null,
+    operations?: LineOperations | null,
   ): Promise<{
     template: ProductTemplate;
     breakdown: CostBreakdown;
@@ -425,7 +430,7 @@ export class CostingService {
       catalog,
       parameters,
       quantity,
-      { dielineId },
+      { dielineId, operations: this.lineOperations(operations) },
       await this.dielinesById(tenantId, [dielineId]),
     );
     return { template, breakdown, catalog };
@@ -508,6 +513,12 @@ export class CostingService {
           continue;
         }
 
+        // Outside the try: a malformed amount is a 400, not an uncosted line.
+        const operations = this.lineOperations(
+          item.operations,
+          item.description,
+        );
+
         try {
           const breakdown = this.runCosting(
             entity,
@@ -519,6 +530,7 @@ export class CostingService {
             {
               toolingAlreadyOwned: ownedTooling(item.toolingAlreadyOwned),
               dielineId: item.dielineId,
+              operations,
             },
             drawn,
           );
@@ -737,6 +749,7 @@ export class CostingService {
       calculatePriceBreaks(spec, catalog, parameters, payload.quantities, {
         toolingAlreadyOwned: payload.toolingAlreadyOwned,
         shopOverheadPct: catalog.shopOverheadPct,
+        operations: payload.operations,
         swapMaterials: this.swapFor(
           entity,
           catalog,
@@ -758,6 +771,7 @@ export class CostingService {
       {
         toolingAlreadyOwned: payload.toolingAlreadyOwned,
         dielineId: payload.dielineId,
+        operations: payload.operations,
       },
       drawn,
     );
@@ -804,7 +818,11 @@ export class CostingService {
     catalog: TenantCostingCatalog,
     parameters: Record<string, unknown>,
     quantity: number,
-    context: { toolingAlreadyOwned?: string[]; dielineId?: string | null },
+    context: {
+      toolingAlreadyOwned?: string[];
+      dielineId?: string | null;
+      operations?: LineOperations | null;
+    },
     drawn: Map<string, Dieline>,
   ): CostBreakdown {
     return this.guard(() =>
@@ -816,6 +834,7 @@ export class CostingService {
         {
           toolingAlreadyOwned: context.toolingAlreadyOwned,
           shopOverheadPct: catalog.shopOverheadPct,
+          operations: context.operations,
           swapMaterials: this.swapFor(
             entity,
             catalog,
@@ -826,6 +845,24 @@ export class CostingService {
         },
       ),
     );
+  }
+
+  /**
+   * A line's typed operations. Line items are JSON, so they are read as
+   * strictly as the resolver reads them: a budget of "free" is a clear 400.
+   */
+  private lineOperations(
+    typed: unknown,
+    description?: string,
+  ): LineOperations | null {
+    if (typed == null) return null;
+    const parsed = lineOperationsSchema.safeParse(typed);
+    if (!parsed.success) {
+      throw new BadRequestException(
+        `The operations on "${description || 'a line'}" are not valid: ${parsed.error.issues[0]?.message ?? 'check the amounts'}`,
+      );
+    }
+    return parsed.data;
   }
 
   /** The die lines a set of lines names, that this tenant still has. */
@@ -917,6 +954,8 @@ export class CostingService {
         name: row.name,
         ratePerHour: round2(row.machineCostPerHour + row.laborCostPerHour),
         minChargeMinutes: row.minChargeMinutes,
+        usualCost: row.usualCost ?? null,
+        usualCostPer: row.usualCostPer ?? null,
       })),
       defaultOverheadPct,
       targetMarginPct: policy.minMarginPct,
@@ -1097,6 +1136,9 @@ export class CostingService {
         ? [...input.toolingAlreadyOwned]
         : null,
       ...(input.dielineId ? { dielineId: input.dielineId } : {}),
+      ...(hasLineOperations(input.operations)
+        ? { operations: input.operations }
+        : {}),
       effortMinutes: breakdown.totalMinutes,
       cost: {
         unitCost: breakdown.unitCost,

@@ -6,6 +6,7 @@ import { DEFAULT_UNIT, UNIT_GROUPS, quoteLineSubtotal, salesTaxFor } from '@saas
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { lineMargin } from './margin-status';
+import { describeOperations } from './operations-form';
 import { PriceOfferNote, worthOffering, type PriceOffer } from './price-offer';
 
 export interface QuoteLinesTableProps {
@@ -232,6 +233,10 @@ export function QuoteLinesTable({
     else onChange(items.filter((item) => item.id !== id));
   };
 
+  // Typed in the books' currency, whatever the quote is in, so only the amount is shown.
+  const operationsNote = (item: QuoteLineItem) =>
+    describeOperations(item.operations ?? item.quickCost?.operations, (n) => n.toLocaleString('en-GB', { maximumFractionDigits: 2 }));
+
   let productCounter = 0;
 
   return (
@@ -435,8 +440,11 @@ export function QuoteLinesTable({
                           aria-label={`Line ${lineNo}: change its size or options`}
                         >
                           <Ruler className="size-3.5" aria-hidden />
-                          Change size or options
+                          {canSeeCost ? 'Change size, options or operations' : 'Change size or options'}
                         </button>
+                      )}
+                      {canSeeCost && operationsNote(item) && (
+                        <span className="block text-xs text-ink-muted">{operationsNote(item)}</span>
                       )}
                       {!readOnly && onQuickCost && item.quickCost && !item.templateId && !item.catalogItemId && (
                         <button

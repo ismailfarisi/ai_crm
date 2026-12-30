@@ -1,5 +1,6 @@
 import type { ExprValue } from './expression';
 import type { GrainDirection } from './nesting';
+import type { OperationsCost } from './operations';
 
 /* ------------------------------------------------------------------ *
  * Cost primitives — tenant-configurable data, no code
@@ -213,7 +214,8 @@ export interface MaterialCostLine {
 export interface OperationCostLine {
   key: string;
   label: string;
-  workCenterId: string;
+  /** Null for an added operation that is not on the shop's list. */
+  workCenterId: string | null;
   workCenterName: string;
   sequence: number;
   branch?: string | null;
@@ -224,6 +226,8 @@ export interface OperationCostLine {
   machineCost: number;
   laborCost: number;
   cost: number;
+  /** Typed on the line rather than part of the template. */
+  added?: boolean;
 }
 
 export interface ToolingCostLine {
@@ -302,6 +306,8 @@ export interface CostBreakdown {
   missingPrices?: string[];
   /** Present when the line is costed from a die line. */
   dieline?: DielineCostNote;
+  /** What the template's operations cost, and what a budget or an added one made of it. */
+  operationsCost?: OperationsCost;
 }
 
 export interface PriceBreak {
@@ -310,4 +316,6 @@ export interface PriceBreak {
   totalPrice: number;
   unitCost: number;
   marginPct: number;
+  /** In base currency; left out for people who may not see costs. */
+  operationsCost?: OperationsCost;
 }

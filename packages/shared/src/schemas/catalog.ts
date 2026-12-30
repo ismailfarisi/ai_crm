@@ -26,6 +26,11 @@ const optionalFormula = formula.nullish().transform((v) => (v == null || v === '
 
 const money = z.coerce.number().min(0).max(1_000_000_000);
 const fraction = z.coerce.number().min(0).max(1);
+/** Blank is no amount, not zero. */
+const optionalMoney = z
+  .union([z.literal(''), money])
+  .nullish()
+  .transform((v) => (v === '' || v == null ? null : v));
 
 const optionalText = (max: number) =>
   z
@@ -112,6 +117,9 @@ export const createWorkCenterSchema = z.object({
   scrapPct: fraction.default(0),
   minChargeMinutes: z.coerce.number().min(0).max(10_000).default(0),
   dailyCapacityMinutes: z.coerce.number().positive().max(10_000).default(480),
+  /** For work the shop prices by the piece or the job, like UV printing sent out. */
+  usualCost: optionalMoney,
+  usualCostPer: z.enum(['piece', 'job']).nullish().transform((v) => v ?? null),
   isActive: z.boolean().default(true),
 });
 
@@ -263,6 +271,29 @@ export const updateProductTemplateSchema = createProductTemplateSchema
 
 const parameterValue = z.union([z.number(), z.boolean(), z.string().max(120)]);
 
+const perPieceOrJob = z.enum(['piece', 'job']);
+
+/** A typed operations budget and added operations. See `costing/operations.ts`. */
+export const lineOperationsSchema = z.object({
+  budget: z
+    .object({
+      amount: z.coerce.number().positive('Enter the operations budget').max(100_000_000),
+      per: perPieceOrJob,
+    })
+    .nullish(),
+  added: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, 'Name the operation').max(120),
+        amount: z.coerce.number().positive('Enter what the operation costs you').max(100_000_000),
+        per: perPieceOrJob,
+        workCenterId: z.uuid().nullish(),
+      }),
+    )
+    .max(20)
+    .optional(),
+});
+
 export const resolveLineSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('CATALOG_ITEM'),
@@ -279,6 +310,7 @@ export const resolveLineSchema = z.discriminatedUnion('kind', [
     toolingAlreadyOwned: z.array(z.uuid()).max(50).default([]),
     /** Take the material cost from this die line, redrawn at the line's own size. */
     dielineId: z.uuid().nullish(),
+    operations: lineOperationsSchema.nullish(),
     discount: z.coerce.number().min(0).max(100).default(0),
   }),
 ]);
@@ -305,6 +337,7 @@ export const priceBreaksSchema = z.object({
     .max(12),
   toolingAlreadyOwned: z.array(z.uuid()).max(50).default([]),
   dielineId: z.uuid().nullish(),
+  operations: lineOperationsSchema.nullish(),
 });
 
 /* ------------------------------------------------------------------ *
@@ -343,6 +376,7 @@ export const quickCostInputSchema = z.object({
     .max(50)
     .default([]),
   dielineId: z.uuid().nullish(),
+  operations: lineOperationsSchema.nullish(),
   overheadPct: fraction.default(0),
   costedForQuantity: z.coerce.number().positive().max(10_000_000).default(1),
 });

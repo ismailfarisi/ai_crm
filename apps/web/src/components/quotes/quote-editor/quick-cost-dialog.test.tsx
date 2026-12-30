@@ -59,7 +59,7 @@ describe('QuickCostDialog', () => {
     };
     vi.mocked(api.catalog.quickCostOptions).mockResolvedValue({
       materials: [{ id: ACRYLIC, sku: 'ACR-5', name: 'Acrylic 5mm', uom: 'SHEET', costPerUom: 180, wastePct: 0.1 }],
-      workCenters: [{ id: ROUTER, name: 'CNC router', ratePerHour: 100, minChargeMinutes: 0 }],
+      workCenters: [{ id: ROUTER, name: 'CNC router', ratePerHour: 100, minChargeMinutes: 0, usualCost: null, usualCostPer: null }],
       defaultOverheadPct: 0,
       targetMarginPct: 0.25,
       floorEnforced: true,
@@ -229,7 +229,16 @@ describe('QuickCostDialog', () => {
 
   it('asks for an input before it shows a cost', async () => {
     renderDialog();
-    expect(await screen.findByText(/Add a material, some hours or a bought-in item/)).toBeTruthy();
+    expect(await screen.findByText(/Add a material, some hours, an operation or a bought-in item/)).toBeTruthy();
     expect(api.catalog.quickCost).not.toHaveBeenCalled();
+  });
+
+  it('costs a box on an added operation alone', async () => {
+    renderDialog();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add operation' }));
+    fireEvent.change(screen.getByLabelText('Operation 1'), { target: { value: 'UV printing' } });
+    fireEvent.change(screen.getByLabelText('Cost of operation 1 in AED'), { target: { value: '1.5' } });
+    const added = [{ name: 'UV printing', amount: 1.5, per: 'piece' }];
+    await waitFor(() => expect(api.catalog.quickCost).toHaveBeenLastCalledWith(expect.objectContaining({ quickCost: expect.objectContaining({ operations: { added } }) })));
   });
 });

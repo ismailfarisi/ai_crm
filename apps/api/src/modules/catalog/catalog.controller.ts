@@ -503,13 +503,11 @@ export class CatalogController {
 
     return {
       ...result,
-      breaks: result.breaks.map(
-        ({ unitCost: _unitCost, marginPct: _marginPct, ...rest }) => ({
-          ...rest,
-          unitCost: 0,
-          marginPct: 0,
-        }),
-      ),
+      breaks: result.breaks.map((row) => {
+        const kept = { ...row, unitCost: 0, marginPct: 0 };
+        delete kept.operationsCost;
+        return kept;
+      }),
     };
   }
 }

@@ -14,6 +14,7 @@ import { TemplateConfigurator, type ConfiguredLine } from './template-configurat
 interface EditTemplateLineProps {
   line: QuoteLineItem | null;
   currency: string;
+  baseCurrency: string;
   customerId?: string | null;
   onClose: () => void;
   onSave: (line: QuoteLineItem) => void;
@@ -28,7 +29,7 @@ export function EditTemplateLine({ line, ...rest }: EditTemplateLineProps) {
   return line?.templateId ? <Editor key={line.id} line={line} templateId={line.templateId} {...rest} /> : null;
 }
 
-function Editor({ line, templateId, currency, customerId, onClose, onSave }: EditTemplateLineProps & { line: QuoteLineItem; templateId: string }) {
+function Editor({ line, templateId, currency, baseCurrency, customerId, onClose, onSave }: EditTemplateLineProps & { line: QuoteLineItem; templateId: string }) {
   const canReadCustomer = useCan({ permission: PERMISSIONS.CUSTOMER_READ });
   const tooling = useCustomerTooling(customerId, canReadCustomer);
   const { resolve, isResolving } = useLineResolver();
@@ -47,6 +48,7 @@ function Editor({ line, templateId, currency, customerId, onClose, onSave }: Edi
           toolingAlreadyOwned: input.toolingAlreadyOwned,
           discount: Number(line.discount) || 0,
           ...(line.dielineId ? { dielineId: line.dielineId } : {}),
+          ...(input.operations ? { operations: input.operations } : {}),
         },
       ],
     });
@@ -61,6 +63,7 @@ function Editor({ line, templateId, currency, customerId, onClose, onSave }: Edi
       subtotal: next.subtotal,
       parameters: next.parameters,
       toolingAlreadyOwned: next.toolingAlreadyOwned,
+      operations: next.operations ?? null,
       effortMinutes: next.effortMinutes,
       cost: next.cost ?? null,
       description: written ? next.description : line.description,
@@ -84,12 +87,14 @@ function Editor({ line, templateId, currency, customerId, onClose, onSave }: Edi
         <TemplateConfigurator
           template={template.data}
           currency={currency}
+          baseCurrency={baseCurrency}
           ownedTooling={tooling.data ?? []}
           editing={{
             quantity: Math.max(1, Math.round(Number(line.quantity) || 1)),
             parameters: line.parameters ?? {},
             toolingAlreadyOwned: line.toolingAlreadyOwned ?? [],
             dielineId: line.dielineId,
+            operations: line.operations,
           }}
           onBack={onClose}
           onAdd={(input) => void update(template.data, input)}

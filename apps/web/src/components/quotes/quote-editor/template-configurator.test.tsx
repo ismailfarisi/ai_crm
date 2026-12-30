@@ -4,6 +4,14 @@ import type { ProductTemplateDto } from '@saas/shared';
 import { TemplateConfigurator } from './template-configurator';
 
 vi.mock('@/lib/session-context', () => ({ useCan: () => true }));
+const saveOperation = vi.fn();
+vi.mock('@/hooks/use-shop-operations', () => ({
+  useShopOperations: () => ({
+    list: [{ id: 'wc-emboss', name: 'Embossing', ratePerHour: 0, minChargeMinutes: 0, usualCost: 0.8, usualCostPer: 'piece' }],
+    canSave: true,
+    save: { mutateAsync: saveOperation, isPending: false },
+  }),
+}));
 const priceBreaks = vi.fn((..._args: unknown[]) => ({
   data: { breaks: [{ quantity: 500, unitPrice: 4, totalPrice: 2000, marginPct: 0.3 }], warnings: [], leadTimeDays: 5 },
   isLoading: false,
@@ -103,5 +111,58 @@ describe('TemplateConfigurator tooling the customer owns', () => {
   it('shows nothing about tooling for a customer who owns none', () => {
     render(<TemplateConfigurator template={withTooling()} onBack={vi.fn()} onAdd={vi.fn()} />);
     expect(screen.queryByText(/already owns/)).toBeNull();
+  });
+});
+
+describe('TemplateConfigurator operations', () => {
+  const lastSent = () => priceBreaks.mock.lastCall![1] as { operations?: unknown };
+  const open = (onAdd = vi.fn(), editing?: Parameters<typeof TemplateConfigurator>[0]['editing']) => {
+    render(<TemplateConfigurator template={template(null)} onBack={vi.fn()} onAdd={onAdd} editing={editing} />);
+    return onAdd;
+  };
+  const type = (label: RegExp | string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('sends nothing about operations until something is typed', () => {
+    const onAdd = open();
+    expect(lastSent()).not.toHaveProperty('operations');
+    fireEvent.click(screen.getByRole('button', { name: /add to quote/i }));
+    expect(onAdd.mock.calls[0][0]).not.toHaveProperty('operations');
+  });
+
+  it('prices with a budget and an operation that is not on the list, and saves it there', async () => {
+    saveOperation.mockResolvedValue({ id: 'wc-uv' });
+    const onAdd = open();
+    fireEvent.click(screen.getByLabelText('Use my own operations budget'));
+    const add = screen.getByRole('button', { name: /add to quote/i }) as HTMLButtonElement;
+    // Ticked and still empty: the price on screen would leave the budget out.
+    expect(add.disabled).toBe(true);
+    type(/Operations budget in/, '8');
+    fireEvent.click(screen.getByRole('button', { name: 'Add operation' }));
+    type('Operation 1', 'UV printing');
+    type(/Cost of operation 1/, '1.5');
+    expect(lastSent().operations).toEqual({ budget: { amount: 8, per: 'piece' }, added: [{ name: 'UV printing', amount: 1.5, per: 'piece' }] });
+
+    fireEvent.click(screen.getByRole('button', { name: /Save UV printing to my shop/ }));
+    expect(saveOperation).toHaveBeenCalledWith({ name: 'UV printing', amount: 1.5, per: 'piece' });
+    await screen.findByDisplayValue('UV printing');
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /Save UV printing/ })).toBeNull());
+    fireEvent.click(add);
+    expect(onAdd).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operations: { budget: { amount: 8, per: 'piece' }, added: [{ name: 'UV printing', amount: 1.5, per: 'piece', workCenterId: 'wc-uv' }] } }),
+    );
+  });
+
+  it('fills in the usual cost of one picked from the list', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Add operation' }));
+    type('Operation 1', 'embossing');
+    expect(lastSent().operations).toEqual({ added: [{ name: 'embossing', amount: 0.8, per: 'piece', workCenterId: 'wc-emboss' }] });
+    expect(screen.queryByRole('button', { name: /Save embossing/ })).toBeNull();
+  });
+
+  it('opens a line on the quote with what was typed on it', () => {
+    const operations = { budget: { amount: 900, per: 'job' as const }, added: [{ name: 'UV printing', amount: 1.5, per: 'piece' as const }] };
+    open(vi.fn(), { quantity: 500, parameters: {}, toolingAlreadyOwned: [], operations });
+    expect(lastSent().operations).toEqual(operations);
   });
 });

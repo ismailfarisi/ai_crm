@@ -9,6 +9,7 @@ import {
   hasQuickCostInputs,
   quickCostSnapshot,
   type MaterialUom,
+  type OperationsCost,
   type QuickCostInput,
   type QuickCostPer,
   QUICK_COST_DEFAULT_PER,
@@ -23,6 +24,8 @@ import { useDielines } from '@/hooks/use-dielines';
 import { useCan } from '@/lib/session-context';
 import { api, queryKeys } from '@/lib/api/endpoints';
 import { cn } from '@/lib/utils';
+import { OperationsFields } from './operations-fields';
+import { isHalfTyped, lineOperations, operationsForm } from './operations-form';
 import { formatCurrency } from './quote-lines-table';
 
 const UOM_WORDS: Record<MaterialUom, { one: string; many: string }> = {
@@ -41,6 +44,8 @@ const CONTROL =
 interface MaterialRow { key: string; materialId: string; quantity: string }
 interface HoursRow { key: string; workCenterId: string; hours: string; per: QuickCostPer }
 interface BoughtInRow { key: string; description: string; amount: string; per: QuickCostPer }
+
+const NO_OPERATIONS: OperationsCost = { calculated: 0, budget: null, added: [], addedTotal: 0, total: 0 };
 
 let nextKey = 0;
 const key = () => `r${++nextKey}`;
@@ -108,6 +113,8 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
       per: b.per ?? QUICK_COST_DEFAULT_PER.boughtIn,
     })),
   );
+  const [work, setWork] = useState(() => operationsForm(existing?.operations));
+  const operations = useMemo(() => lineOperations(work), [work]);
   const canReadDielines = useCan({ permission: PERMISSIONS.DIELINE_READ });
   const { data: dielines = [] } = useDielines(canReadDielines);
   const [dielineId, setDielineId] = useState<string>(existing?.dielineId ?? '');
@@ -130,10 +137,11 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
         .filter((b) => b.description.trim() && positive(b.amount))
         .map((b) => ({ description: b.description.trim(), amount: Number(b.amount), per: b.per })),
       ...(dielineId ? { dielineId } : {}),
+      ...(operations ? { operations } : {}),
       overheadPct: Math.min(1, Math.max(0, (Number(overheadText) || 0) / 100)),
       costedForQuantity: quantity,
     };
-  }, [materials, hours, boughtIn, dielineId, overheadText, quantity]);
+  }, [materials, hours, boughtIn, dielineId, operations, overheadText, quantity]);
 
   const hasInputs = hasQuickCostInputs(input);
   // Asked of the server once the inputs sit still; nothing is costed here.
@@ -171,6 +179,8 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
   const materialById = useMemo(() => new Map((options?.materials ?? []).map((m) => [m.id, m])), [options]);
   const centreById = useMemo(() => new Map((options?.workCenters ?? []).map((w) => [w.id, w])), [options]);
   const breakdown = preview?.breakdown;
+  // One priced by the piece has no hourly rate, so an hour on it would cost nothing.
+  const timed = (options?.workCenters ?? []).filter((w) => w.ratePerHour > 0 || w.usualCost === null);
   // Costs are in the books' currency; the price and margin in the quote's.
   const money = (value: number) => formatCurrency(value, baseCurrency);
   const priceMoney = (value: number) => formatCurrency(value, currency);
@@ -194,7 +204,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => apply()} disabled={!preview || isPricing}>
+          <Button onClick={() => apply()} disabled={!preview || isPricing || isHalfTyped(work)}>
             Use this costing
           </Button>
         </>
@@ -321,7 +331,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
                     className={cn(CONTROL, 'min-w-0 flex-1 basis-full sm:basis-auto')}
                   >
                     <option value="">Choose a machine or work centre</option>
-                    {(options?.workCenters ?? []).map((w) => (
+                    {timed.map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name}
                       </option>
@@ -353,11 +363,20 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
                   { key: key(), workCenterId: '', hours: '', per: QUICK_COST_DEFAULT_PER.hours },
                 ])
               }
-              disabled={!options?.workCenters.length}
+              disabled={!timed.length}
             >
-              {options?.workCenters.length ? 'Add hours' : 'No work centres set up yet'}
+              {timed.length ? 'Add hours' : 'No work centres set up yet'}
             </AddButton>
           </Section>
+
+          <OperationsFields
+            value={work}
+            onChange={setWork}
+            cost={breakdown?.operationsCost ?? NO_OPERATIONS}
+            quantity={quantity}
+            currency={baseCurrency}
+            source="The hours above"
+          />
 
           <Section
             title="Bought in"
@@ -476,7 +495,7 @@ function Summary({
   if (!hasInputs) {
     return (
       <p className="rounded-xl bg-surface-muted px-4 py-3 text-sm text-ink-muted">
-        Add a material, some hours or a bought-in item to see the cost.
+        Add a material, some hours, an operation or a bought-in item to see the cost.
       </p>
     );
   }
@@ -488,7 +507,7 @@ function Summary({
   const belowTarget = marginPct !== null && marginPct < targetMarginPct;
   const parts = [
     breakdown.materialCost && `materials ${money(breakdown.materialCost)}`,
-    breakdown.machineCost + breakdown.laborCost && `hours ${money(breakdown.machineCost + breakdown.laborCost)}`,
+    breakdown.machineCost + breakdown.laborCost && `operations ${money(breakdown.machineCost + breakdown.laborCost)}`,
     breakdown.boughtInCost && `bought in ${money(breakdown.boughtInCost)}`,
     breakdown.overheadCost && `overhead ${money(breakdown.overheadCost)}`,
   ].filter(Boolean);

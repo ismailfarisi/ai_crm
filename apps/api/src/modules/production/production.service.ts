@@ -341,6 +341,7 @@ export class ProductionService {
           item.parameters ?? {},
           qty,
           item.dielineId,
+          item.operations,
         );
       } catch (err) {
         skip(
@@ -480,7 +481,9 @@ export class ProductionService {
       [...breakdown.operations]
         .sort((a, b) => a.sequence - b.sequence)
         .map((op, index) => {
-          const center = catalog.workCenters[op.workCenterId];
+          const center = op.workCenterId
+            ? catalog.workCenters[op.workCenterId]
+            : undefined;
           return opRepo.create({
             tenantId: p.tenantId,
             workOrderId: wo.id,
@@ -1445,7 +1448,7 @@ export class ProductionService {
         templateName: (r.templateName as string) ?? null,
         templateVersion:
           r.templateVersion == null ? null : Number(r.templateVersion),
-        workCenterId: String(r.workCenterId),
+        workCenterId: r.workCenterId == null ? null : String(r.workCenterId),
         workCenterName: String(r.workCenterName),
         estimatedMinutes: Number(r.setup) + Number(r.run),
         actualMinutes: ran.get(String(r.operationId)) ?? Number(r.actual),

@@ -1387,6 +1387,62 @@ describe('CostingService', () => {
     });
   });
 
+  describe('operations typed on a line', () => {
+    const uv = { name: 'UV printing', amount: 1.5, per: 'piece' as const };
+    const resolveWith = async (operations?: unknown) =>
+      (
+        await service.resolveLines(tenantId, {
+          lines: [
+            {
+              kind: 'TEMPLATE' as const,
+              templateId,
+              quantity: 100,
+              parameters: BOX_PARAMS,
+              toolingAlreadyOwned: [],
+              discountPct: 0,
+              ...(operations ? { operations } : {}),
+            },
+          ],
+        } as never)
+      ).lines[0];
+
+    it('costs a line on the budget and what was added, and keeps both on it', async () => {
+      const plain = await resolveWith();
+      expect(plain).not.toHaveProperty('operations');
+      const operations = {
+        budget: { amount: 2, per: 'piece' as const },
+        added: [uv],
+      };
+      const line = await resolveWith(operations);
+      expect(line.operations).toEqual(operations);
+      expect(line.cost!.machineCost + line.cost!.laborCost).toBeCloseTo(350, 2);
+      expect(line.cost!.materialCost).toBe(plain.cost!.materialCost);
+    });
+
+    it('re-costs a saved line with them at another quantity', async () => {
+      const line = await resolveWith({
+        budget: { amount: 90, per: 'job' },
+        added: [uv],
+      });
+      const {
+        items: [again],
+      } = await service.recostLines(tenantId, [{ ...line, quantity: 200 }]);
+      // 90 for the job whatever the quantity, and 1.50 on each of 200.
+      expect(again.cost!.machineCost + again.cost!.laborCost).toBeCloseTo(
+        390,
+        2,
+      );
+    });
+
+    it('refuses a saved line whose operation has no name or no cost', async () => {
+      const line = await resolveWith();
+      const operations = { added: [{ name: ' ', amount: 0, per: 'piece' }] };
+      await expect(
+        service.recostLines(tenantId, [{ ...line, operations } as never]),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
   describe('a bought-in line with no supplier price', () => {
     const starter = findStarterTemplate('bought-in-item')!;
     const boughtId = '55555555-5555-4555-8555-555555555555';

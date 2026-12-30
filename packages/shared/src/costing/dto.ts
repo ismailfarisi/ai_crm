@@ -1,6 +1,7 @@
 import type { GuardrailViolation } from '../quotes/guardrails';
 import type { QuoteLineItem, QuoteTotals } from '../quotes/types';
 import type { GrainDirection } from './nesting';
+import type { OperationsPer } from './operations';
 import type { QuickCostBreakdown } from './quick';
 import type {
   BlankPreviewKind,
@@ -47,6 +48,9 @@ export interface WorkCenterDto {
   scrapPct: number;
   minChargeMinutes: number;
   dailyCapacityMinutes: number;
+  /** What it usually costs, for work priced by the piece or the job rather than the hour. */
+  usualCost: number | null;
+  usualCostPer: OperationsPer | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -145,6 +149,8 @@ export interface QuickCostOptionsDto {
     /** Machine plus labour, per hour. */
     ratePerHour: number;
     minChargeMinutes: number;
+    usualCost: number | null;
+    usualCostPer: OperationsPer | null;
   }>;
   /** Overhead % a new quick costing starts with, 0-1. */
   defaultOverheadPct: number;

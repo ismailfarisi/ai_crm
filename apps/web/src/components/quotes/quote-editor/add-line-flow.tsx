@@ -92,6 +92,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency,
             quantity: input.quantity,
             parameters: input.parameters,
             toolingAlreadyOwned: input.toolingAlreadyOwned,
+            ...(input.operations ? { operations: input.operations } : {}),
             discount: 0,
           },
         ],
@@ -115,6 +116,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency,
         <TemplateConfigurator
           template={template}
           currency={currency}
+          baseCurrency={baseCurrency}
           ownedTooling={ownedTooling ?? []}
           onBack={() => setTemplate(null)}
           onAdd={handleAddConfigured}

@@ -1,4 +1,5 @@
 import type { QuoteLineCostSnapshot } from '../quotes/types';
+import { costLineOperations, hasLineOperations, splitBudget, type LineOperations, type OperationsCost } from './operations';
 import type { CostingCatalog, DielineCostNote, MaterialUom } from './types';
 
 /**
@@ -46,6 +47,8 @@ export interface QuickCostInput {
   boughtIn: QuickCostBoughtInInput[];
   /** A die line whose material is measured and added to what is entered here. */
   dielineId?: string | null;
+  /** A budget that replaces the hours above, and operations typed with their cost. */
+  operations?: LineOperations | null;
   /** Burden on the direct cost, 0-1. */
   overheadPct: number;
   /**
@@ -105,6 +108,7 @@ export interface QuickCostBreakdown {
   dieline?: QuickCostDieline;
   hours: QuickCostHoursLine[];
   boughtIn: QuickCostBoughtInLine[];
+  operationsCost: OperationsCost;
   materialCost: number;
   machineCost: number;
   laborCost: number;
@@ -133,7 +137,7 @@ const cost4 = (value: number): number => Math.round(value * 10000) / 10000;
 /** True when the costing names anything at all; an empty one has no cost to give. */
 export function hasQuickCostInputs(input: QuickCostInput | null | undefined): input is QuickCostInput {
   return Boolean(
-    input && (input.materials?.length || input.hours?.length || input.boughtIn?.length || input.dielineId),
+    input && (input.materials?.length || input.hours?.length || input.boughtIn?.length || input.dielineId || hasLineOperations(input.operations)),
   );
 }
 
@@ -213,8 +217,15 @@ export function costQuickLine(
 
   const measured = input.dielineId ? dieline : undefined;
   const materialCost = [...materials, ...(measured?.lines ?? [])].reduce((sum, line) => sum + line.cost, 0);
-  const machineCost = hours.reduce((sum, line) => sum + line.machineCost, 0);
-  const laborCost = hours.reduce((sum, line) => sum + line.laborCost, 0);
+  const hoursMachine = hours.reduce((sum, line) => sum + line.machineCost, 0);
+  const hoursLabor = hours.reduce((sum, line) => sum + line.laborCost, 0);
+  const operationsCost = costLineOperations(hoursMachine + hoursLabor, input.operations, quantity);
+  const counted =
+    operationsCost.budget === null
+      ? { machine: hoursMachine, labor: hoursLabor }
+      : splitBudget(operationsCost.budget, hoursMachine, hoursLabor);
+  const machineCost = counted.machine;
+  const laborCost = counted.labor + operationsCost.addedTotal;
   const boughtInCost = boughtIn.reduce((sum, line) => sum + line.amount, 0);
   const directCost = materialCost + machineCost + laborCost + boughtInCost;
   if (!(directCost > 0)) {
@@ -229,6 +240,7 @@ export function costQuickLine(
     ...(measured ? { dieline: measured } : {}),
     hours,
     boughtIn,
+    operationsCost,
     materialCost: money(materialCost),
     machineCost: money(machineCost),
     laborCost: money(laborCost),

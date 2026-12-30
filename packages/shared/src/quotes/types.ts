@@ -1,6 +1,7 @@
 import type { BillingStage } from '../orders/billing';
 import { documentTaxLines, type DocumentTaxLine } from '../tax/tax';
 import { addCalendarDays, documentDay, endOfDocumentDate, startOfDocumentDay } from '../platform/dates';
+import type { LineOperations } from '../costing/operations';
 import type { QuickCostInput } from '../costing/quick';
 import type { DielineCostNote } from '../costing/types';
 
@@ -139,6 +140,13 @@ export interface QuoteLineItem {
    */
   quickCost?: QuickCostInput | null;
 
+  /**
+   * Template lines: a typed operations budget and operations the template does
+   * not have. Reveals cost, so it is stripped with `cost` and `quickCost`. A
+   * typed line keeps its own inside `quickCost`.
+   */
+  operations?: LineOperations | null;
+
   /** Drives the delivery estimate, not the price. */
   effortMinutes?: number;
   leadTimeDays?: number;
@@ -261,13 +269,13 @@ export function calculateQuoteTotals(items: QuoteLineItem[]): QuoteTotals {
  * must not put it on the wire in the first place.
  */
 export function stripLineCosts(items: QuoteLineItem[]): QuoteLineItem[] {
-  return (items || []).map(({ cost: _cost, quickCost: _quickCost, ...rest }) => rest);
+  return (items || []).map(({ cost: _cost, quickCost: _quickCost, operations: _operations, ...rest }) => rest);
 }
 
 /**
  * For a save by an actor without `quote:view_cost`, who was sent the lines
- * with their costing stripped: whatever quick costing they send is ignored and
- * each line keeps the one already stored under its id, so editing a price or
+ * with their costing stripped: whatever quick costing or operations budget they
+ * send is ignored and each line keeps the one already stored under its id, so editing a price or
  * a description does not wipe the estimator's costing. The cost itself is
  * worked out again on the server from that costing.
  */
@@ -275,10 +283,14 @@ export function keepStoredQuickCosts(
   incoming: QuoteLineItem[],
   stored: QuoteLineItem[] | null | undefined,
 ): QuoteLineItem[] {
-  const storedById = new Map((stored ?? []).map((item) => [item.id, item.quickCost]));
-  return (incoming || []).map(({ quickCost: _sent, ...item }) => {
+  const storedById = new Map((stored ?? []).map((item) => [item.id, item]));
+  return (incoming || []).map(({ quickCost: _sent, operations: _typed, ...item }) => {
     const kept = storedById.get(item.id);
-    return kept ? { ...item, quickCost: kept } : item;
+    return {
+      ...item,
+      ...(kept?.quickCost ? { quickCost: kept.quickCost } : {}),
+      ...(kept?.operations ? { operations: kept.operations } : {}),
+    };
   });
 }
 

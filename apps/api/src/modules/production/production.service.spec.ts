@@ -393,6 +393,48 @@ describe('ProductionService.createFromSalesOrder', () => {
     ]);
   });
 
+  it('plans an added operation as its own step, with no work centre and no rate', async () => {
+    const w = makeWorld();
+    const operations = {
+      added: [{ name: 'UV printing', amount: 1.5, per: 'piece' as const }],
+    };
+    w.tables.Quote[0].items[0].operations = operations;
+    const own = await w.costing.breakdownForTemplate();
+    w.costing.breakdownForTemplate.mockResolvedValue({
+      ...own,
+      breakdown: {
+        ...own.breakdown,
+        operations: [
+          ...own.breakdown.operations,
+          {
+            workCenterId: null,
+            workCenterName: 'UV printing',
+            label: 'UV printing',
+            setupMinutes: 0,
+            runMinutes: 0,
+            chargedMinutes: 0,
+            machineCost: 0,
+            laborCost: 150,
+            cost: 150,
+            added: true,
+          },
+        ],
+      },
+    } as never);
+    const { wo } = await planned(w);
+
+    expect(w.costing.breakdownForTemplate.mock.lastCall).toContain(operations);
+    expect(w.tables.WorkOrderOperation.at(-1)).toMatchObject({
+      workOrderId: wo.id,
+      sequence: 3,
+      label: 'UV printing',
+      workCenterId: null,
+      workCenterName: 'UV printing',
+      machineCostPerHour: 0,
+      laborCostPerHour: 0,
+    });
+  });
+
   // Math.round planned 1 piece for an order of 1.4, and Math.max(1, ...)
   // planned a piece for a line nobody ordered.
   it('plans a part piece as a whole one, and skips a line with nothing ordered', async () => {
@@ -405,6 +447,7 @@ describe('ProductionService.createFromSalesOrder', () => {
       'tpl-1',
       { w: 200 },
       2,
+      undefined,
       undefined,
     );
 
