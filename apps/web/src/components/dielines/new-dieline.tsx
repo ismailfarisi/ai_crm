@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Sparkles } from 'lucide-react';
@@ -14,6 +14,14 @@ import { DielineStatusBadge } from './dieline-status';
 const FILE_TYPES = 'application/pdf,image/png,image/jpeg,image/webp';
 const FILE_MAX = 10 * 1024 * 1024;
 
+/** Examples with no picture in public/dielines yet. They show their die line instead. */
+export const DRAWN_EXAMPLES: ReadonlyMap<string, string> = new Map(
+  DIELINE_EXAMPLES.filter((e) => ['fold-flat', 'hinged'].includes(e.key)).map((e) => [
+    e.key,
+    dielineSvg(buildDieline(e.spec), { labels: false, dimensions: false }),
+  ]),
+);
+
 export function NewDieline({ quoteId }: { quoteId?: string }) {
   const router = useRouter();
   const make = useMakeDielines();
@@ -21,10 +29,6 @@ export function NewDieline({ quoteId }: { quoteId?: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState('');
   const [made, setMade] = useState<DielineListItemDto[]>([]);
-  const examples = useMemo(
-    () => DIELINE_EXAMPLES.map((e) => ({ ...e, svg: dielineSvg(buildDieline(e.spec), { labels: false, dimensions: false }) })),
-    [],
-  );
 
   const open = (rows: DielineListItemDto[]) => {
     if (rows.length === 1) router.push(`/dielines/${rows[0].id}`);
@@ -123,20 +127,33 @@ export function NewDieline({ quoteId }: { quoteId?: string }) {
               Or start from a box and change it
             </h2>
             <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-              {examples.map((e) => (
+              {DIELINE_EXAMPLES.map((e) => (
                 <li key={e.key}>
                   <button
                     type="button"
                     disabled={make.isPending}
                     onClick={() => make.mutate({ kind: 'spec', spec: e.spec, quoteId }, { onSuccess: open })}
-                    className="flex h-full w-full flex-col gap-2 rounded-2xl border border-border/60 bg-surface p-3 text-start transition hover:border-border-strong focus-visible:outline-2 focus-visible:outline-brand-ring disabled:opacity-60"
+                    className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/60 bg-surface text-start transition hover:border-border-strong focus-visible:outline-2 focus-visible:outline-brand-ring disabled:opacity-60"
                   >
-                    <span
-                      aria-hidden
-                      className="flex h-28 items-center justify-center overflow-hidden [&_svg]:h-full [&_svg]:w-full"
-                      dangerouslySetInnerHTML={{ __html: e.svg }}
-                    />
-                    <span className="text-sm font-medium text-ink">{e.label}</span>
+                    {/* The finished box, one picture per example key. The label below names it. */}
+                    {DRAWN_EXAMPLES.has(e.key) ? (
+                      <span
+                        aria-hidden
+                        className="flex aspect-[3/2] w-full items-center justify-center overflow-hidden p-3 [&_svg]:h-full [&_svg]:w-full"
+                        dangerouslySetInnerHTML={{ __html: DRAWN_EXAMPLES.get(e.key)! }}
+                      />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`/dielines/${e.key}.webp`}
+                        alt=""
+                        width={640}
+                        height={427}
+                        loading="lazy"
+                        className="aspect-[3/2] w-full object-cover"
+                      />
+                    )}
+                    <span className="p-3 text-sm font-medium text-ink">{e.label}</span>
                   </button>
                 </li>
               ))}

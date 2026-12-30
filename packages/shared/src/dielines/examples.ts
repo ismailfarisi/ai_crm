@@ -42,6 +42,20 @@ export const DIELINE_EXAMPLES: DielineExample[] = [
     },
   },
   {
+    key: 'lid-base-ring',
+    label: 'Lid and base with an inner ring',
+    spec: {
+      title: 'Gift box with an inner ring',
+      style: 'rigid_shoulder',
+      length_mm: 200,
+      width_mm: 150,
+      height_mm: 60,
+      sizes_are: 'inside',
+      covering: 'printed_paper',
+      reveal_mm: 5,
+    },
+  },
+  {
     key: 'lantern-window',
     label: 'Lid with a lantern window',
     spec: {

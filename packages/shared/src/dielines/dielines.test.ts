@@ -75,6 +75,24 @@ describe('sizes worked out by hand', () => {
     expect(d.outsideMm).toEqual({ length: 90, width: 90, height: 130 });
   });
 
+  it('the ring of a shoulder box holds the lid up at the gap that shows', () => {
+    for (const footprint of ['rectangle', 'oval', 'round'] as const) {
+      for (const covering of ['none', 'printed_paper', 'pu_leather'] as const) {
+        const d = buildDieline(box({ style: 'rigid_shoulder', footprint, length_mm: 200, width_mm: 200, height_mm: 60, covering, reveal_mm: 5, lid_height_mm: 21 }));
+        expect(failures(d)).toEqual([]);
+        // From the floor of the base to the ceiling of the lid, less the covering turned over the ring's top.
+        const skin = covering === 'none' ? 0 : part(d, 'collar-covering').thicknessMm;
+        expect(part(d, 'collar').blankHeightMm + skin, `${footprint} ${covering}`).toBeCloseTo(60, 1);
+      }
+    }
+  });
+
+  it('with no gap to show, the lid rests on the base and the ring stops short', () => {
+    const d = buildDieline(box({ style: 'rigid_shoulder', height_mm: 60, reveal_mm: 0, lid_height_mm: 21 }));
+    expect(failures(d)).toEqual([]);
+    expect(part(d, 'collar').blankHeightMm).toBe(39 + 15);
+  });
+
   it('a wall is as long as the shape it stands round', () => {
     for (const footprint of ['oval', 'hexagon', 'heart', 'star', 'octagon', 'arch'] as const) {
       const d = buildDieline(box({ footprint, length_mm: 220, width_mm: 200, covering: 'none', board_thickness_mm: 2 }));

@@ -431,7 +431,8 @@ export function shoulderBox(d: Drawing, spec: DielineSpec, footprint: (l: number
   // The collar stands inside both halves: base turn-in, its own covering, the lid's turn-in, and air.
   const collar = offsetPath(inside, -(2 * d.c + SLIDE));
   const collarBoard = Math.min(t, 1.5);
-  const engage = Math.min(15, lidInside - 3);
+  // To leave a gap the collar has to reach the lid's ceiling and carry it. With no gap the lid rests on the base's rim.
+  const engage = reveal > 0 ? lidInside - d.c : Math.min(15, lidInside - 3);
   const collarHeight = baseInside + reveal + engage;
   wallStrip(d, {
     id: 'collar',
@@ -440,7 +441,7 @@ export function shoulderBox(d: Drawing, spec: DielineSpec, footprint: (l: number
     height: collarHeight,
     thickness: collarBoard,
     material: `Greyboard ${collarBoard} mm`,
-    notes: [`Glued inside the base. Stands ${round(reveal + engage, 1)} mm above it, ${round(engage, 1)} mm of it inside the lid.`],
+    notes: [`Glued inside the base. Stands ${round(reveal + engage, 1)} mm above it, ${round(engage, 1)} mm of it inside the lid. ${reveal > 0 ? `The lid rests on top of it, leaving the ${round(reveal, 1)} mm gap.` : 'The lid rests on the rim of the base.'}`],
   });
   if (d.covered) {
     const round1 = roundOutside(collar, d.c);
