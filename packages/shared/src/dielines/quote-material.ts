@@ -5,9 +5,21 @@ import type { QuickCostDieline } from '../costing/quick';
 import type { DielineCostNote, Material, MaterialCostLine } from '../costing/types';
 import { buildDieline } from './build';
 import { dielineSpecFromCosting } from './from-costing';
-import { costDielineMaterials, costSetupFor, stockNeeds, type DielineCostSetup, type DielineMaterialCost, type PricedMaterial } from './material-cost';
+import {
+  costDielineMaterials,
+  costedLayers,
+  costSetupFor,
+  takesLaminate,
+  type DielineCostSetup,
+  type DielineMaterialCost,
+  type PricedMaterial,
+  type StockNeed,
+} from './material-cost';
 import type { DielineSpec } from './spec';
 import type { DielineDrawing, DielinePartGroup } from './types';
+
+/** What a template line is cut for. A lining is its own layer: it is seldom cut from what covers the outside. */
+type LayerRole = DielinePartGroup | 'lining';
 
 /**
  * Puts what a die line measures into the CRM's existing costing.
@@ -27,7 +39,12 @@ export interface CostableDieline {
 }
 
 /** Which layer, or counted part, each material line of a box template stands for. Lines not named here stay as they are. */
-type TemplateLayers = { cut: Record<string, DielinePartGroup>; counted?: Record<string, string> };
+type TemplateLayers = {
+  cut: Record<string, LayerRole>;
+  counted?: Record<string, string>;
+  /** Lines for a sheet glued flat on to the board: the same pieces again, from their own stock. */
+  laminated?: string[];
+};
 const TEMPLATE_LAYERS: Record<string, TemplateLayers> = {
   'rigid-box': {
     cut: { board_base: 'board', board_lid: 'board', wrap_base: 'covering', wrap_lid: 'covering' },
@@ -39,8 +56,8 @@ const TEMPLATE_LAYERS: Record<string, TemplateLayers> = {
       cover_pu: 'covering',
       cover_specialty: 'covering',
       cover_printed: 'covering',
-      lining_paper: 'covering',
-      lining_velvet: 'covering',
+      lining_paper: 'lining',
+      lining_velvet: 'lining',
       insert_board: 'insert',
       insert_foam: 'insert',
     },
@@ -50,7 +67,7 @@ const TEMPLATE_LAYERS: Record<string, TemplateLayers> = {
     cut: { tube: 'board', collar_tube: 'board', discs: 'board', body_wrap: 'covering', lid_wrap: 'covering', disc_wrap: 'covering', collar_wrap: 'covering', eva: 'insert' },
     counted: { glue: 'glue', ribbon: 'ribbon' },
   },
-  'eflute-mailer': { cut: { board: 'carton', liner: 'carton' } },
+  'eflute-mailer': { cut: { board: 'carton' }, laminated: ['liner'] },
   'rsc-carton': { cut: { board_single: 'carton', board_double: 'carton' } },
   'folded-card': { cut: { card: 'carton' } },
   'paper-bag': { cut: { kraft_sheet: 'carton', art_sheet: 'carton' } },
@@ -59,7 +76,10 @@ const TEMPLATE_LAYERS: Record<string, TemplateLayers> = {
 /** Whether lines of this template can take their material from a die line. */
 export const templateTakesDieline = (templateKey: string): boolean => templateKey in TEMPLATE_LAYERS;
 
-/** The saved description with the sizes a quote line was priced with, so a changed line is drawn again. */
+/**
+ * The saved description with the sizes, and the board and folds, a quote line
+ * was priced with, so a changed line is drawn again.
+ */
 export function specAtLineSize(
   spec: DielineSpec,
   templateKey: string,
@@ -86,45 +106,141 @@ export function specAtLineSize(
     next.lid_height_mm = line.lid_height_mm;
     changed = true;
   }
+  for (const [key, value] of Object.entries(followedOptions(templateKey, parameters, line, spec))) {
+    if (JSON.stringify(value) === JSON.stringify(spec[key as keyof DielineSpec])) continue;
+    Object.assign(next, { [key]: value });
+    changed = true;
+  }
   return { spec: next, changed };
+}
+
+/** Thicker than this is two flutes: the thickest single C flute is 5 mm. */
+const DOUBLE_WALL_OVER_MM = 5;
+
+/** Options that change what is cut and that the template itself buys for, so the line has the last word on them. */
+function followedOptions(templateKey: string, parameters: Record<string, ExprValue>, line: DielineSpec, spec: DielineSpec): Partial<DielineSpec> {
+  switch (templateKey) {
+    case 'rigid-box':
+      // Another covering turns in by its own amount.
+      return line.turn_in_mm != null && coveringOf(spec) === coveringOf(line) ? { turn_in_mm: line.turn_in_mm } : {};
+    case 'handmade-rigid-box':
+      return line.insert?.kind === 'foam' && spec.insert?.kind === 'foam' && line.insert.thickness_mm != null
+        ? { insert: { ...spec.insert, thickness_mm: line.insert.thickness_mm } }
+        : {};
+    case 'rigid-cylinder':
+      return parameters.collar_height_mm !== undefined && line.reveal_mm != null && spec.style === 'rigid_shoulder' ? { reveal_mm: line.reveal_mm } : {};
+    case 'rsc-carton': {
+      const double = (line.board_thickness_mm ?? 0) > DOUBLE_WALL_OVER_MM;
+      // The caliper somebody measured stays, as long as it is the same kind of board.
+      return parameters.board === undefined || double === (spec.board_thickness_mm ?? 0) > DOUBLE_WALL_OVER_MM
+        ? {}
+        : { board: line.board, board_thickness_mm: line.board_thickness_mm };
+    }
+    case 'folded-card':
+      return parameters.fold === undefined ? {} : { fold: line.fold };
+    case 'paper-bag':
+      return parameters.paper === undefined || (line.board === 'kraft_paper') === (spec.board === 'kraft_paper')
+        ? {}
+        : { board: line.board, board_thickness_mm: null };
+    default:
+      return {};
+  }
+}
+
+const coveringOf = (spec: DielineSpec) => spec.covering ?? 'printed_paper';
+const COVERING_WORDS = { none: 'no covering', printed_paper: 'printed paper', specialty_paper: 'specialty paper', pu_leather: 'PU leather', fabric: 'fabric' };
+
+/** Where the line and its die line are no longer the same box, in a way only a person can settle. Null when they agree. */
+function optionClash(templateKey: string, line: DielineSpec, spec: DielineSpec, drawing: DielineDrawing): string | null {
+  const differ = (onLine: string, onDieline: string) => `The line has ${onLine} and the die line has ${onDieline}. Change one to match the other.`;
+  if (templateKey === 'rigid-cylinder') {
+    const collar = spec.style === 'rigid_shoulder' || Boolean(spec.collar);
+    const wanted = line.style === 'rigid_shoulder';
+    return collar === wanted ? null : differ(wanted ? 'a collar' : 'no collar', wanted ? 'none' : 'one');
+  }
+  if (templateKey !== 'handmade-rigid-box') return null;
+  if (coveringOf(line) !== coveringOf(spec)) return differ(COVERING_WORDS[coveringOf(line)], COVERING_WORDS[coveringOf(spec)]);
+  const lining = (s: DielineSpec) => (!s.lining ? 'no lining' : s.lining === 'paper' ? 'a paper lining' : 'a soft lining');
+  if (lining(line) !== lining(spec)) return differ(lining(line), lining(spec));
+  if (line.style === 'rigid_magnetic' && !drawing.parts.some((p) => p.magnets.length)) return differ('a magnetic closure', 'no magnets');
+  const insert = (s: DielineSpec) => (!s.insert || s.insert.kind === 'none' ? 'no insert' : s.insert.kind === 'foam' ? 'a foam insert' : 'a board insert');
+  // An insert only the line has stays at the template's figure.
+  if (insert(spec) !== 'no insert' && insert(line) !== insert(spec)) return differ(insert(line), insert(spec));
+  return null;
 }
 
 const sheetStock = (m: PricedMaterial | undefined): boolean =>
   Boolean(m && ((m.uom === 'SHEET' && m.sheetWidthMm && m.sheetHeightMm) || (m.uom === 'METRE' && m.sheetWidthMm)));
 
-/** Layers with nothing chosen take the sheet or roll the template already buys for that layer. */
+/** A layer's name without its thickness: the same stuff, whatever the caliper says. */
+const kindOf = (need: StockNeed): string => need.key.replace(/,?( about)? [\d.]+ mm$/, '');
+
+/** The first board, covering and insert, and the lining. Any other layer is something no template line is for. */
+function layersByRole(layers: StockNeed[]): Map<LayerRole, StockNeed> {
+  const found = new Map<LayerRole, StockNeed>();
+  for (const need of layers) {
+    const role: LayerRole = need.group === 'covering' && need.pieces.every((p) => p.partId.endsWith('-liner')) ? 'lining' : need.group;
+    if (!found.has(role)) found.set(role, need);
+  }
+  return found;
+}
+
+/** A material line the template buys for this line's own options. Lines its conditions leave out are not passed. */
+type BoughtLine = { key: string; label: string; materialId: string };
+
+/**
+ * Layers with nothing chosen take the sheet or roll the template buys for that
+ * layer, when there is exactly one it can be. `line` is the box the template
+ * line describes: its stock is no use for a die line of another material.
+ */
 function withTemplateStock(
   drawing: DielineDrawing,
   setup: DielineCostSetup,
   layers: TemplateLayers,
-  lines: { key: string; materialId: string }[],
+  lines: BoughtLine[],
+  line: DielineSpec,
   materials: Record<string, PricedMaterial>,
-): DielineCostSetup {
+): { setup: DielineCostSetup; unsettled: Map<string, string> } {
   const stock = { ...setup.stock };
-  const given = new Set<DielinePartGroup>();
-  for (const need of stockNeeds(drawing)) {
-    // Only a group's first layer: the second one is a lining, not more of the same.
-    if (given.has(need.group)) continue;
-    given.add(need.group);
-    if (stock[need.key]) continue;
-    const line = lines.find((l) => layers.cut[l.key] === need.group && sheetStock(materials[l.materialId]));
-    if (line) stock[need.key] = { materialId: line.materialId };
+  const unsettled = new Map<string, string>();
+  const described = layersByRole(costedLayers(buildDieline(line), {}));
+  for (const [role, need] of layersByRole(costedLayers(drawing, {}))) {
+    const bought = lines.filter((l) => layers.cut[l.key] === role);
+    const as = described.get(role);
+    if (stock[need.key] || !bought.length || !as || kindOf(as) !== kindOf(need)) continue;
+    const ids = [...new Set(bought.map((l) => l.materialId))];
+    const loose = ids.find((id) => !sheetStock(materials[id]));
+    const names = ids.map((id) => materials[id]?.name ?? 'a deleted material');
+    if (ids.length > 1) unsettled.set(need.key, `The template buys ${names.join(' and ')} for this layer. Choose on the die line what it is cut from.`);
+    else if (loose) unsettled.set(need.key, `The template buys ${names[0]}, which is not a sheet or a roll with a width. Choose on the die line what it is cut from.`);
+    else stock[need.key] = { materialId: ids[0] };
   }
-  return { ...setup, stock };
+
+  const glued = takesLaminate(drawing) ? lines.filter((l) => layers.laminated?.includes(l.key)) : [];
+  const laminated = [...(setup.laminated ?? [])];
+  for (const l of glued) {
+    if (!laminated.some((sheet) => sheet.key === l.key)) laminated.push({ key: l.key, label: l.label });
+    stock[`laminated:${l.key}`] ??= { materialId: l.materialId };
+  }
+  return { setup: { ...setup, stock, ...(laminated.length ? { laminated } : {}) }, unsettled };
 }
 
-/** The set-up a die line drawn from a template line starts with: its quantity, and the stock the template buys. */
+/**
+ * The set-up a die line drawn from a template line starts with: its quantity,
+ * and the stock the template buys. `lines` are the materials that line was
+ * costed with, not every one the template can use.
+ */
 export function costSetupFromTemplate(
   templateKey: string,
   spec: DielineSpec,
   quantity: number,
-  lines: { key: string; materialId: string }[],
+  lines: BoughtLine[],
   materials: Record<string, PricedMaterial>,
 ): DielineCostSetup | null {
   const layers = TEMPLATE_LAYERS[templateKey];
   const drawing = buildDieline(spec);
   if (!layers || !drawing.parts.length) return null;
-  return withTemplateStock(drawing, { ...costSetupFor(spec, drawing), quantity }, layers, lines, materials);
+  return withTemplateStock(drawing, { ...costSetupFor(spec, drawing), quantity }, layers, lines, spec, materials).setup;
 }
 
 const firstProblem = (drawing: DielineDrawing): string => drawing.checks.find((c) => c.status === 'fail')?.message ?? 'It cannot be drawn.';
@@ -160,6 +276,7 @@ export function dielineMaterialSwap(
 ): MaterialSwap {
   const layers = TEMPLATE_LAYERS[templateKey];
   const at = layers ? specAtLineSize(dieline.spec, templateKey, parameters) : null;
+  const asLine = dielineSpecFromCosting(templateKey, parameters, dieline.spec.title);
   const drawing = at ? buildDieline(at.spec) : null;
 
   return (lines, quantity) => {
@@ -173,13 +290,17 @@ export function dielineMaterialSwap(
     });
     const keep = (problem: string) => ({ lines, dieline: note(false, problem, lines) });
 
-    if (!layers || !at || !drawing) return keep('This template has no box a die line can measure.');
+    if (!layers || !at || !asLine || !drawing) return keep('This template has no box a die line can measure.');
     if (!drawing.ok) return keep(`${at.changed ? 'The box cannot be made at the size of this line' : 'The die line has a check to fix'}: ${firstProblem(drawing)}`);
     const groups = new Set(drawing.parts.map((p) => p.group));
     const body = (['board', 'carton'] as const).filter((g) => groups.has(g));
     if (!body.length || !body.every((g) => Object.values(layers.cut).includes(g))) return keep('The die line is a different kind of box from this line.');
+    // Bought ready-made: its price already has the material in it.
+    if (!lines.some((l) => body.some((g) => layers.cut[l.key] === g))) return keep('This line buys the box in, so there is no material to measure.');
+    const clash = optionClash(templateKey, asLine, at.spec, drawing);
+    if (clash) return keep(clash);
 
-    const setup = withTemplateStock(drawing, costSetupFor(at.spec, drawing, dieline.costSetup), layers, lines, materials);
+    const { setup, unsettled } = withTemplateStock(drawing, costSetupFor(at.spec, drawing, dieline.costSetup), layers, lines, asLine, materials);
     // A counted part nobody has put a material to keeps the template's own figure for it.
     const estimatedByTemplate = new Set(
       Object.entries(layers.counted ?? {}).flatMap(([key, part]) => (lines.some((l) => l.key === key) ? [part] : [])),
@@ -187,12 +308,13 @@ export function dielineMaterialSwap(
     const parts = setup.parts.filter((p) => p.leftOut || p.materialId || !estimatedByTemplate.has(p.key));
     const measured = costDielineMaterials(drawing, { ...setup, quantity, parts }, materials);
     const gap = measured.lines.find((l) => l.problem);
-    if (gap) return keep(`${gap.label}: ${gap.problem}`);
+    if (gap) return keep(`${gap.label}: ${unsettled.get(gap.key) ?? gap.problem}`);
 
     const taken = new Set(parts.map((p) => p.key));
     const kept = lines.filter((l) => {
-      const group = layers.cut[l.key];
-      if (group) return !groups.has(group);
+      const role = layers.cut[l.key];
+      if (role) return !groups.has(role === 'lining' ? 'covering' : role);
+      if (layers.laminated?.includes(l.key)) return !takesLaminate(drawing);
       const part = layers.counted?.[l.key];
       return !part || !taken.has(part);
     });
@@ -266,6 +388,7 @@ export const dielineCostSetupSchema = z.object({
       }),
     )
     .max(40),
+  laminated: z.array(z.object({ key: z.string().min(1).max(60), label: z.string().trim().min(1).max(120) })).max(5).optional(),
 });
 export type DielineCostSetupPayload = z.output<typeof dielineCostSetupSchema>;
 

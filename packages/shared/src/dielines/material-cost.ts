@@ -51,6 +51,14 @@ export interface DielineCostSetup {
   /** By layer key, see `stockNeeds`. */
   stock: Record<string, DielineStockChoice>;
   parts: DielineCountedPart[];
+  /** Printed sheets glued flat on to the board before it is cut: the same pieces again, from their own stock. */
+  laminated?: DielineLaminate[];
+}
+
+/** A sheet glued on to a corrugated blank, such as a mailer's printed liner. */
+export interface DielineLaminate {
+  key: string;
+  label: string;
 }
 
 /** One layer of the box: the pieces that are cut from the same stuff. */
@@ -142,6 +150,18 @@ export function stockNeeds(drawing: DielineDrawing): StockNeed[] {
   return [...needs.values()];
 }
 
+/** Whether this box is cut from corrugated board, which is printed on a sheet glued to it. */
+export const takesLaminate = (drawing: DielineDrawing): boolean => stockNeeds(drawing).some(isCorrugated);
+const isCorrugated = (need: StockNeed): boolean => need.group === 'carton' && need.key.includes('corrugated');
+
+/** Every layer that is bought: the ones drawn, and the sheets glued on to the board. */
+export function costedLayers(drawing: DielineDrawing, setup: Pick<DielineCostSetup, 'laminated'>): StockNeed[] {
+  const drawn = stockNeeds(drawing);
+  const board = drawn.find(isCorrugated);
+  if (!board) return drawn;
+  return [...drawn, ...(setup.laminated ?? []).map((sheet) => ({ ...board, key: `laminated:${sheet.key}`, label: sheet.label }))];
+}
+
 /** How far the colour runs past the cut, read back from the bleed line. */
 function bleedOf(p: DielinePart): number {
   const xs = p.bleed.flatMap((b) => b.points.map((q) => q.x));
@@ -178,6 +198,7 @@ export function costSetupFor(spec: DielineSpec, drawing: DielineDrawing, saved?:
       ...drawn.map((p) => ({ ...p, materialId: kept.get(p.key)?.materialId ?? null, leftOut: kept.get(p.key)?.leftOut ?? false })),
       ...(saved?.parts ?? []).filter((p) => !keys.has(p.key) && !DRAWN_KEYS.has(p.key)),
     ],
+    ...(saved?.laminated?.length ? { laminated: saved.laminated } : {}),
   };
 }
 
@@ -191,7 +212,7 @@ export function costDielineMaterials(drawing: DielineDrawing, setup: DielineCost
   // Rounded first, so 100 x 1.05 does not become 106 on a float.
   const cutFor = Math.ceil(Math.round(quantity * (1 + spoilagePct) * 1e6) / 1e6);
   const lines = [
-    ...stockNeeds(drawing).map((need) => cutLine(need, setup.stock[need.key], materials, quantity, cutFor)),
+    ...costedLayers(drawing, setup).map((need) => cutLine(need, setup.stock[need.key], materials, quantity, cutFor)),
     ...setup.parts.filter((part) => !part.leftOut).map((part) => countedLine(part, materials, quantity, cutFor)),
   ];
   const totalCost = cents(lines.reduce((sum, l) => sum + l.cost, 0));

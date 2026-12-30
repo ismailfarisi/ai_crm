@@ -2524,9 +2524,19 @@ labour, machines, tooling, overhead and margin stay the template's.
 - **The sheet layout is a good one, not proven the best — by design.** Every
   layout can be cut with a guillotine as given, so the sheets counted are
   enough; a person may find a plan that saves one.
-- **The line's size wins over the drawing's.** The box is drawn again at the
-  size the line was priced with, only for the cost. The saved die line, which
-  may be approved, changes only when somebody presses "Redraw it at this size".
+- **The line's size wins over the drawing's**, and so do the board of a carton,
+  the paper of a bag and the fold of a card, because the template buys for them.
+  The box is drawn again that way only for the cost. The saved die line, which
+  may be approved, changes only when somebody presses "Redraw it to match".
+- **A layer takes the template's sheet only when there is one it can be.** That
+  is the stock of the lines the options turn on, for the same kind of board or
+  covering. Two papers for one layer, or a wound tube for a round box, need a
+  person's choice on the die line, and until then the line keeps its estimate.
+- **A handmade box and its die line must agree** on covering, lining, closure
+  and insert. When they do not, the line keeps its estimate and says which.
+- **A mailer's printed sheet is cut to the board's own pieces**, with the same
+  spoilage, from its own stock. It is not on the drawing, only in the cost.
+- **A box bought in ready-made is never costed from its die line.**
 - **Materials sold by the square metre as "each" cannot be laid out.** The
   handmade rigid box template buys that way, so its boxes need a real sheet or
   roll added to the catalog before a die line can cost them.

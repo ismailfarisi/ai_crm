@@ -68,6 +68,26 @@ describe('the material cost of a die line', () => {
     expect(screen.getByText(/AED\s840\.00 for 1,000/)).toBeInTheDocument();
   });
 
+  it('costs a printed sheet glued on to corrugated board, and only there', () => {
+    const mailer: DielineSpec = { title: 'Mailer', style: 'mailer', length_mm: 200, width_mm: 150, height_mm: 60, board: 'e_flute' };
+    const flute = stockNeeds(buildDieline(mailer))[0].key;
+    const setup = { ...costSetupFor(mailer, buildDieline(mailer)), quantity: 100, stock: { [flute]: { materialId: 'board' } } };
+    const { unmount } = show({ setup }, { spec: mailer });
+    expect(screen.queryByText('Not known yet')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'A printed sheet is glued on to the board' }));
+    // It has no sheet yet, so there is no total that leaves it out.
+    expect(screen.getByText('Not known yet')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Printed sheet is cut from'), { target: { value: 'guess' } });
+    expect(screen.queryByText('Not known yet')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save material cost' }));
+    expect(save.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ laminated: [{ key: 'liner', label: 'Printed sheet' }], stock: { [flute]: { materialId: 'board' }, 'laminated:liner': { materialId: 'guess' } } }),
+    );
+    unmount();
+    show();
+    expect(screen.queryByRole('checkbox', { name: /printed sheet/ })).toBeNull();
+  });
+
   it('adds a part that is not on the drawing and saves the lot', () => {
     show({ setup: { ...costSetupFor(card, buildDieline(card)), quantity: 100, stock: { [layer]: { materialId: 'board' } } } });
     fireEvent.click(screen.getByRole('button', { name: 'Add another part' }));

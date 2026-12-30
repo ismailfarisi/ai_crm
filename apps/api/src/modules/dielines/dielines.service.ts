@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository, type FindOptionsWhere } from 'typeorm';
 import {
   buildDieline,
+  costedLayers,
   costSetupFor,
   costSetupFromTemplate,
   dielineDxf,
@@ -19,7 +20,6 @@ import {
   PERMISSIONS,
   specAtLineSize,
   statedSizes,
-  stockNeeds,
   type ApproveDielinePayload,
   type DielineCostSetup,
   type DielineCostSetupPayload,
@@ -31,6 +31,8 @@ import {
   type DielineProposalDto,
   type DielineSource,
   type DielineSpec,
+  type ExprValue,
+  type MaterialCostLine,
   type QuoteLineItem,
   type ReadDielinePayload,
 } from '@saas/shared';
@@ -159,12 +161,16 @@ export class DielinesService {
     quoteId: string,
     lineId: string,
   ): Promise<DielineDto> {
-    const { line, template } = await this.quoteLine(user, quoteId, lineId);
+    const { line, template, parameters } = await this.quoteLine(
+      user,
+      quoteId,
+      lineId,
+    );
     const spec =
-      template && line.parameters
+      template && parameters
         ? dielineSpecFromCosting(
             template.templateKey,
-            line.parameters,
+            parameters,
             line.description || template.name,
           )
         : null;
@@ -197,7 +203,9 @@ export class DielinesService {
       user.organizationId,
     );
     const setup = costSetupFor(row.spec, drawing, row.costSetup);
-    const open = stockNeeds(drawing).filter((n) => !setup.stock[n.key]);
+    const open = costedLayers(drawing, setup).filter(
+      (n) => !setup.stock[n.key],
+    );
     const suggested: string[] = [];
     if (open.length) {
       const before = await this.lastStock(user.organizationId, id);
@@ -241,7 +249,7 @@ export class DielinesService {
     return this.materialCost(user, id);
   }
 
-  /** Redraw at the size a quote line has now. A changed drawing is a draft again. */
+  /** Redraw as a quote line is now. A changed drawing is a draft again. */
   async redrawForLine(
     user: AuthenticatedUser,
     id: string,
@@ -249,10 +257,14 @@ export class DielinesService {
     lineId: string,
   ): Promise<DielineDto> {
     const row = await this.find(user.organizationId, id, true);
-    const { line, template } = await this.quoteLine(user, quoteId, lineId);
+    const { template, parameters } = await this.quoteLine(
+      user,
+      quoteId,
+      lineId,
+    );
     const at =
-      template && line.parameters
-        ? specAtLineSize(row.spec, template.templateKey, line.parameters)
+      template && parameters
+        ? specAtLineSize(row.spec, template.templateKey, parameters)
         : null;
     if (!at) {
       throw new UnprocessableEntityException(
@@ -266,7 +278,12 @@ export class DielinesService {
     user: AuthenticatedUser,
     quoteId: string,
     lineId: string,
-  ): Promise<{ line: QuoteLineItem; template: ProductTemplate | null }> {
+  ): Promise<{
+    line: QuoteLineItem;
+    template: ProductTemplate | null;
+    /** What the line was priced with, the template's defaults included. */
+    parameters: Record<string, ExprValue> | null;
+  }> {
     const quote = await this.quotes.findOne({
       where: { id: quoteId, tenantId: user.organizationId },
     });
@@ -279,7 +296,18 @@ export class DielinesService {
           where: { id: line.templateId, tenantId: user.organizationId },
         })
       : null;
-    return { line, template };
+    const parameters =
+      template && line.parameters
+        ? ({
+            ...Object.fromEntries(
+              (template.parameters ?? [])
+                .filter((p) => p.defaultValue !== undefined)
+                .map((p) => [p.key, p.defaultValue]),
+            ),
+            ...line.parameters,
+          } as Record<string, ExprValue>)
+        : null;
+    return { line, template, parameters };
   }
 
   /** What each layer was last cut from, on the shop's other die lines. */
@@ -303,21 +331,35 @@ export class DielinesService {
     return last;
   }
 
-  /** A drawn quote line starts with its own quantity and the sheets its template buys. */
+  /** A drawn quote line starts with its own quantity and the sheets it was costed with. */
   private async templateSetup(
     user: AuthenticatedUser,
     template: ProductTemplate,
     spec: DielineSpec,
-    line: { quantity?: number },
+    line: QuoteLineItem,
   ): Promise<DielineCostSetup | null> {
+    const quantity = Math.max(1, Math.round(Number(line.quantity) || 1));
+    let bought: MaterialCostLine[] = [];
+    try {
+      const { breakdown } = await this.costing.breakdownForTemplate(
+        user.organizationId,
+        template.id,
+        line.parameters ?? {},
+        quantity,
+      );
+      bought = breakdown.materials;
+    } catch (error) {
+      // A line the template can no longer cost is still drawn, with nothing chosen.
+      if (!(error instanceof BadRequestException)) throw error;
+    }
     const { materials } = await this.costing.loadCostingCatalog(
       user.organizationId,
     );
     return costSetupFromTemplate(
       template.templateKey,
       spec,
-      Math.max(1, Math.round(Number(line.quantity) || 1)),
-      template.materials ?? [],
+      quantity,
+      bought,
       materials,
     );
   }

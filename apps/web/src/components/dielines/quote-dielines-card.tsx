@@ -186,7 +186,7 @@ function CostedLine({
               {note.estimates.length > 0 && <p>Prices no supplier has confirmed: {note.estimates.join(', ')}.</p>}
               {note.used && note.redrawnAt && (
                 <p>
-                  Costed at this line&apos;s size, {note.redrawnAt}. The saved drawing is another size.{' '}
+                  Costed as this line is now, {note.redrawnAt}. The saved drawing is not.{' '}
                   {canManage && linked && (
                     <button
                       type="button"
@@ -195,7 +195,7 @@ function CostedLine({
                       onClick={() => (linked.status === 'APPROVED' ? setConfirming(true) : void redrawNow().catch(() => undefined))}
                       className="min-h-8 text-ink underline underline-offset-2 disabled:no-underline disabled:opacity-60"
                     >
-                      Redraw it at this size
+                      Redraw it to match
                     </button>
                   )}
                 </p>
@@ -217,8 +217,8 @@ function CostedLine({
           open={confirming}
           onClose={() => setConfirming(false)}
           onConfirm={redrawNow}
-          title={`Redraw ${linked.number} at this size?`}
-          description="It is approved for cutting. A new size makes it a draft again, so it has to be approved again before it is cut."
+          title={`Redraw ${linked.number} to match this line?`}
+          description="It is approved for cutting. A change makes it a draft again, so it has to be approved again before it is cut."
           confirmLabel="Redraw it"
         />
       )}

@@ -4,8 +4,9 @@ import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   costDielineMaterials,
+  costedLayers,
   costSetupFor,
-  stockNeeds,
+  takesLaminate,
   type DielineCostSetup,
   type DielineDrawing,
   type DielineMaterialCostDto,
@@ -73,7 +74,7 @@ function MaterialCost({ dielineId, revision, spec, drawing, canManage, unsavedBo
 
   const materials = useMemo(() => Object.fromEntries(data.materials.map((m) => [m.id, m])), [data.materials]);
   const setup = useMemo(() => costSetupFor(spec, drawing, draft), [spec, drawing, draft]);
-  const needs = useMemo(() => new Map(stockNeeds(drawing).map((n) => [n.key, n])), [drawing]);
+  const needs = useMemo(() => new Map(costedLayers(drawing, setup).map((n) => [n.key, n])), [drawing, setup]);
   const cost = useMemo(() => costDielineMaterials(drawing, setup, materials), [drawing, setup, materials]);
   const changed = !data.saved || JSON.stringify(setup) !== JSON.stringify(costSetupFor(spec, drawing, data.setup));
 
@@ -218,6 +219,17 @@ function MaterialCost({ dielineId, revision, spec, drawing, canManage, unsavedBo
           );
         })}
       </ul>
+
+      {canManage && takesLaminate(drawing) && (
+        <label className="flex min-h-8 items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={Boolean(setup.laminated?.length)}
+            onChange={(e) => setDraft({ ...setup, laminated: e.target.checked ? [{ key: 'liner', label: 'Printed sheet' }] : undefined })}
+          />
+          A printed sheet is glued on to the board
+        </label>
+      )}
 
       {canManage && (
         <div className="flex flex-wrap items-center gap-2">

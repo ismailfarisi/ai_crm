@@ -44,7 +44,7 @@ export function useRedrawDieline() {
     mutationFn: ({ id, ...line }: { id: string; quoteId: string; lineId: string }) => api.dielines.redrawForLine(id, line),
     onSuccess: async (next) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.dielines });
-      toast.success(`${next.number} is drawn at this line's size, as revision ${next.revision}`);
+      toast.success(`${next.number} matches this line now, as revision ${next.revision}`);
     },
     onError: (error) => toast.error(describe(error, 'Could not redraw it')),
   });

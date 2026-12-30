@@ -242,15 +242,15 @@ describe('die lines on a quote', () => {
 
     it('redraws the die line at the line’s size, then costs it again', async () => {
       const how = show({ dielineId: 'd1', cost: cost({ redrawnAt: '260 x 160 x 84 mm outside' }) });
-      expect(screen.getByText(/Costed at this line's size, 260 x 160/)).toBeInTheDocument();
-      fireEvent.click(button('Redraw it at this size'));
+      expect(screen.getByText(/Costed as this line is now, 260 x 160/)).toBeInTheDocument();
+      fireEvent.click(button('Redraw it to match'));
       expect(redraw.mutateAsync).toHaveBeenCalledWith({ id: 'd1', quoteId: 'q1', lineId: 'l1' });
       await waitFor(() => expect(how.link).toHaveBeenCalledWith('l1', 'd1'));
     });
 
     it('asks first when the die line is approved for cutting', () => {
       show({ dielineId: 'd1', cost: cost({ redrawnAt: '260 mm' }) }, costing(), 'APPROVED');
-      fireEvent.click(button('Redraw it at this size'));
+      fireEvent.click(button('Redraw it to match'));
       expect(redraw.mutateAsync).not.toHaveBeenCalled();
       expect(screen.getByRole('dialog')).toHaveTextContent('makes it a draft again');
     });

@@ -427,4 +427,112 @@ describe('Die lines (e2e)', () => {
     },
     TIMEOUT,
   );
+
+  it(
+    'costs the stock a line is priced with, whatever its options are',
+    async () => {
+      for (const key of ['rsc-carton', 'eflute-mailer']) {
+        await http('post', `/catalog/starter-templates/${key}/install`).expect(
+          201,
+        );
+      }
+      const templates = await http('get', '/catalog/templates').expect(200);
+      const idOf = (key: string): string =>
+        (templates.body.data ?? templates.body).find(
+          (t: { templateKey: string }) => t.templateKey === key,
+        ).id;
+      const line = (id: string, key: string, parameters: object) => ({
+        id,
+        type: 'product',
+        description: id,
+        quantity: 500,
+        uom: 'Units',
+        unitPrice: 10,
+        taxRate: 5,
+        templateId: idOf(key),
+        parameters,
+      });
+      const size = { length_mm: 400, width_mm: 300, height_mm: 300 };
+      const carton = line('carton', 'rsc-carton', {
+        ...size,
+        board: 'double wall',
+      });
+      const mailer = line('mailer', 'eflute-mailer', {
+        length_mm: 250,
+        width_mm: 200,
+        height_mm: 80,
+      });
+      const quote = await http('post', '/quotes', {
+        title: 'Cartons',
+        customerName: 'Example Buyer',
+        customerEmail: 'buyer@example.com',
+        items: [carton, mailer],
+      }).expect(201);
+      const draw = async (lineId: string) =>
+        (
+          await http('post', '/dielines/from-quote-line', {
+            quoteId: quote.body.id,
+            lineId,
+          }).expect(201)
+        ).body.id as string;
+      const [cartonId, mailerId] = [await draw('carton'), await draw('mailer')];
+      const boughtFor = async (id: string) => {
+        const { body } = await http(
+          'get',
+          `/dielines/${id}/material-cost`,
+        ).expect(200);
+        return Object.values(
+          body.setup.stock as Record<string, { materialId: string }>,
+        ).map(
+          (choice) =>
+            body.materials.find(
+              (m: { id: string }) => m.id === choice.materialId,
+            ).name as string,
+        );
+      };
+      expect(await boughtFor(cartonId)).toEqual([
+        expect.stringMatching(/double wall/i),
+      ]);
+      expect(await boughtFor(mailerId)).toHaveLength(2);
+
+      const save = async (board: string) => {
+        const { body } = await http('patch', `/quotes/${quote.body.id}`, {
+          items: [
+            {
+              ...carton,
+              dielineId: cartonId,
+              parameters: { ...size, board },
+            },
+            { ...mailer, dielineId: mailerId },
+          ],
+        }).expect(200);
+        return body.items.map((item: { cost: unknown }) => item.cost);
+      };
+      const [double, printed] = await save('double wall');
+      expect(double.dieline).toMatchObject({ used: true, redrawnAt: null });
+      expect(printed.dieline).toMatchObject({ used: true });
+      // Board and printed sheet: near the template's own figure, not half of it.
+      expect(printed.materialCost).toBeGreaterThan(
+        quote.body.items[1].cost.materialCost * 0.9,
+      );
+
+      // The option is changed on the line, and the board with it.
+      const [single] = await save('single wall');
+      expect(single.dieline).toMatchObject({
+        used: true,
+        redrawnAt: expect.any(String),
+      });
+      expect(single.materialCost).toBeLessThan(double.materialCost);
+      const redrawn = await http(
+        'post',
+        `/dielines/${cartonId}/redraw-for-line`,
+        { quoteId: quote.body.id, lineId: 'carton' },
+      ).expect(200);
+      expect(redrawn.body.spec.board_thickness_mm).toBeNull();
+      const [again] = await save('single wall');
+      expect(again.dieline.redrawnAt).toBeNull();
+      expect(again.materialCost).toBe(single.materialCost);
+    },
+    TIMEOUT,
+  );
 });
