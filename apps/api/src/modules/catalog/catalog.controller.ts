@@ -504,7 +504,12 @@ export class CatalogController {
     return {
       ...result,
       breaks: result.breaks.map(
-        ({ unitCost: _unitCost, marginPct: _marginPct, ...rest }) => ({
+        ({
+          unitCost: _unitCost,
+          marginPct: _marginPct,
+          operationsCost: _operationsCost,
+          ...rest
+        }) => ({
           ...rest,
           unitCost: 0,
           marginPct: 0,

@@ -187,8 +187,9 @@ export class WorkOrderOperation extends BaseEntity {
   @Column({ type: 'varchar', length: 200 })
   label: string;
 
-  @Column({ name: 'work_center_id', type: 'uuid' })
-  workCenterId: string;
+  /** Null for an operation added on the quote that is not on the shop's list. */
+  @Column({ name: 'work_center_id', type: 'uuid', nullable: true })
+  workCenterId: string | null;
 
   @Column({ name: 'work_center_name', type: 'varchar', length: 160 })
   workCenterName: string;

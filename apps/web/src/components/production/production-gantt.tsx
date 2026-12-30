@@ -228,15 +228,17 @@ export function ProductionGantt({ workOrders, onSelectWorkOrder }: ProductionGan
           end = new Date(woStart.getTime() + (idx + 1) * slotDuration);
         }
 
-        if (!map.has(op.workCenterId)) {
-          map.set(op.workCenterId, {
-            id: op.workCenterId,
+        // An operation added on a quote may not be on the shop's list: it gets a row by its name.
+        const row = op.workCenterId ?? op.workCenterName;
+        if (!map.has(row)) {
+          map.set(row, {
+            id: row,
             name: op.workCenterName,
             operations: [],
           });
         }
 
-        map.get(op.workCenterId)!.operations.push({
+        map.get(row)!.operations.push({
           operation: op,
           workOrder: wo,
           start,

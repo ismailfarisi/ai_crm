@@ -60,7 +60,7 @@ export function ProductionBoard() {
     const map = new Map<string, string>();
     for (const wo of unfiltered) {
       for (const op of wo.operations) {
-        map.set(op.workCenterId, op.workCenterName);
+        if (op.workCenterId) map.set(op.workCenterId, op.workCenterName);
       }
     }
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));

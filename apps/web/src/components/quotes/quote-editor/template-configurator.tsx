@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Clock, Loader2, Plus, TriangleAlert } from 'lucide-react';
-import type { CustomerToolingDto, ProductTemplateDto, TemplateParameter } from '@saas/shared';
+import type { CustomerToolingDto, LineOperations, ProductTemplateDto, TemplateParameter } from '@saas/shared';
 import { PERMISSIONS } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { useCan } from '@/lib/session-context';
@@ -10,6 +10,8 @@ import { usePriceBreaks } from '@/hooks/use-catalog';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from './quote-lines-table';
 import { BlankPreview } from './blank-preview';
+import { OperationsFields } from './operations-fields';
+import { isHalfTyped, lineOperations, operationsForm } from './operations-form';
 
 type ParameterValue = string | number | boolean;
 
@@ -18,11 +20,15 @@ export interface ConfiguredLine {
   parameters: Record<string, ParameterValue>;
   /** Tooling the customer already owns, left uncharged on this line. */
   toolingAlreadyOwned: string[];
+  /** A typed operations budget and added operations; undefined when there are none. */
+  operations?: LineOperations | null;
 }
 
 interface TemplateConfiguratorProps {
   template: ProductTemplateDto;
   currency?: string;
+  /** What the shop keeps its costs in, so what operations are typed in. */
+  baseCurrency?: string;
   /** Reusable tooling the quote's customer already paid for. */
   ownedTooling?: CustomerToolingDto[];
   onBack: () => void;
@@ -64,6 +70,7 @@ function initialValue(parameter: TemplateParameter): ParameterValue {
 export function TemplateConfigurator({
   template,
   currency = 'USD',
+  baseCurrency = currency,
   ownedTooling = [],
   onBack,
   onAdd,
@@ -98,6 +105,8 @@ export function TemplateConfigurator({
     Object.fromEntries(template.parameters.map((p) => [p.key, editing?.parameters[p.key] ?? initialValue(p)])),
   );
   const [quantity, setQuantity] = useState(editing?.quantity ?? 500);
+  const [work, setWork] = useState(() => operationsForm(editing?.operations));
+  const operations = useMemo(() => lineOperations(work), [work]);
 
   const quantities = useMemo(() => {
     // Always price the quantity the user actually wants, alongside the
@@ -108,7 +117,7 @@ export function TemplateConfigurator({
 
   const { data, isLoading, error } = usePriceBreaks(
     template.id,
-    { parameters, quantities, toolingAlreadyOwned, currency, ...(editing?.dielineId ? { dielineId: editing.dielineId } : {}) },
+    { parameters, quantities, toolingAlreadyOwned, currency, ...(editing?.dielineId ? { dielineId: editing.dielineId } : {}), ...(operations ? { operations } : {}) },
     true,
   );
 
@@ -253,6 +262,19 @@ export function TemplateConfigurator({
             </fieldset>
           )}
 
+          {canSeeCost && (
+            <div className="border-t border-border/30 pt-4">
+              <OperationsFields
+                value={work}
+                onChange={setWork}
+                cost={chosen?.operationsCost}
+                quantity={quantity}
+                currency={baseCurrency}
+                source="The template"
+              />
+            </div>
+          )}
+
           {showBlank && (
             <BlankPreview
               lengthMm={dimensions.length}
@@ -395,8 +417,8 @@ export function TemplateConfigurator({
           type="button"
           variant="primary"
           loading={isAdding}
-          disabled={!chosen || Boolean(error)}
-          onClick={() => onAdd({ quantity, parameters, toolingAlreadyOwned })}
+          disabled={!chosen || Boolean(error) || (canSeeCost && isHalfTyped(work))}
+          onClick={() => onAdd({ quantity, parameters, toolingAlreadyOwned, ...(operations ? { operations } : {}) })}
           className="shrink-0"
         >
           {editing ? null : <Plus className="size-4" aria-hidden />}

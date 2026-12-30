@@ -7,6 +7,7 @@ import {
   type ExprValue,
 } from './expression';
 import { nestBlankOnSheet, rotationAllowedFor } from './nesting';
+import { costLineOperations, splitBudget, withAddedOperations, type LineOperations } from './operations';
 import type {
   CostBreakdown,
   CostingCatalog,
@@ -58,6 +59,8 @@ export interface CostingContext {
    * the template's figures, so machine and labour time stay as they were.
    */
   swapMaterials?: MaterialSwap;
+  /** A typed budget in place of the operations' own cost, and operations added to them. */
+  operations?: LineOperations | null;
 }
 
 export type MaterialSwap = (
@@ -447,8 +450,15 @@ export function costTemplate(
   const swapped = context.swapMaterials?.(materialLines, quantity);
   const usedMaterials = swapped?.lines ?? materialLines;
   const materialCost = usedMaterials.reduce((sum, line) => sum + line.cost, 0);
-  const machineCost = operationLines.reduce((sum, line) => sum + line.machineCost, 0);
-  const laborCost = operationLines.reduce((sum, line) => sum + line.laborCost, 0);
+  const ownMachine = operationLines.reduce((sum, line) => sum + line.machineCost, 0);
+  const ownLabor = operationLines.reduce((sum, line) => sum + line.laborCost, 0);
+  const operationsCost = costLineOperations(ownMachine + ownLabor, context.operations, quantity);
+  const counted =
+    operationsCost.budget === null
+      ? { machine: ownMachine, labor: ownLabor }
+      : splitBudget(operationsCost.budget, ownMachine, ownLabor);
+  const machineCost = counted.machine;
+  const laborCost = counted.labor + operationsCost.addedTotal;
   const amortizedToolingCost = toolingLines
     .filter((line) => line.amortized)
     .reduce((sum, line) => sum + line.cost, 0);
@@ -473,7 +483,8 @@ export function costTemplate(
     quantity,
     parameters: resolvedParameters,
     materials: usedMaterials,
-    operations: operationLines,
+    operations: withAddedOperations(operationLines, operationsCost),
+    operationsCost,
     tooling: toolingLines,
     materialCost: money(materialCost),
     machineCost: money(machineCost),
@@ -597,6 +608,7 @@ export function calculatePriceBreaks(
         totalPrice: breakdown.price.totalPrice,
         unitCost: breakdown.unitCost,
         marginPct: breakdown.price.marginPct,
+        operationsCost: breakdown.operationsCost,
       };
     });
 }
@@ -614,6 +626,7 @@ export function estimateWorkingDays(
   const perWorkCenter = new Map<string, number>();
 
   for (const operation of breakdown.operations) {
+    if (!operation.workCenterId) continue;
     perWorkCenter.set(
       operation.workCenterId,
       (perWorkCenter.get(operation.workCenterId) ?? 0) + operation.chargedMinutes,

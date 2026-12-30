@@ -81,7 +81,7 @@ export interface ReviewMaterialUse {
 export interface ReviewOperation {
   workOrderId: string;
   woNumber: string;
-  workCenterId: string;
+  workCenterId: string | null;
   estimatedSetupMinutes: number;
   /** Run minutes as planned, time allowance included. */
   estimatedRunMinutes: number;
@@ -211,7 +211,7 @@ export function reviewCosting(input: ReviewInput, options: ReviewOptions = {}): 
   }
 
   /* ---- work centres ---- */
-  for (const [workCenterId, ops] of groupBy(input.operations, (o) => o.workCenterId)) {
+  for (const [workCenterId, ops] of groupBy(input.operations, (o) => o.workCenterId ?? '')) {
     const centre = centres.get(workCenterId);
     if (!centre) continue;
     const timed = ops.filter((o) => o.plannedScrapPct != null && o.actualMinutes > 0 && o.estimatedRunMinutes > 0);

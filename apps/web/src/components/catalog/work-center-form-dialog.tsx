@@ -9,7 +9,7 @@ import { useSaveWorkCenter } from '@/hooks/use-catalog-admin';
 import { ApiError } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
 
 interface WorkCenterFormDialogProps {
   open: boolean;
@@ -28,6 +28,8 @@ const EMPTY: FormValues = {
   scrapPct: 0,
   minChargeMinutes: 0,
   dailyCapacityMinutes: 480,
+  usualCost: '',
+  usualCostPer: 'piece',
   isActive: true,
 };
 
@@ -59,6 +61,8 @@ export function WorkCenterFormDialog({ open, onClose, workCenter }: WorkCenterFo
             scrapPct: workCenter.scrapPct,
             minChargeMinutes: workCenter.minChargeMinutes,
             dailyCapacityMinutes: workCenter.dailyCapacityMinutes,
+            usualCost: workCenter.usualCost ?? '',
+            usualCostPer: workCenter.usualCostPer ?? 'piece',
             isActive: workCenter.isActive,
           }
         : EMPTY,
@@ -168,6 +172,26 @@ export function WorkCenterFormDialog({ open, onClose, workCenter }: WorkCenterFo
             hint="480 is one eight-hour shift."
             error={errors.dailyCapacityMinutes?.message}
             {...register('dailyCapacityMinutes')}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input
+            label="Usual cost"
+            type="number"
+            step="0.01"
+            min="0"
+            hint="For work priced by the piece or the job, like UV printing sent out. Offered when it is added to a quote line."
+            error={errors.usualCost?.message}
+            {...register('usualCost')}
+          />
+          <Select
+            label="Usual cost is for"
+            options={[
+              { value: 'piece', label: 'Each piece' },
+              { value: 'job', label: 'The whole job' },
+            ]}
+            {...register('usualCostPer')}
           />
         </div>
 

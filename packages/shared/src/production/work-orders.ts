@@ -173,7 +173,7 @@ export function describeShortfall(rows: MaterialShortfall[]): string {
  * ------------------------------------------------------------------ */
 
 export interface OperationCostInput {
-  workCenterId: string;
+  workCenterId: string | null;
   workCenterName: string;
   status: WorkOrderOperationStatus;
   estimatedSetupMinutes: number;
@@ -256,7 +256,7 @@ export interface VarianceSample {
   templateKey: string | null;
   templateName: string | null;
   templateVersion: number | null;
-  workCenterId: string;
+  workCenterId: string | null;
   workCenterName: string;
   estimatedMinutes: number;
   actualMinutes: number;
@@ -268,7 +268,7 @@ export interface VarianceRow {
   templateKey: string | null;
   templateName: string | null;
   templateVersion: number | null;
-  workCenterId: string;
+  workCenterId: string | null;
   workCenterName: string;
   /** Completed operations contributing to this row. */
   samples: number;
@@ -302,7 +302,7 @@ export interface VarianceRow {
 export function rankVariance(samples: VarianceSample[]): VarianceRow[] {
   const groups = new Map<string, VarianceSample[]>();
   for (const sample of samples) {
-    const key = `${sample.templateKey ?? '-'}|${sample.templateVersion ?? '-'}|${sample.workCenterId}`;
+    const key = `${sample.templateKey ?? '-'}|${sample.templateVersion ?? '-'}|${sample.workCenterId ?? sample.workCenterName}`;
     const list = groups.get(key);
     if (list) list.push(sample);
     else groups.set(key, [sample]);
@@ -356,7 +356,8 @@ export interface WorkOrderOperationDto {
   id: string;
   sequence: number;
   label: string;
-  workCenterId: string;
+  /** Null for an operation added on the quote that is not on the shop's list. */
+  workCenterId: string | null;
   workCenterName: string;
   status: WorkOrderOperationStatus;
   estimatedSetupMinutes: number;

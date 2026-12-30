@@ -2550,6 +2550,32 @@ labour, machines, tooling, overhead and margin stay the template's.
   first, so a box too big for the template's sheet has no cost even when the
   die line's smaller pieces would fit.
 
+### Operations typed on a quote line
+
+`packages/shared/src/costing/operations.ts`. A line can carry a budget, which
+stands in for the machine and labour cost the template (or a quick costing's
+hours) worked out, and added operations, which are counted on top of either.
+
+- **A budget changes the money, not the steps — by design.** The routing, the
+  minutes, the lead time and the work order stay the template's, so a job on a
+  tight budget still shows the hours it is expected to take, and its actual cost
+  is still booked time at the work centre's rates.
+- **A budget is one figure, split between machine and labour in the
+  proportions they had.** All of it is labour where there was nothing to split.
+- **An added operation has a cost and no minutes.** It does not lengthen the
+  lead time or load the schedule. On the work order it is a step before the
+  packing, at no rate unless it is picked from the shop's list, so what it
+  really cost comes from the supplier's bill or time booked at a list rate.
+- **The shop's list is the work centres.** One saved from a quote line has a
+  usual cost and no hourly rate, and is left out of a quick costing's hours.
+  Saving one needs `catalog:manage`; typing one on a line does not.
+- **The client does not see an added operation by itself.** It moves the price;
+  the words on the quote are the line's description, which a person edits.
+- **Only somebody who may see costs can type or see them.** A line saved by
+  anybody else keeps what was on it.
+- **A quick-costed line still gets no work order**, so its operations go no
+  further than the quote. That was so before.
+
 ## Staging environment
 
 True of the staging box (`ssh ismail`, `~/ai_crm`), not of the code.

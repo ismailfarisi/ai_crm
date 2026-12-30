@@ -1395,6 +1395,7 @@ export function QuoteEditorPage({
       <EditTemplateLine
         line={resizingLineId ? (items.find((item) => item.id === resizingLineId) ?? null) : null}
         currency={currency}
+        baseCurrency={baseCurrency}
         customerId={headerData.customerId}
         onClose={() => setResizingLineId(null)}
         onSave={(line) => {

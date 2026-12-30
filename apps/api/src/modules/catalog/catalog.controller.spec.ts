@@ -204,6 +204,49 @@ describe('CatalogController', () => {
       expect(denied.breaks[1].unitPrice).toBe(3.7);
     });
 
+    it('strips what the operations cost from price breaks', async () => {
+      const operationsCost = {
+        calculated: 90,
+        budget: null,
+        added: [],
+        addedTotal: 0,
+        total: 90,
+      };
+      (costingService.priceBreaks as jest.Mock).mockResolvedValue({
+        templateId: 'template-1',
+        templateVersion: 3,
+        breaks: [
+          {
+            quantity: 100,
+            unitPrice: 8.25,
+            totalPrice: 825,
+            unitCost: 5.35,
+            marginPct: 0.351,
+            operationsCost,
+          },
+        ],
+        warnings: [],
+        leadTimeDays: 1,
+      });
+      const body = {
+        parameters: {},
+        quantities: [100],
+        toolingAlreadyOwned: [],
+      };
+      const allowed = await controller.priceBreaks(
+        WITH_COST,
+        'template-1',
+        body,
+      );
+      const denied = await controller.priceBreaks(
+        WITHOUT_COST,
+        'template-1',
+        body,
+      );
+      expect(allowed.breaks[0].operationsCost).toEqual(operationsCost);
+      expect(denied.breaks[0]).not.toHaveProperty('operationsCost');
+    });
+
     it('strips standard cost from catalog item lookups', async () => {
       const item = {
         id: 'item-1',
@@ -289,15 +332,15 @@ describe('CatalogController', () => {
       });
     });
 
-    it.each([
-      { defaultOverheadPct: 0.3 },
-      { overheadSuggestionHidden: true },
-    ])('refuses overhead changes without cost rights (%o)', async (dto) => {
-      await expect(controller.updatePolicy(MANAGER, dto)).rejects.toThrow(
-        'needs permission to see costs',
-      );
-      expect(costingService.updatePolicy).not.toHaveBeenCalled();
-    });
+    it.each([{ defaultOverheadPct: 0.3 }, { overheadSuggestionHidden: true }])(
+      'refuses overhead changes without cost rights (%o)',
+      async (dto) => {
+        await expect(controller.updatePolicy(MANAGER, dto)).rejects.toThrow(
+          'needs permission to see costs',
+        );
+        expect(costingService.updatePolicy).not.toHaveBeenCalled();
+      },
+    );
 
     it('lets a manager with cost rights set the overhead rate', async () => {
       await controller.updatePolicy(MANAGER_WITH_COST, {

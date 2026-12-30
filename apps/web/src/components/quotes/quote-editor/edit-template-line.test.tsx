@@ -7,6 +7,7 @@ import { EditTemplateLine } from './edit-template-line';
 
 vi.mock('@/lib/session-context', () => ({ useCan: () => true }));
 vi.mock('@/hooks/use-customers', () => ({ useCustomerTooling: () => ({ data: [], isPending: false }) }));
+vi.mock('@/hooks/use-shop-operations', () => ({ useShopOperations: () => ({ list: [], canSave: false, save: {} }) }));
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), info: vi.fn(), error: vi.fn(), success: vi.fn() } }));
 const { resolve, priceBreaks } = vi.hoisted(() => ({ resolve: vi.fn(), priceBreaks: vi.fn() }));
 vi.mock('@/hooks/use-catalog', () => ({ useLineResolver: () => ({ resolve, isResolving: false }), usePriceBreaks: priceBreaks }));
@@ -30,7 +31,7 @@ const show = (over: Partial<QuoteLineItem> = {}) => {
   const onSave = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <EditTemplateLine line={{ ...line, ...over }} currency="AED" onClose={vi.fn()} onSave={onSave} />
+      <EditTemplateLine line={{ ...line, ...over }} currency="AED" baseCurrency="AED" onClose={vi.fn()} onSave={onSave} />
     </QueryClientProvider>,
   );
   return onSave;
@@ -63,5 +64,22 @@ describe('changing the size of a line on the quote', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Update the line' }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0][0].description).toBe('Their gift box');
+  });
+
+  it('opens with the operations on it, and saves them, or none once they are taken off', async () => {
+    const operations = { budget: { amount: 8, per: 'piece' as const }, added: [{ name: 'UV printing', amount: 1.5, per: 'piece' as const }] };
+    resolve.mockImplementation(async (body) => ({ lines: [{ ...answer, operations: body.lines[0].operations }], warnings: [] }));
+    const onSave = show({ operations });
+    fireEvent.click(await screen.findByRole('button', { name: 'Update the line' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(resolve.mock.calls[0][0].lines[0].operations).toEqual(operations);
+    expect(onSave.mock.calls[0][0].operations).toEqual(operations);
+
+    fireEvent.click(screen.getByLabelText('Use my own operations budget'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove operation 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update the line' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(resolve.mock.calls[1][0].lines[0]).not.toHaveProperty('operations');
+    expect(onSave.mock.calls[1][0].operations).toBeNull();
   });
 });

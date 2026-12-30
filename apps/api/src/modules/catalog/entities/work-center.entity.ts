@@ -1,6 +1,8 @@
 import { Column, Entity, Index } from 'typeorm';
 import { SoftDeletableEntity } from '@/common/entities/base.entity';
+import type { OperationsPer } from '@saas/shared';
 import { numericTransformer } from '../../finance/entities/finance-account.entity';
+import { nullableNumericTransformer } from './numeric.transformer';
 
 /**
  * A machine or bench that consumes time: press, laminator, die-cutter,
@@ -81,6 +83,29 @@ export class WorkCenter extends SoftDeletableEntity {
     transformer: numericTransformer,
   })
   dailyCapacityMinutes: number;
+
+  /**
+   * What the work usually costs, for something the shop prices by the piece
+   * or the job rather than by the hour: UV printing sent out, say. Offered
+   * when the operation is added to a quote line, and typed over there.
+   */
+  @Column({
+    name: 'usual_cost',
+    type: 'numeric',
+    precision: 14,
+    scale: 4,
+    nullable: true,
+    transformer: nullableNumericTransformer,
+  })
+  usualCost: number | null;
+
+  @Column({
+    name: 'usual_cost_per',
+    type: 'varchar',
+    length: 10,
+    nullable: true,
+  })
+  usualCostPer: OperationsPer | null;
 
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
