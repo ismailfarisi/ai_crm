@@ -157,18 +157,21 @@ export function VatSettingsCard() {
             <Input
               label="First tax period starts"
               type="date"
+              required
               error={errors.firstPeriodStart?.message}
               {...register('firstPeriodStart')}
             />
             <Input
               label="VAT registration date"
               type="date"
+              required
               error={errors.registrationDate?.message}
               {...register('registrationDate')}
             />
             <Input
               label="VAT start date"
               type="date"
+              required
               error={errors.vatStartDate?.message}
               {...register('vatStartDate', { onChange: () => setVatStartEdited(true) })}
             />

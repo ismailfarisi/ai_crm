@@ -42,6 +42,12 @@ describe('vatSettingsSchema', () => {
 });
 
 describe('vatSettingsSchema dates', () => {
+  it('asks for a date left empty, rather than quoting a format', () => {
+    const result = vatSettingsSchema.safeParse({ ...settings, registrationDate: '' });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0].message).toBe('Choose a date');
+  });
+
   it.each([
     ['vatStartDate', '2026-02-30'],
     ['registrationDate', '2026-13-01'],

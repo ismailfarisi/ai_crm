@@ -1,26 +1,30 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import type { SalesOrderDto } from '@saas/shared';
+import { PERMISSIONS, type SalesOrderDto } from '@saas/shared';
 import { OrderDetail } from './order-detail';
 import { OrderStatusPill } from './orders-view';
 
 const setStatus = vi.fn();
 const planWork = vi.fn();
 let order: SalesOrderDto;
+let workOrders: { id: string; woNumber: string; description: string; status: string; operations: never[] }[] = [];
+let costs: { actual: { total: number } } | undefined;
+/** Permissions this person does not hold. */
+let denied: string[] = [];
 // An open order with no billing schedule: the next step is to start the job.
 const NEXT_TITLE = 'Start the job';
 const NEXT_ACTION = 'Start production';
 
 vi.mock('@/hooks/use-sales-orders', () => ({
   useSalesOrder: () => ({ data: order, isPending: false, isError: false, error: null }),
-  useSalesOrderCosts: () => ({ data: undefined, isPending: false, isError: true }),
+  useSalesOrderCosts: () => ({ data: costs, isPending: false, isError: !costs }),
   useInvoiceStage: () => ({ mutateAsync: vi.fn(), isPending: false, variables: undefined }),
   useSalesOrderAction: () => ({ mutateAsync: setStatus, mutate: vi.fn(), isPending: false, variables: undefined }),
 }));
 
 vi.mock('@/hooks/use-work-orders', () => ({
   usePlanWorkOrders: () => ({ mutateAsync: planWork, isPending: false }),
-  useWorkOrders: () => ({ data: [] }),
+  useWorkOrders: () => ({ data: workOrders }),
 }));
 
 vi.mock('@/hooks/use-credits', () => ({
@@ -29,14 +33,19 @@ vi.mock('@/hooks/use-credits', () => ({
 }));
 
 vi.mock('@/lib/session-context', () => ({
-  useCan: () => true,
+  useCan: ({ permission }: { permission: string }) => !denied.includes(permission),
   useSession: () => ({ check: () => true }),
 }));
+
+vi.mock('./job-cost-card', () => ({ JobCostCard: () => null }));
 
 // Deliveries have their own data and are not what is under test here.
 vi.mock('./order-deliveries', () => ({ OrderDeliveries: () => null }));
 
 beforeEach(() => {
+  workOrders = [];
+  costs = undefined;
+  denied = [];
   setStatus.mockReset().mockResolvedValue({});
   planWork.mockReset().mockResolvedValue({ created: [], skipped: [] });
   order = {
@@ -113,7 +122,39 @@ describe('OrderDetail', () => {
     await waitFor(() => expect(setStatus).toHaveBeenCalledWith({ id: 'so-1', status: 'CLOSED' }));
   });
 
-  it('asks before starting production or planning work orders', async () => {
+  it('shows one Start production button, and says it makes the work orders', async () => {
+    render(<OrderDetail id="so-1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start production' }));
+    expect(screen.queryByRole('button', { name: 'Plan production' })).toBeNull();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/creates a work order for each line/)).toBeDefined();
+  });
+
+  it('still lets someone who may plan but not start plan an open order', () => {
+    denied = [PERMISSIONS.SALES_ORDER_UPDATE];
+    render(<OrderDetail id="so-1" />);
+    expect(screen.getByRole('button', { name: 'Plan production' })).toBeDefined();
+  });
+
+  it('warns before closing an order whose work is still open and has no cost', async () => {
+    order = { ...order, status: 'IN_PRODUCTION', canClose: true, invoicedAmount: 900, paidAmount: 900 };
+    workOrders = [
+      { id: 'w1', woNumber: 'WO-2026-0001', description: 'Rigid box', status: 'RELEASED', operations: [] },
+      { id: 'w2', woNumber: 'WO-2026-0002', description: 'Sleeve', status: 'COMPLETE', operations: [] },
+    ];
+    costs = { actual: { total: 0 } };
+    render(<OrderDetail id="so-1" />);
+    const card = screen.getByRole('region', { name: 'Close the order' });
+    expect(within(card).getByText(/WO-2026-0001 is not finished in Production/)).toBeDefined();
+    fireEvent.click(within(card).getByRole('button', { name: 'Close order' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/WO-2026-0001 is not finished in Production/)).toBeDefined();
+    expect(within(dialog).queryByText(/WO-2026-0002/)).toBeNull();
+    expect(within(dialog).getByText(/No cost is recorded on this order/)).toBeDefined();
+  });
+
+  it('asks before planning work orders on an order in production', async () => {
+    order = { ...order, status: 'IN_PRODUCTION' };
     render(<OrderDetail id="so-1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Plan production' }));
     expect(planWork).not.toHaveBeenCalled();

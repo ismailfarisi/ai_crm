@@ -18,6 +18,8 @@ export interface GeneratedQuoteDraft {
   notes?: string;
   currency?: string;
   prompt: string;
+  /** Lines of the enquiry that had no price, so nothing was added for them. */
+  unread?: string[];
 }
 
 interface QuoteAiDrawerProps {
@@ -73,11 +75,13 @@ const UNIT_PATTERN =
  * This is a pattern reader, not a model: it picks out a quantity with its
  * unit, a price after "@" or a currency code, and any "% discount" or
  * "% VAT". Anything it cannot read as a priced line is left out rather than
- * guessed, and the person reviews every line before it reaches the quote.
+ * guessed and listed as such, so a box the customer asked for is not lost in
+ * silence. The person reviews every line before it reaches the quote.
  */
 function parsePromptToQuote(promptText: string, defaultCurrency = 'AED'): GeneratedQuoteDraft {
   const lines = promptText.split('\n').map((l) => l.trim()).filter(Boolean);
   const items: QuoteLineItem[] = [];
+  const unread: string[] = [];
 
   let title: string | undefined;
   let paymentTerms: string | undefined;
@@ -119,7 +123,10 @@ function parsePromptToQuote(promptText: string, defaultCurrency = 'AED'): Genera
     }
 
     const priceMatch = cleanLine.match(/(?:@|\bat\b|\$|\b[A-Z]{3}\b)\s*(?:[A-Z]{3}\s*)?([\d,]+(?:\.\d+)?)/);
-    if (!priceMatch) continue;
+    if (!priceMatch) {
+      unread.push(cleanLine);
+      continue;
+    }
     const unitPrice = parseFloat(priceMatch[1].replace(/,/g, ''));
 
     let quantity = 1;
@@ -163,6 +170,7 @@ function parsePromptToQuote(promptText: string, defaultCurrency = 'AED'): Genera
     paymentTerms,
     currency: defaultCurrency,
     prompt: promptText,
+    unread,
   };
 }
 
@@ -350,6 +358,23 @@ export function QuoteAiDrawer({
                     );
                   })}
                 </div>
+
+                {(generatedDraft.unread?.length ?? 0) > 0 && (
+                  <div role="status" className="rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-ink">
+                    <p className="font-semibold">
+                      Not added: {generatedDraft.unread!.length === 1 ? 'this line has' : 'these lines have'} no price
+                    </p>
+                    <ul className="mt-1 list-disc space-y-0.5 ps-4">
+                      {generatedDraft.unread!.map((line, index) => (
+                        <li key={index}>{line}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-1 text-ink-muted">
+                      Add a price to {generatedDraft.unread!.length === 1 ? 'it' : 'them'} above and read the job again, or
+                      add {generatedDraft.unread!.length === 1 ? 'it' : 'them'} from the catalog.
+                    </p>
+                  </div>
+                )}
 
                 <div className="flex justify-between text-sm font-semibold text-ink">
                   <span>Adds before tax</span>

@@ -112,6 +112,9 @@ export const purchasingEndpoints = {
       apiFetch<PurchaseOrderDto>(`/purchase-orders/${id}/approve`, { method: 'POST' }),
     send: (id: string) =>
       apiFetch<PurchaseOrderDto>(`/purchase-orders/${id}/send`, { method: 'POST' }),
+    /** Records an order placed by phone, WhatsApp or in person. Emails nobody. */
+    markOrdered: (id: string) =>
+      apiFetch<PurchaseOrderDto>(`/purchase-orders/${id}/mark-ordered`, { method: 'POST' }),
     closeShort: (id: string, input: CancelPurchaseOrderPayload) =>
       apiFetch<PurchaseOrderDto>(`/purchase-orders/${id}/close-short`, {
         method: 'POST',

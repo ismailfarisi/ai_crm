@@ -17,6 +17,18 @@ import {
 import { agingBucket } from '../payables/matching';
 import { formatDisplayDate } from '../platform/dates';
 
+describe('quoteDisplayStatus: sent', () => {
+  it('tells an approved quote that went out from one that did not', () => {
+    const approved = { status: 'APPROVED' as const, acceptedAt: null };
+    expect(quoteDisplayStatus({ ...approved, acceptanceExpiresAt: null })).toBe('APPROVED');
+    expect(quoteDisplayStatus({ ...approved, acceptanceExpiresAt: '2027-01-01T00:00:00Z' })).toBe('SENT');
+    expect(quoteDisplayStatus({ status: 'APPROVED', acceptedAt: '2026-12-01', acceptanceExpiresAt: '2027-01-01' })).toBe('ACCEPTED');
+    // A link left from an earlier round says nothing about a quote back in draft.
+    expect(quoteDisplayStatus({ status: 'DRAFT', acceptedAt: null, acceptanceExpiresAt: '2027-01-01' })).toBe('DRAFT');
+    expect(QUOTE_STATUS_LABELS.SENT).toBe('Sent');
+  });
+});
+
 describe('calculateQuoteTotals', () => {
   it('correctly calculates untaxed subtotal, discounts, taxes, and total amount', () => {
     const items: QuoteLineItem[] = [

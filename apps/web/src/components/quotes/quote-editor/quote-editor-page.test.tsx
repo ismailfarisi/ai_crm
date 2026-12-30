@@ -447,3 +447,106 @@ describe('QuoteEditorPage - orders, costs and undo', () => {
     );
   });
 });
+
+describe('QuoteEditorPage - an approver writing their own quote', () => {
+  const draft: QuoteDto = { ...sampleQuote, status: 'DRAFT' };
+  const all = [PERMISSIONS.QUOTE_READ, PERMISSIONS.QUOTE_CREATE, PERMISSIONS.QUOTE_UPDATE, PERMISSIONS.QUOTE_APPROVE];
+  const update = vi.mocked(api.quotes.update);
+  const signal = vi.mocked(api.quotes.signal);
+  const send = vi.mocked(api.quoteAcceptance.send);
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Approve quote' }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSession(all);
+    update.mockResolvedValue({ ...draft, status: 'AWAITING_APPROVAL' });
+    signal.mockResolvedValue({ ...draft, status: 'APPROVED' });
+    send.mockResolvedValue({ url: 'https://x.test/a', expiresAt: '2027-01-30T00:00:00Z', sentTo: 'contact@acme.com' } as never);
+  });
+
+  it('approves and sends in one step, submitting on the way', async () => {
+    renderWithClient(<QuoteEditorPage initialQuote={draft} />);
+    open();
+    // Nothing happens before the dialog says who gets the email.
+    expect(update).not.toHaveBeenCalled();
+    expect(screen.getByText(/emails the quote to contact@acme.com/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith('quote-123'));
+    expect(update).toHaveBeenCalledWith('quote-123', expect.objectContaining({ status: 'AWAITING_APPROVAL' }));
+    expect(signal).toHaveBeenCalledWith('quote-123', { action: 'APPROVE' });
+    expect(update.mock.invocationCallOrder[0]).toBeLessThan(signal.mock.invocationCallOrder[0]);
+    // Sent, not still "Approved", with no big button asking for the first send.
+    expect(await screen.findByRole('button', { name: 'Send again' })).toBeDefined();
+    expect(screen.getAllByText('Sent').some((el) => el.closest('[aria-current="step"]'))).toBe(true);
+  });
+
+  it('approves without emailing anyone when asked to', async () => {
+    renderWithClient(<QuoteEditorPage initialQuote={draft} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve only' }));
+    await waitFor(() => expect(signal).toHaveBeenCalled());
+    expect(await screen.findByRole('button', { name: 'Send to customer' })).toBeDefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('stops when saving changes the figures, so nobody approves a price they did not see', async () => {
+    update.mockResolvedValue({
+      ...draft,
+      status: 'AWAITING_APPROVAL',
+      items: [{ ...draft.items![0], unitPrice: 160, subtotal: 1600 }],
+    });
+    renderWithClient(<QuoteEditorPage initialQuote={draft} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+    expect(await screen.findByText(/figures changed when the quote was saved/)).toBeDefined();
+    expect(signal).not.toHaveBeenCalled();
+    // Read again, then approved as stored.
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+    await waitFor(() => expect(signal).toHaveBeenCalled());
+  });
+
+  it('leaves a refused approval waiting, with the reason in the dialog, and sends nothing', async () => {
+    signal.mockRejectedValueOnce(new Error('Margin 4.0% is below the 20.0% floor'));
+    renderWithClient(<QuoteEditorPage initialQuote={draft} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+    expect(await screen.findByText('Margin 4.0% is below the 20.0% floor')).toBeDefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('says so when it is approved but the email failed, and leaves Send ready', async () => {
+    send.mockRejectedValueOnce(new Error('Mail is not set up.'));
+    renderWithClient(<QuoteEditorPage initialQuote={draft} />);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/approved but was not sent. Mail is not set up/)));
+    expect(await screen.findByRole('button', { name: 'Send to customer' })).toBeDefined();
+  });
+
+  it('says when the link that went out has expired', () => {
+    renderWithClient(
+      <QuoteEditorPage initialQuote={{ ...draft, status: 'APPROVED', acceptanceExpiresAt: '2026-01-05T00:00:00Z' }} />,
+    );
+    expect(screen.getByText('Sent, but the link has expired')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeDefined();
+  });
+
+  it('can still be submitted to somebody else, from the menu', async () => {
+    renderWithClient(<QuoteEditorPage initialQuote={draft} />);
+    fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Submit for approval' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('quote-123', expect.objectContaining({ status: 'AWAITING_APPROVAL' })));
+    expect(signal).not.toHaveBeenCalled();
+  });
+
+  it('offers no short cut on a quote that loses money to someone who may not sign that off', () => {
+    const losing: QuoteDto = {
+      ...draft,
+      items: [{ ...draft.items![0], cost: { unitCost: 200, totalCost: 2000 } } as never],
+    };
+    mockSession([...all, PERMISSIONS.QUOTE_VIEW_COST]);
+    renderWithClient(<QuoteEditorPage initialQuote={losing} />);
+    expect(screen.queryByRole('button', { name: 'Approve quote' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Submit for approval' })).toBeDefined();
+  });
+});

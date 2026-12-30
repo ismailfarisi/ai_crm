@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Ban, CheckCircle2, Factory, FileText, Lock, ReceiptText, Send, Truck, Wallet, Wrench } from 'lucide-react';
-import { PERMISSIONS, type SalesOrderDto, type SalesOrderStatus } from '@saas/shared';
-import { useInvoiceStage, useSalesOrder, useSalesOrderAction } from '@/hooks/use-sales-orders';
+import { PERMISSIONS, type SalesOrderDto, type SalesOrderStatus, type WorkOrderDto } from '@saas/shared';
+import { useInvoiceStage, useSalesOrder, useSalesOrderAction, useSalesOrderCosts } from '@/hooks/use-sales-orders';
 import { usePlanWorkOrders, useWorkOrders } from '@/hooks/use-work-orders';
 import { useDeliveryNoteAction, useDeliveryNotes } from '@/hooks/use-credits';
 import { orderNextStep, type OrderStepAction } from '@/lib/next-step';
@@ -33,7 +33,7 @@ const NEXT: Partial<Record<SalesOrderStatus, { to: SalesOrderStatus; label: stri
 /** What each step does, said before it is done. */
 const STEP_DESCRIPTIONS: Partial<Record<SalesOrderStatus, string>> = {
   IN_PRODUCTION:
-    'Marks the order as being made. It does not plan any work orders: Plan production does that.',
+    'Marks the order as being made and creates a work order for each line made from a product template. Lines that are already planned are left as they are.',
   FULFILLED: 'Says the customer has everything they ordered. Check what has shipped first.',
   CLOSED: 'Closes the order. Nothing more can be shipped or invoiced against it.',
 };
@@ -91,6 +91,27 @@ function ShippedSummary({ order, closing = false }: { order: SalesOrderDto; clos
   );
 }
 
+/** Work on the floor that nobody has finished or cancelled: its hours and material are still to come. */
+export const openWorkOrders = (workOrders: WorkOrderDto[]) =>
+  workOrders.filter((wo) => wo.status !== 'COMPLETE' && wo.status !== 'CANCELLED');
+
+/** Closing is final, so say what would be left out of the job's cost before it is done. */
+function UnfinishedWork({ open, noCost }: { open: WorkOrderDto[]; noCost: boolean }) {
+  if (open.length === 0 && !noCost) return null;
+  return (
+    <div role="status" className="mb-3 space-y-1 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-ink">
+      {open.length > 0 && (
+        <p>
+          {open.map((wo) => wo.woNumber).join(', ')} {open.length === 1 ? 'is' : 'are'} not finished in
+          Production, so {open.length === 1 ? 'its' : 'their'} hours and material may be missing from
+          this order’s cost.
+        </p>
+      )}
+      {noCost && <p>No cost is recorded on this order, so its real margin will not be known.</p>}
+    </div>
+  );
+}
+
 const INVOICE_STATUS: Record<string, string> = {
   ISSUED: 'Issued',
   PARTIALLY_PAID: 'Part paid',
@@ -119,7 +140,10 @@ export function OrderDetail({ id }: { id: string }) {
     dispatch: useCan({ permission: PERMISSIONS.DELIVERY_NOTE_DISPATCH }),
     readInvoices: useCan({ permission: PERMISSIONS.INVOICE_READ }),
     viewCost: useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST }),
+    plan: useCan({ permission: PERMISSIONS.WORK_ORDER_CREATE }),
   };
+  // The same query the job cost card runs, so this asks nothing new.
+  const { data: jobCost } = useSalesOrderCosts(id, can.viewCost && Boolean(order));
 
   if (isPending) return <p className="text-ink-muted">Loading…</p>;
   if (isError || !order) {
@@ -140,12 +164,21 @@ export function OrderDetail({ id }: { id: string }) {
   const inCurrency = (n: number) => formatMoney(Number(n) || 0, order.currency);
   // An order that shipped short is closed once its balance is billed for
   // what went out and paid; the server says when (canClose).
-  const steps =
+  const allSteps =
     order.canClose && order.status !== 'FULFILLED'
       ? [...(NEXT[order.status] ?? []), { to: 'CLOSED' as const, label: 'Close order', icon: Lock }]
       : (NEXT[order.status] ?? []);
 
-  const nextStep = orderNextStep(order, deliveries);
+  const unfinished = openWorkOrders(workOrders);
+  const nextStep = orderNextStep(order, deliveries, unfinished.map((wo) => wo.woNumber));
+  // The next-step card holds the main button. The same button is not repeated
+  // up here: two "Start production" buttons read as two different things.
+  const steps = allSteps.filter(
+    (step) => !(nextStep.action?.kind === 'status' && nextStep.action.to === step.to),
+  );
+  // Start production plans the work orders itself, so before it is pressed
+  // "Plan production" is only for someone who may plan but not start.
+  const showPlan = can.plan && (order.status === 'IN_PRODUCTION' || (order.status === 'OPEN' && !can.update));
 
   /** The one main button for the next step, or nothing if this user cannot do it. */
   const stepButton = (action: OrderStepAction | undefined) => {
@@ -238,13 +271,11 @@ export function OrderDetail({ id }: { id: string }) {
                 </Button>
               ))}
             </Can>
-            {order.status !== 'CANCELLED' && order.status !== 'CLOSED' && (
-              <Can permission={PERMISSIONS.WORK_ORDER_CREATE}>
-                <Button variant="outline" loading={plan.isPending} onClick={() => setPending({ kind: 'plan' })}>
-                  <Wrench className="size-4" aria-hidden />
-                  Plan production
-                </Button>
-              </Can>
+            {showPlan && (
+              <Button variant="outline" loading={plan.isPending} onClick={() => setPending({ kind: 'plan' })}>
+                <Wrench className="size-4" aria-hidden />
+                Plan production
+              </Button>
             )}
             {(order.status === 'OPEN' || order.status === 'IN_PRODUCTION') && !hasLiveInvoice && (
               <Can permission={PERMISSIONS.SALES_ORDER_CANCEL}>
@@ -498,6 +529,9 @@ export function OrderDetail({ id }: { id: string }) {
               : (pending?.label ?? 'Confirm')
         }
       >
+        {pending?.kind === 'status' && pending.to === 'CLOSED' && (
+          <UnfinishedWork open={unfinished} noCost={jobCost?.actual.total === 0} />
+        )}
         {pending?.kind === 'status' &&
           (pending.to === 'FULFILLED' || (pending.to === 'CLOSED' && order.status !== 'FULFILLED')) &&
           order.lines.length > 0 && <ShippedSummary order={order} closing={pending.to === 'CLOSED'} />}

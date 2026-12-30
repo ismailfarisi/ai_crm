@@ -724,37 +724,52 @@ export function QuoteEditorPage({
     };
   });
 
-  // Submit for Approval
-  const handleSubmitForApproval = async () => {
+  /** What a quote needs before anyone is asked to sign it off. */
+  const readyToSubmit = (doing: 'submitting' | 'approving') => {
     if (!headerData.title.trim()) {
-      toast.error('Give the quote a title before submitting it.');
-      return;
+      toast.error(`Give the quote a title before ${doing} it.`);
+      return false;
     }
     if (!(totals.subtotalAmount > 0)) {
-      toast.error('Price at least one line before submitting the quote.');
-      return;
+      toast.error(`Price at least one line before ${doing} the quote.`);
+      return false;
     }
+    return true;
+  };
+
+  /** Saves what is on screen and puts the quote up for approval. Returns it as the server stored it. */
+  const saveAndSubmit = async () => {
+    let saved: QuoteDto;
+    let quoteId = id;
+    if (!id) {
+      const payload: CreateQuotePayload = { ...basePayload(), createdBy };
+      const created = await api.quotes.create(payload);
+      setId(created.id);
+      setCreatedAt(created.createdAt ?? null);
+      setStatus(created.status);
+      showQuoteAddress(created.id);
+      quoteId = created.id;
+      // Creating always makes a draft; submitting is a change of status.
+      saved = { ...created, ...(await api.quotes.update(created.id, { status: 'AWAITING_APPROVAL' })) };
+    } else {
+      saved = await api.quotes.update(id, { ...basePayload(), ...feedback, status: 'AWAITING_APPROVAL' });
+      setSelection([]);
+      setFeedbackVersion((n) => n + 1);
+    }
+    setStatus('AWAITING_APPROVAL');
+    // The server re-prices and re-taxes the lines; show what was stored.
+    if (saved.items) setItems(saved.items);
+    markSaved({ items: saved.items ?? items });
+    return { ...saved, id: quoteId ?? saved.id };
+  };
+
+  // Submit for Approval
+  const handleSubmitForApproval = async () => {
+    if (!readyToSubmit('submitting')) return;
 
     setIsSubmitting(true);
     try {
-      // Save first if newly created or edited
-      if (!id) {
-        const payload: CreateQuotePayload = { ...basePayload(), createdBy };
-        const created = await api.quotes.create(payload);
-        setId(created.id);
-        setCreatedAt(created.createdAt ?? null);
-        showQuoteAddress(created.id);
-        // Creating always makes a draft; submitting is a change of status.
-        await api.quotes.update(created.id, { status: 'AWAITING_APPROVAL' });
-      } else {
-        await api.quotes.update(id, { ...basePayload(), ...feedback, status: 'AWAITING_APPROVAL' });
-        setSelection([]);
-        setFeedbackVersion(n => n + 1);
-      }
-
-      // Update status locally
-      setStatus('AWAITING_APPROVAL');
-      markSaved();
+      await saveAndSubmit();
       toast.success('Submitted for approval');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to submit quotation');
@@ -763,24 +778,76 @@ export function QuoteEditorPage({
     }
   };
 
-  // Approval Signal (Approve / Reject), confirmed in a dialog first
-  const handleSignal = async (action: 'APPROVE' | 'REJECT') => {
+  /**
+   * Approve from the dialog, and email the quote straight after if asked.
+   *
+   * Someone who can approve does not have to submit a quote to themselves
+   * first: a draft is saved and submitted here on the way. Nothing about the
+   * decision is skipped. The server re-costs the quote and applies the
+   * margin rules on the approval itself, whichever way it was reached.
+   */
+  const handleApprove = async (thenSend: boolean) => {
+    setIsSignaling('APPROVE');
+    setDecisionError(null);
+    try {
+      let quoteId = id;
+      if (!quoteId || status !== 'AWAITING_APPROVAL' || (hasUnsavedChanges && canUpdate)) {
+        const saved = await saveAndSubmit();
+        quoteId = saved.id;
+        // The approval is for the figures that were read. If saving changed
+        // them (a new price, another tax), they are read again first.
+        const stored = calculateQuoteTotals(saved.items ?? items);
+        const moved =
+          Math.abs(stored.totalAmount - totals.totalAmount) >= 0.01 ||
+          (canSeeCost && Math.abs(stored.marginPct - totals.marginPct) >= 0.0005);
+        if (moved) {
+          setDecisionError(
+            'The figures changed when the quote was saved, so it is not approved yet. Check them above, then approve again.',
+          );
+          return;
+        }
+      }
+      const updated = await api.quotes.signal(quoteId, { action: 'APPROVE' });
+      setStatus(updated.status);
+      setDecision(null);
+      if (!thenSend) {
+        toast.success('Quote approved');
+        return;
+      }
+      try {
+        const sent = await api.quoteAcceptance.send(quoteId);
+        setSentExpiresAt(sent.expiresAt);
+        toast.success(`Quote approved and sent to ${sent.sentTo}`);
+      } catch (err) {
+        toast.error(
+          `The quote is approved but was not sent. ${err instanceof Error ? err.message : ''} Use Send to customer to try again.`.replace(/\s+/g, ' '),
+        );
+      }
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : 'Could not approve the quote');
+    } finally {
+      setIsSignaling(null);
+    }
+  };
+
+  // Rejection, confirmed in a dialog first
+  const handleReject = async () => {
     if (!id) return;
-    setIsSignaling(action);
+    setIsSignaling('REJECT');
     setDecisionError(null);
     try {
       const reason = rejectReason.trim();
       const updated = await api.quotes.signal(
         id,
-        action === 'REJECT' && reason ? { action, payload: { reason } } : { action },
+        reason ? { action: 'REJECT', payload: { reason } } : { action: 'REJECT' },
       );
       setStatus(updated.status);
       setDecision(null);
       setRejectReason('');
-      toast.success(action === 'APPROVE' ? 'Quote approved' : 'Quote sent back for changes');
+      toast.success('Quote sent back for changes');
     } catch (err) {
       // Said inside the dialog: a toast would sit behind it, unseen.
-      setDecisionError(err instanceof Error ? err.message : `Could not ${action.toLowerCase()} the quote`);
+      setDecisionError(err instanceof Error ? err.message : 'Could not reject the quote');
     } finally {
       setIsSignaling(null);
     }
@@ -827,6 +894,20 @@ export function QuoteEditorPage({
   const awaitingCustomer =
     status === 'APPROVED' && !acceptance.acceptedAt && !acceptance.supersededAt && !existingOrder && canUpdate;
   const awaiting = status === 'AWAITING_APPROVAL';
+  // Someone who can sign this quote off approves it from here, rather than
+  // submitting it to themselves. A quote below the floor still goes the long
+  // way round for anyone who may not sign that off.
+  const canSignOffDraft =
+    !awaiting &&
+    !isReadOnly &&
+    canApprove &&
+    canUpdate &&
+    !cannotApprove &&
+    (blockingQuoteViolations(violations).length === 0 ||
+      check({ permission: PERMISSIONS.QUOTE_APPROVE_BELOW_MARGIN }));
+  const canDecide = canApprove && (awaiting || canSignOffDraft);
+  const canSendAfterApproval = canUpdate && Boolean(headerData.customerEmail?.trim());
+  const submitLabel = status === 'REJECTED' ? 'Resubmit for approval' : 'Submit for approval';
   const lineCount = items.filter((i) => i.type === 'product').length;
   const sectionCount = items.filter((i) => i.type === 'section').length;
   const shortcut = isMac() ? '⌘K' : 'Ctrl K';
@@ -843,18 +924,20 @@ export function QuoteEditorPage({
       onClick={() => setCustomerDialog('send')}
     >
       <Send className="size-4" aria-hidden />
-      <span>Send to customer</span>
+      <span>{sentExpiresAt ? 'Send again' : 'Send to customer'}</span>
     </Button>
   );
-  const primary = isReadOnly ? null : awaiting ? (
-    canApprove ? (
+  const primary = isReadOnly ? null : awaiting || canSignOffDraft ? (
+    canDecide ? (
       <Button
         type="button"
         variant="primary"
         size={isPhone ? 'lg' : 'md'}
         loading={isSignaling === 'APPROVE'}
         disabled={busy}
-        onClick={() => openDecision('APPROVE')}
+        onClick={() => {
+          if (awaiting || readyToSubmit('approving')) openDecision('APPROVE');
+        }}
       >
         <CheckCircle2 className="size-4" aria-hidden />
         <span>Approve quote</span>
@@ -870,7 +953,7 @@ export function QuoteEditorPage({
       onClick={handleSubmitForApproval}
     >
       <Send className="size-4" aria-hidden />
-      <span>{status === 'REJECTED' ? 'Resubmit for approval' : 'Submit for approval'}</span>
+      <span>{submitLabel}</span>
     </Button>
   );
 
@@ -908,6 +991,10 @@ export function QuoteEditorPage({
   const menuActions: QuoteMenuAction[] = [
     ...(!isReadOnly
       ? [{ key: 'draft', label: 'Draft lines from an enquiry', icon: ClipboardList, onSelect: () => setIsAiDrawerOpen(true) }]
+      : []),
+    // For a second pair of eyes, when the person writing it could approve it.
+    ...(canSignOffDraft
+      ? [{ key: 'submit', label: submitLabel, icon: Send, onSelect: () => void handleSubmitForApproval(), disabled: busy }]
       : []),
     { key: 'print', label: 'Preview / Print', icon: Printer, onSelect: () => setIsPrintModalOpen(true) },
     // An approver on a phone has Approve in the bar; Save goes in the menu.
@@ -987,7 +1074,11 @@ export function QuoteEditorPage({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <QuoteStatusPipeline status={status} accepted={Boolean(acceptance.acceptedAt)} />
+          <QuoteStatusPipeline
+            status={status}
+            sent={Boolean(sentExpiresAt)}
+            accepted={Boolean(acceptance.acceptedAt)}
+          />
           {/* Below a laptop the total and margin move down here, beside the progress. */}
           {!isPhone && <span className="lg:hidden">{summary}</span>}
         </div>
@@ -1043,12 +1134,15 @@ export function QuoteEditorPage({
           supersededAt: acceptance.supersededAt,
           order: existingOrder,
           deposit,
-          canApprove,
+          canApprove: canDecide,
         });
         const action = step.action;
+        // Until the customer accepts, the progress bar above already shows these
+        // same steps. After that the card adds the deposit and the order.
+        const shownStep = acceptance.acceptedAt || existingOrder ? step : { ...step, trail: [] };
         return (
           <NextStepCard
-            step={step}
+            step={shownStep}
             allowed={action?.kind === 'toolbar' ? canUpdate : undefined}
             action={
               action?.kind === 'openOrder' && canReadOrders ? (
@@ -1088,6 +1182,7 @@ export function QuoteEditorPage({
           dialog={customerDialog}
           onDialogChange={setCustomerDialog}
           hideSendButton={isPhone}
+          sentExpiresAt={sentExpiresAt}
           onSent={setSentExpiresAt}
           summary={{
             quoteNumber: headerData.quoteNumber ?? '',
@@ -1302,29 +1397,48 @@ export function QuoteEditorPage({
       )}
 
       {/* Approve and reject are decisions; each gets a look at what is being decided */}
-      {awaiting && canApprove && (
+      {canDecide && (
         <>
           <Dialog
             open={decision === 'APPROVE'}
-            onClose={() => setDecision(null)}
+            // Once confirmed it runs to the end; closing would look like a cancel.
+            onClose={() => {
+              if (!isSignaling) setDecision(null);
+            }}
             title={`Approve ${headerData.quoteNumber || 'this quote'}?`}
-            description="Approving signs off the price so the quote can go to the customer. The sales order is raised when they accept."
+            description={
+              canSendAfterApproval
+                ? `Approving signs off the price. "Approve and send" also emails the quote to ${headerData.customerEmail?.trim()} straight away.`
+                : 'Approving signs off the price so the quote can go to the customer. The sales order is raised when they accept.'
+            }
             size="sm"
             footer={
               <>
-                <Button type="button" variant="outline" onClick={() => setDecision(null)}>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => setDecision(null)}>
                   Cancel
                 </Button>
                 <Button
                   type="button"
-                  variant="primary"
+                  variant={canSendAfterApproval ? 'outline' : 'primary'}
                   loading={isSignaling === 'APPROVE'}
-                  disabled={cannotApprove}
-                  onClick={() => handleSignal('APPROVE')}
+                  disabled={cannotApprove || busy}
+                  onClick={() => handleApprove(false)}
                 >
                   <CheckCircle2 className="size-4" aria-hidden />
-                  Approve
+                  {canSendAfterApproval ? 'Approve only' : 'Approve'}
                 </Button>
+                {canSendAfterApproval && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    loading={isSignaling === 'APPROVE'}
+                    disabled={cannotApprove || busy}
+                    onClick={() => handleApprove(true)}
+                  >
+                    <Send className="size-4" aria-hidden />
+                    Approve and send
+                  </Button>
+                )}
               </>
             }
           >
@@ -1421,7 +1535,7 @@ export function QuoteEditorPage({
                   type="button"
                   variant="danger"
                   loading={isSignaling === 'REJECT'}
-                  onClick={() => handleSignal('REJECT')}
+                  onClick={handleReject}
                 >
                   <XCircle className="size-4" aria-hidden />
                   Reject

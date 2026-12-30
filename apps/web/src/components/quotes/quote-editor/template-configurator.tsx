@@ -62,8 +62,23 @@ function initialValue(parameter: TemplateParameter): ParameterValue {
   if (parameter.defaultValue !== undefined) return parameter.defaultValue;
   if (parameter.type === 'BOOLEAN') return false;
   if (parameter.type === 'ENUM') return parameter.options?.[0] ?? '';
-  return parameter.min ?? 0;
+  // A size nobody has typed stays empty. It used to start at the smallest size
+  // the template allows, which priced a box nobody asked for. Where nothing at
+  // all is allowed ("extra handles", from 0), none is the natural start.
+  return parameter.min === 0 ? 0 : '';
 }
+
+/** Numbers still to be typed. Nothing is priced until there are none. */
+export function missingNumbers(
+  parameters: TemplateParameter[],
+  values: Record<string, ParameterValue>,
+): TemplateParameter[] {
+  return parameters.filter((p) => p.type === 'NUMBER' && (values[p.key] === '' || values[p.key] === undefined));
+}
+
+/** "Length", "Length and Width", "Length, Width and Height". */
+const listed = (names: string[]) =>
+  names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 /**
  * Dimensions and options in, a price break table out.
@@ -124,13 +139,16 @@ export function TemplateConfigurator({
     return [...set].sort((a, b) => a - b).slice(0, 12);
   }, [quantity]);
 
+  const missing = missingNumbers(template.parameters, parameters);
+  const toFill = missing.length ? `Fill in ${listed(missing.map((p) => p.label))} to see the price.` : null;
+
   const { data, isLoading, error } = usePriceBreaks(
     template.id,
     { parameters, quantities, toolingAlreadyOwned, currency, ...(editing?.dielineId ? { dielineId: editing.dielineId } : {}), ...(operations ? { operations } : {}) },
-    true,
+    !toFill,
   );
 
-  const chosen = data?.breaks.find((row) => row.quantity === quantity) ?? null;
+  const chosen = toFill ? null : data?.breaks.find((row) => row.quantity === quantity) ?? null;
 
   const setParameter = (key: string, value: ParameterValue) =>
     setParameters((prev) => ({ ...prev, [key]: value }));
@@ -199,7 +217,10 @@ export function TemplateConfigurator({
                     min={parameter.min}
                     max={parameter.max}
                     onChange={(event) =>
-                      setParameter(parameter.key, event.target.valueAsNumber || 0)
+                      setParameter(
+                        parameter.key,
+                        Number.isNaN(event.target.valueAsNumber) ? '' : event.target.valueAsNumber,
+                      )
                     }
                     className="h-10 w-full rounded-xl border border-border-control bg-surface px-2.5 text-sm text-ink tabular-nums focus:border-brand-ring focus:ring-1 focus:ring-brand-ring focus:outline-hidden"
                   />
@@ -309,7 +330,12 @@ export function TemplateConfigurator({
 
         {/* Price breaks */}
         <div className="space-y-3 p-5">
-          {error ? (
+          {toFill ? (
+            <div role="status" className="rounded-xl border border-border bg-surface-muted/40 px-4 py-3">
+              <p className="text-sm font-semibold text-ink">No price yet</p>
+              <p className="mt-0.5 text-xs text-ink-muted">{toFill}</p>
+            </div>
+          ) : error ? (
             /* A custom shape that does not fit any sheet lands here. The engine
                explains exactly which blank and which stock, so show that
                sentence rather than a generic failure. */
@@ -440,7 +466,7 @@ export function TemplateConfigurator({
               </span>
             </>
           ) : (
-            <span className="text-ink-subtle">{data?.missingPrices?.length ? 'No price yet' : 'Choose a quantity'}</span>
+            <span className="text-ink-subtle">{toFill || data?.missingPrices?.length ? 'No price yet' : 'Choose a quantity'}</span>
           )}
         </div>
 

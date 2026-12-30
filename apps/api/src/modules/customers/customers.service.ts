@@ -83,6 +83,7 @@ export async function ownedTooling(
 export function customerQuoteStatus(quote: {
   status: string;
   acceptedAt?: Date | string | null;
+  acceptanceExpiresAt?: Date | string | null;
   supersededAt?: Date | string | null;
 }): string {
   if (quote.supersededAt) return 'REPLACED';

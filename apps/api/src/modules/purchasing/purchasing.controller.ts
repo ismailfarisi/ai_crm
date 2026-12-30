@@ -292,6 +292,20 @@ export class PurchasingController {
     return this.purchasing.sendToSupplier(user.organizationId, id);
   }
 
+  @Post('purchase-orders/:id/mark-ordered')
+  @RequirePermissions(PERMISSIONS.PURCHASE_ORDER_UPDATE)
+  @ApiOperation({
+    summary: 'Mark an approved order as placed with the supplier, without emailing it',
+    description:
+      'For an order placed by phone, WhatsApp or in person. Moves it to SENT, as emailing it does.',
+  })
+  async markOrdered(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<PurchaseOrder> {
+    return this.lifecycle.markSent(user.organizationId, id);
+  }
+
   @Post('purchase-orders/:id/close-short')
   @RequirePermissions(PERMISSIONS.PURCHASE_ORDER_UPDATE)
   @ApiOperation({

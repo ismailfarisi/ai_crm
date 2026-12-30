@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Copy, GitBranch, Link2, PackageCheck, Send, UserCheck } from 'lucide-react';
@@ -49,6 +49,8 @@ interface QuoteCustomerPanelProps {
   onDialogChange: (dialog: CustomerDialog) => void;
   /** On a phone, Send lives in the bottom bar under the thumb instead. */
   hideSendButton?: boolean;
+  /** When the acceptance link that went out stops working; null before anything was sent. */
+  sentExpiresAt?: string | null;
   /** An acceptance link went out (emailed or copied); passes when it expires. */
   onSent?: (expiresAt: string) => void;
 }
@@ -77,6 +79,7 @@ export function QuoteCustomerPanel({
   dialog,
   onDialogChange,
   hideSendButton = false,
+  sentExpiresAt = null,
   onSent,
 }: QuoteCustomerPanelProps) {
   const router = useRouter();
@@ -84,6 +87,7 @@ export function QuoteCustomerPanel({
   const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
   const [busy, setBusy] = useState<'link' | 'send' | 'revise' | 'accept' | 'order' | null>(null);
   const [acceptName, setAcceptName] = useState('');
+  const [openedAt] = useState(() => Date.now());
   const approved = status === 'APPROVED';
   const { data: orderResult, refetch: refetchOrder } = useQuoteSalesOrder(
     quoteId,
@@ -207,9 +211,9 @@ export function QuoteCustomerPanel({
     </>
   ) : null;
 
-  const state = order
+  const state: { tone: 'success' | 'warning'; title: string; body: ReactNode } = order
     ? {
-        tone: 'success' as const,
+        tone: 'success',
         title: 'Order raised',
         body: (
           <>
@@ -220,7 +224,7 @@ export function QuoteCustomerPanel({
       }
     : acceptedAt
       ? {
-          tone: 'warning' as const,
+          tone: 'warning',
           title: orderRetryAt && approved ? 'Accepted · Order pending' : 'Accepted',
           body: orderRetryAt && approved ? (
             <>{acceptedLine} The system will retry automatically. You can also raise the order here.</>
@@ -229,7 +233,7 @@ export function QuoteCustomerPanel({
           ),
         }
       : {
-          tone: 'success' as const,
+          tone: 'success',
           title: 'Approved',
           body: (
             <>
@@ -238,6 +242,19 @@ export function QuoteCustomerPanel({
             </>
           ),
         };
+  const linkExpired = Boolean(sentExpiresAt) && new Date(sentExpiresAt!).getTime() < openedAt;
+  if (awaitingCustomer && sentExpiresAt) {
+    state.tone = linkExpired ? 'warning' : 'success';
+    state.title = linkExpired ? 'Sent, but the link has expired' : 'Sent';
+    state.body = (
+      <>
+        {version > 1 ? `Version ${version}. ` : ''}
+        {linkExpired
+          ? `The customer's link stopped working on ${formatDate(sentExpiresAt)}. Send it again for a new one.`
+          : `The customer's link works until ${formatDate(sentExpiresAt)}. Their acceptance raises the sales order.`}
+      </>
+    );
+  }
   const StateIcon = state.tone === 'warning' ? AlertTriangle : CheckCircle2;
 
   return (
@@ -272,14 +289,14 @@ export function QuoteCustomerPanel({
               {!hideSendButton && (
                 <Button
                   type="button"
-                  variant="primary"
+                  variant={sentExpiresAt && !linkExpired ? 'outline' : 'primary'}
                   loading={busy === 'send'}
                   disabled={busy !== null || hasUnsavedChanges}
                   onClick={() => onDialogChange('send')}
                   aria-describedby={hasUnsavedChanges ? 'quote-send-blocker' : undefined}
                 >
                   <Send className="size-4" aria-hidden />
-                  Send to customer
+                  {sentExpiresAt ? 'Send again' : 'Send to customer'}
                 </Button>
               )}
               {/* Still here for anyone who would rather send it their own way. */}
@@ -291,7 +308,7 @@ export function QuoteCustomerPanel({
                 onClick={createLink}
               >
                 <Link2 className="size-4" aria-hidden />
-                {link ? 'New link' : 'Copy link'}
+                {link || sentExpiresAt ? 'New link' : 'Copy link'}
               </Button>
               <SendOnWhatsAppButton
                 what={summary.quoteNumber || 'this quote'}
@@ -301,6 +318,7 @@ export function QuoteCustomerPanel({
                   const result = await api.quoteAcceptance.sendOnWhatsApp(quoteId, { to, openChat });
                   if (result.url && result.expiresAt) {
                     setLink({ url: result.url, expiresAt: result.expiresAt });
+                    onSent?.(result.expiresAt);
                     router.refresh();
                   }
                   return result;

@@ -2450,9 +2450,11 @@ API restart mid-download or a provider outage stays failed.
   from a catalog product. Starting production refuses an order with no such
   line, so for one-off work the card's "Start the job" says to skip to the
   delivery, and the refusal explains why.
-- **The old header buttons stay** on the sales order (Start production, Plan
-  production, Mark fulfilled, Raise invoice, Cancel), now all outlined; the
-  amber button is the one in the next-step card.
+- **The old header buttons stay** on the sales order (Plan production, Mark
+  fulfilled, Raise invoice, Cancel), all outlined; the amber button is the one
+  in the next-step card, and is not repeated in the header. Start production
+  plans the work orders itself, so Plan production shows once the job has
+  started, or on an open order for somebody who may plan but not start.
 - **Menu search matches page names and short hints only**, not records. It
   covers settings pages and custom objects the user can open.
 
@@ -2592,6 +2594,23 @@ hours) worked out, and added operations, which are counted on top of either.
   anybody else keeps what was on it.
 - **A quick-costed line still gets no work order**, so its operations go no
   further than the quote. That was so before.
+
+### Quick ease-of-use fixes — by design
+
+- **Someone who may approve a quote approves their own draft in one step.** The
+  editor still saves it, submits it and then approves it, so the approval is on
+  record and the server re-costs it and applies the margin rules as before.
+  Someone who may not sign off a quote below the floor keeps "Submit for
+  approval" on one. If saving changes the figures, they are shown again before
+  anything is approved.
+- **"Sent" is a reading, not a stored status.** An approved quote with an
+  acceptance link reads as sent, whether the link was emailed or copied. In the
+  database it is still `APPROVED`.
+- **"Mark as ordered" is the `SENT` status without the email.** An order placed
+  by phone or WhatsApp reads "Ordered", the same as one that was emailed. The
+  Activity shows which it was. It cannot be emailed from the app afterwards.
+- **An order can still be closed with work open or no cost on it.** The page
+  warns, and does not refuse: some jobs never have their time booked.
 
 ## Quote details and traded goods on a quote
 
