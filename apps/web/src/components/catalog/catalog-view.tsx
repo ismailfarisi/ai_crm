@@ -38,7 +38,7 @@ import {
   useWorkCenters,
 } from '@/hooks/use-catalog-admin';
 import { useOrganization } from '@/hooks/use-organization';
-import { cn, formatMoney } from '@/lib/utils';
+import { cn, formatMoney, formatUnitPrice } from '@/lib/utils';
 import { Can } from '@/components/auth/can';
 import { useCan } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
@@ -77,8 +77,11 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Package }> = [
 const UOM_LABELS: Record<string, string> = {
   SHEET: 'Sheet',
   METRE: 'Metre',
+  M2: 'Square metre',
+  M3: 'Cubic metre',
   KG: 'Kilogram',
   EACH: 'Each',
+  AMOUNT: 'Amount paid',
 };
 
 function percent(fraction: number): string {
@@ -200,7 +203,7 @@ export function CatalogView() {
         accessorKey: 'listPrice',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Price" />,
         cell: ({ row }) => (
-          <span className="tabular-nums text-ink">{formatMoney(row.original.listPrice, currency)}</span>
+          <span className="tabular-nums text-ink">{formatUnitPrice(row.original.listPrice, currency)}</span>
         ),
       },
       {

@@ -5,7 +5,7 @@ import type { MaterialUom } from '../costing/types';
  * Mirrors `MaterialUom` rather than re-listing it: a schema that drifts from
  * the type it validates is worse than no schema, because it type-checks.
  */
-export const MATERIAL_UOMS = ['SHEET', 'METRE', 'KG', 'EACH'] as const satisfies readonly MaterialUom[];
+export const MATERIAL_UOMS = ['SHEET', 'METRE', 'M2', 'M3', 'KG', 'EACH', 'AMOUNT'] as const satisfies readonly MaterialUom[];
 
 const optionalText = (max: number) =>
   z

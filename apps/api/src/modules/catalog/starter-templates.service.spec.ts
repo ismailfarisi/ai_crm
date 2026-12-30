@@ -85,6 +85,16 @@ describe('StarterTemplatesService', () => {
     expect(result.shopOverheadPct).toBe(0.12);
   });
 
+  it('gives goods resold as bought a rate of their own, whichever starter comes first', async () => {
+    const trading = await service.install(tenantId, 'bought-in-item', userId);
+    expect(trading.shopOverheadPct).toBe(0.05);
+    await service.install(tenantId, 'rsc-carton', userId);
+    expect(policies.rows.at(-1)).toMatchObject({
+      defaultOverheadPct: 0.12,
+      tradeOverheadPct: 0.05,
+    });
+  });
+
   it('leaves a shop rate someone set alone, 0% included', async () => {
     policies.rows.push({
       tenantId,

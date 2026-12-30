@@ -4,6 +4,7 @@ import {
   createProductTemplateSchema,
   DEFAULT_COSTING_POLICY,
   findStarterTemplate,
+  isTradingTemplate,
   previewStarterTemplate,
   STARTER_TEMPLATES,
   type StarterInstallResultDto,
@@ -163,11 +164,10 @@ export class StarterTemplatesService {
         created.tooling++;
       }
 
-      const shopOverheadPct = await this.shopOverhead(
-        manager,
-        tenantId,
-        starter.template.pricing.overheadPct ?? 0,
-      );
+      const starterPct = starter.template.pricing.overheadPct ?? 0;
+      const shopOverheadPct = isTradingTemplate(starter.key)
+        ? await this.tradeOverhead(manager, tenantId, starterPct)
+        : await this.shopOverhead(manager, tenantId, starterPct);
       const template = await this.saveTemplate(
         manager,
         tenantId,
@@ -208,6 +208,27 @@ export class StarterTemplatesService {
     policy.defaultOverheadSource = 'STARTER';
     policy.defaultOverheadSetAt = new Date();
     policy.defaultOverheadBasis = null;
+    await repo.save(policy);
+    return starterPct;
+  }
+
+  /**
+   * Goods resold as bought carry far less of the shop's running costs than
+   * goods it makes, so the trading starter's own rate becomes the shop's rate
+   * for those, unless one is already set. The rate for made goods is left for
+   * a starter that makes something.
+   */
+  private async tradeOverhead(
+    manager: EntityManager,
+    tenantId: string,
+    starterPct: number,
+  ): Promise<number> {
+    const repo = manager.getRepository(CostingPolicy);
+    const policy =
+      (await repo.findOne({ where: { tenantId } })) ??
+      repo.create({ tenantId, ...DEFAULT_COSTING_POLICY });
+    if (policy.tradeOverheadPct != null) return Number(policy.tradeOverheadPct);
+    policy.tradeOverheadPct = starterPct;
     await repo.save(policy);
     return starterPct;
   }

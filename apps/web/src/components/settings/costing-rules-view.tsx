@@ -9,13 +9,15 @@ import { Input, Select } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/primitives';
 
 /** Shown as whole percentages; the API stores fractions for margins and the alert. */
-const pct = (fraction: number | undefined) =>
+const pct = (fraction: number | null | undefined) =>
   fraction == null ? '' : String(Math.round(fraction * 1000) / 10);
 
 interface Draft {
   minMargin?: string;
   maxDiscount?: string;
   overBudget?: string;
+  tradeMargin?: string;
+  tradeOverhead?: string;
   requireKnownCost?: boolean;
   enforce?: boolean;
   billingPreset?: BillingPresetKey;
@@ -30,6 +32,7 @@ export function CostingRulesView() {
   const { policy, isLoading } = useCostingPolicy();
   const save = useUpdateCostingPolicy();
   const canEdit = useCan({ permission: PERMISSIONS.CATALOG_MANAGE });
+  const canSeeCost = useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST });
   // Edits sit on top of the saved policy, so the form shows saved values until touched.
   const [draft, setDraft] = useState<Draft>({});
   const edit =
@@ -39,6 +42,8 @@ export function CostingRulesView() {
   const minMargin = draft.minMargin ?? pct(policy?.minMarginPct);
   const maxDiscount = draft.maxDiscount ?? (policy ? String(policy.maxDiscountPct) : '');
   const overBudget = draft.overBudget ?? pct(policy?.overBudgetAlertPct);
+  const tradeMargin = draft.tradeMargin ?? pct(policy?.tradeMarginPct);
+  const tradeOverhead = draft.tradeOverhead ?? pct(policy?.tradeOverheadPct);
   const requireKnownCost = draft.requireKnownCost ?? policy?.requireKnownCost ?? false;
   const enforce = draft.enforce ?? policy?.enforce ?? false;
   const setMinMargin = edit('minMargin');
@@ -56,6 +61,11 @@ export function CostingRulesView() {
   const maxDiscountN = Number(maxDiscount);
   const maxDiscountBad = maxDiscount === '' || !(maxDiscountN >= 0 && maxDiscountN <= 100);
 
+  // Blank is allowed: traded goods then follow the rules for everything else.
+  const tradeMarginBad = tradeMargin !== '' && !(Number(tradeMargin) >= 0 && Number(tradeMargin) < 100);
+  const tradeOverheadBad = tradeOverhead !== '' && !(Number(tradeOverhead) >= 0 && Number(tradeOverhead) <= 100);
+  const orNone = (value: string) => (value === '' ? null : Number(value) / 100);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -69,7 +79,7 @@ export function CostingRulesView() {
           className="max-w-2xl space-y-6"
           onSubmit={(event) => {
             event.preventDefault();
-            if (overBudgetBad || minMarginBad || maxDiscountBad) return;
+            if (overBudgetBad || minMarginBad || maxDiscountBad || tradeMarginBad || tradeOverheadBad) return;
             save.mutate({
               minMarginPct: minMarginN / 100,
               maxDiscountPct: maxDiscountN,
@@ -77,6 +87,9 @@ export function CostingRulesView() {
               enforce,
               overBudgetAlertPct: overBudgetN / 100,
               defaultBillingPreset: billingPreset,
+              // Sent only when touched: they need permission to see costs.
+              ...(draft.tradeMargin === undefined ? {} : { tradeMarginPct: orNone(tradeMargin) }),
+              ...(draft.tradeOverhead === undefined ? {} : { tradeOverheadPct: orNone(tradeOverhead) }),
             });
           }}
         >
@@ -139,6 +152,40 @@ export function CostingRulesView() {
               </span>
             </label>
           </section>
+
+          {canSeeCost && (
+            <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-2xs">
+              <h2 className="text-base font-semibold text-ink">Goods you buy and resell</h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  label="Margin (%)"
+                  type="number"
+                  min={0}
+                  max={99.9}
+                  step="0.1"
+                  disabled={!canEdit}
+                  value={tradeMargin}
+                  placeholder="Not set"
+                  error={tradeMarginBad ? 'Between 0 and 99.9' : undefined}
+                  hint="What a new traded line, the trading template and the product list aim for. Not set: a new line starts at your lowest margin."
+                  onChange={(e) => edit('tradeMargin')(e.target.value)}
+                />
+                <Input
+                  label="Overhead (%)"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.1"
+                  disabled={!canEdit}
+                  value={tradeOverhead}
+                  placeholder={pct(policy.defaultOverheadPct)}
+                  error={tradeOverheadBad ? 'Between 0 and 100' : undefined}
+                  hint="Rent, power and office costs added to what you pay the supplier. Not set: your shop overhead rate."
+                  onChange={(e) => edit('tradeOverhead')(e.target.value)}
+                />
+              </div>
+            </section>
+          )}
 
           <section className="space-y-4 rounded-2xl border border-border bg-surface p-4 shadow-2xs">
             <h2 className="text-base font-semibold text-ink">Billing</h2>

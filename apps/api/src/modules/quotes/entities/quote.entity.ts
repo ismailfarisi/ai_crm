@@ -39,7 +39,12 @@ export class Quote {
   @Column({ name: 'last_sent_at', type: 'timestamptz', nullable: true })
   lastSentAt?: Date | null;
 
-  @Column({ name: "ai_corrections", type: "jsonb", nullable: true, select: false })
+  @Column({
+    name: 'ai_corrections',
+    type: 'jsonb',
+    nullable: true,
+    select: false,
+  })
   aiCorrections?: unknown;
 
   @PrimaryGeneratedColumn('uuid')
@@ -99,6 +104,10 @@ export class Quote {
     default: 'immediate',
   })
   paymentTerms: string;
+
+  /** How long the goods take, as the customer reads it. */
+  @Column({ name: 'lead_time', type: 'varchar', length: 120, nullable: true })
+  leadTime: string | null;
 
   @Column({ type: 'char', length: 3, default: 'USD' })
   currency: string;
@@ -227,13 +236,22 @@ export class Quote {
   proofRequired: boolean | null;
 
   /** The customer's last word short of accepting. Cleared when the link is sent again. */
-  @Column({ name: 'customer_response', type: 'varchar', length: 30, nullable: true })
+  @Column({
+    name: 'customer_response',
+    type: 'varchar',
+    length: 30,
+    nullable: true,
+  })
   customerResponse: 'DECLINED' | 'CHANGES_REQUESTED' | null;
 
   @Column({ name: 'customer_response_note', type: 'text', nullable: true })
   customerResponseNote: string | null;
 
-  @Column({ name: 'customer_responded_at', type: 'timestamptz', nullable: true })
+  @Column({
+    name: 'customer_responded_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
   customerRespondedAt: Date | null;
 
   @Column({

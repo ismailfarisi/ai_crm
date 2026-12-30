@@ -698,6 +698,7 @@ export class QuoteAcceptanceService {
       currency: quote.currency,
       validUntil: quote.validUntil ? quote.validUntil.toISOString() : null,
       paymentTerms: quote.paymentTerms,
+      leadTime: quote.leadTime ?? null,
       // The quote's own terms, else the shop's playbook terms once set.
       termsAndConditions:
         quote.termsAndConditions?.trim() ||

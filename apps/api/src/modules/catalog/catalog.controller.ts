@@ -411,6 +411,8 @@ export class CatalogController {
     // shop-wide rate follows the same rule.
     const touchesOverhead =
       dto.defaultOverheadPct !== undefined ||
+      dto.tradeOverheadPct !== undefined ||
+      dto.tradeMarginPct !== undefined ||
       dto.overheadSuggestionHidden !== undefined;
     if (touchesOverhead && !canSeeCost(user)) {
       throw new ForbiddenException(

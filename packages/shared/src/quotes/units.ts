@@ -54,3 +54,35 @@ export const UNIT_SUGGESTIONS: readonly string[] = UNIT_GROUPS.flatMap(
 
 /** What a line is quoted in when nothing says otherwise. */
 export const DEFAULT_UNIT = 'Units';
+
+/** The units above that a count changes: 1 roll, 6 rolls. The rest ("kg", "Thousand") read the same. */
+const COUNTED: Record<string, readonly [one: string, many: string]> = {
+  Units: ['Unit', 'Units'],
+  Items: ['Item', 'Items'],
+  Pieces: ['Piece', 'Pieces'],
+  Sets: ['Set', 'Sets'],
+  Pairs: ['Pair', 'Pairs'],
+  sheet: ['sheet', 'sheets'],
+  Box: ['Box', 'Boxes'],
+  Carton: ['Carton', 'Cartons'],
+  Pallet: ['Pallet', 'Pallets'],
+  Roll: ['Roll', 'Rolls'],
+  Reel: ['Reel', 'Reels'],
+  Drum: ['Drum', 'Drums'],
+  Bag: ['Bag', 'Bags'],
+  Packages: ['Package', 'Packages'],
+  Hours: ['Hour', 'Hours'],
+  Days: ['Day', 'Days'],
+  Weeks: ['Week', 'Weeks'],
+  Months: ['Month', 'Months'],
+  Services: ['Service', 'Services'],
+  Licenses: ['License', 'Licenses'],
+};
+
+/** "6 Rolls", "1 Roll", "2.5 kg": a bare 6 on a quote doesn't say what the customer gets. */
+export function quantityWithUnit(quantity: number, uom: string | null | undefined): string {
+  const unit = uom?.trim();
+  if (!unit) return String(quantity);
+  const counted = Object.hasOwn(COUNTED, unit) ? COUNTED[unit] : undefined;
+  return `${quantity} ${counted ? counted[quantity === 1 ? 0 : 1] : unit}`;
+}

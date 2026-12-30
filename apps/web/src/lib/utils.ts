@@ -29,6 +29,15 @@ export function formatMoney(
   }
 }
 
+/**
+ * A price for one piece: cents as usual, finer only where the price is. A tag
+ * at 0.045 must not read 0.05, or quantity × price is not the total beside it.
+ */
+export function formatUnitPrice(amount: number, currency: string | null | undefined): string {
+  const places = [2, 3, 4].find((n) => Math.abs(amount - Number(amount.toFixed(n))) < 1e-7) ?? 4;
+  return formatMoney(amount, currency, { decimals: places });
+}
+
 /** "24 Nov 2026": the one way a date is written across the app. */
 export function formatDate(value: string | Date | null | undefined): string {
   return formatDisplayDate(value);

@@ -98,7 +98,7 @@ describe('PackingSlipPdfService', () => {
         }),
         items: expect.arrayContaining([
           expect.objectContaining({
-            description: 'Corrugated Box (pcs)',
+            description: 'Corrugated Box',
             quantity: 50,
           }),
         ]),

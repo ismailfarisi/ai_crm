@@ -20,6 +20,7 @@ import {
   toArabicIndicDigits,
   UniversalDocumentData,
   formatDisplayDate,
+  quantityWithUnit,
 } from '@saas/shared';
 import { hasRtl, isolateLtr } from './pdf/bidi-text';
 import { installDocumentText } from './pdf/document-text';
@@ -1142,7 +1143,9 @@ export class DocumentPdfRendererService {
           const qtyWidth = t.showQuantity
             ? fit(
                 docData.items.map((item) =>
-                  item.quantity != null ? digits(String(item.quantity)) : '',
+                  item.quantity != null
+                    ? digits(quantityWithUnit(item.quantity, item.unit))
+                    : '',
                 ),
                 45,
               )
@@ -1339,7 +1342,7 @@ export class DocumentPdfRendererService {
                   case 'quantity':
                     cellText =
                       item.quantity != null
-                        ? digits(String(item.quantity))
+                        ? digits(quantityWithUnit(item.quantity, item.unit))
                         : '—';
                     break;
                   case 'unitPrice':
@@ -1661,6 +1664,9 @@ export class DocumentPdfRendererService {
           }
           y = doc.y + 4;
         };
+        if (docData.leadTime) {
+          writeLabelledParagraph('leadTime', docData.leadTime);
+        }
         if (terms) {
           writeLabelledParagraph('paymentTerms', terms);
         }

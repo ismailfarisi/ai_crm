@@ -48,7 +48,10 @@ const UOM_OPTIONS = [
   { value: 'EACH', label: 'Each' },
   { value: 'SHEET', label: 'Sheet' },
   { value: 'METRE', label: 'Metre' },
+  { value: 'M2', label: 'Square metre' },
+  { value: 'M3', label: 'Cubic metre' },
   { value: 'KG', label: 'Kilogram' },
+  { value: 'AMOUNT', label: 'Amount' },
 ];
 
 /** The API's list schema caps a page at 100; asking for more is a 400. */

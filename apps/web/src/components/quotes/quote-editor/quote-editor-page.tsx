@@ -51,7 +51,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/field';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
+import { cn, formatUnitPrice } from '@/lib/utils';
 
 import { QuoteStatusPipeline } from '../quote-status-pipeline';
 import { QuoteCorrections, correctionKey } from './quote-corrections';
@@ -74,6 +74,7 @@ import { lineMargin, linesWithoutCost, marginFloor as marginFloorOf, marginStatu
 import { thirtyDaysFromToday } from './format';
 import { useLiveRecost } from './use-live-recost';
 import { QuickCostDialog, type QuickCostResult } from './quick-cost-dialog';
+import { TradeDialog } from './trade-dialog';
 import { AttachmentsPanel } from '@/components/platform/attachments-panel';
 import { QuoteProofsPanel } from '@/components/quotes/quote-proofs-panel';
 import { QuoteDielinesCard } from '@/components/dielines/quote-dielines-card';
@@ -133,6 +134,18 @@ const showQuoteAddress = (id: string) => {
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
+const newProductLine = (): QuoteLineItem => ({
+  id: `line_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+  type: 'product',
+  description: '',
+  quantity: 1,
+  uom: DEFAULT_UNIT,
+  unitPrice: 0,
+  discount: 0,
+  taxRate: 0,
+  subtotal: 0,
+});
+
 export function QuoteEditorPage({
   quoteId,
   initialQuote,
@@ -184,6 +197,7 @@ export function QuoteEditorPage({
     // A new quote is good for thirty days, matching the default terms.
     validUntil: initialQuote?.validUntil || (quoteId ? null : thirtyDaysFromToday()),
     paymentTerms: initialQuote?.paymentTerms || 'immediate',
+    leadTime: initialQuote?.leadTime || null,
     // Empty until chosen: a new quote is in the organisation's own currency.
     currency: initialQuote?.currency || '',
   });
@@ -323,6 +337,7 @@ export function QuoteEditorPage({
                 customerEmail: q.customerEmail || null,
                 validUntil: q.validUntil || null,
                 paymentTerms: q.paymentTerms || 'immediate',
+                leadTime: q.leadTime || null,
                 // Empty falls back to the organisation's own currency below.
                 currency: q.currency || '',
               },
@@ -483,6 +498,29 @@ export function QuoteEditorPage({
   // The typed line whose quick costing is open.
   const [quickCostLineId, setQuickCostLineId] = useState<string | null>(null);
 
+  // Goods bought and resold: a new line, or the one being changed.
+  const [tradeLine, setTradeLine] = useState<QuoteLineItem | null>(null);
+  const openTrade = () =>
+    setTradeLine({
+      ...(items.find((item) => item.id === replacingLineId) ?? newProductLine()),
+    });
+  const openCosting = (lineId: string) => {
+    const line = items.find((item) => item.id === lineId);
+    if (line?.quickCost?.trade) setTradeLine(line);
+    else setQuickCostLineId(lineId);
+  };
+  const handleSaveTrade = (line: QuoteLineItem) => {
+    dropOffer(line.id);
+    recost.forget([line.id]);
+    if (items.some((item) => item.id === line.id)) {
+      setItems((prev) => prev.map((item) => (item.id === line.id ? line : item)));
+    } else {
+      handleAddLines([line]);
+    }
+    setReplacingLineId(null);
+    setTradeLine(null);
+  };
+
   // The template line whose size and options are open.
   const [resizingLineId, setResizingLineId] = useState<string | null>(null);
 
@@ -626,6 +664,7 @@ export function QuoteEditorPage({
     customerEmail: headerData.customerEmail,
     validUntil: headerData.validUntil,
     paymentTerms: headerData.paymentTerms,
+    leadTime: headerData.leadTime?.trim() || null,
     currency,
     items,
     subtotalAmount: totals.subtotalAmount,
@@ -1163,6 +1202,7 @@ export function QuoteEditorPage({
         data={{ ...headerData, currency }}
         onChange={handleHeaderChange}
         readOnly={isReadOnly}
+        longestLeadDays={Math.max(0, ...items.map((item) => Number(item.leadTimeDays) || 0))}
       />
 
       {!isReadOnly && headerData.customerId && check({ permission: PERMISSIONS.CUSTOMER_READ }) && (
@@ -1225,7 +1265,15 @@ export function QuoteEditorPage({
             setReplacingLineId(lineId);
             setIsAddLineOpen(true);
           }}
-          onQuickCost={canSeeCost ? setQuickCostLineId : undefined}
+          onQuickCost={canSeeCost ? openCosting : undefined}
+          onTrade={
+            canSeeCost
+              ? () => {
+                  setReplacingLineId(null);
+                  setTradeLine(newProductLine());
+                }
+              : undefined
+          }
           onChangeSize={setResizingLineId}
           catalogShortcut={shortcut}
         />
@@ -1426,7 +1474,7 @@ export function QuoteEditorPage({
                         <span className="block truncate text-ink">{item.description || `Line ${index + 1}`}</span>
                         <span className="text-xs tabular-nums text-ink-muted">
                           {Number(item.quantity || 0).toLocaleString('en-GB')} {item.uom} ×{' '}
-                          {formatCurrency(Number(item.unitPrice) || 0, currency)}
+                          {formatUnitPrice(Number(item.unitPrice) || 0, currency)}
                           {Number(item.discount) > 0 && ` · ${item.discount}% off`}
                         </span>
                       </span>
@@ -1519,6 +1567,16 @@ export function QuoteEditorPage({
         currency={currency}
         baseCurrency={baseCurrency}
         customerId={headerData.customerId}
+        onTrade={canSeeCost ? openTrade : undefined}
+        quoteLines={items}
+      />
+
+      <TradeDialog
+        line={tradeLine}
+        currency={currency}
+        baseCurrency={baseCurrency}
+        onClose={() => setTradeLine(null)}
+        onSave={handleSaveTrade}
       />
 
       <EditTemplateLine

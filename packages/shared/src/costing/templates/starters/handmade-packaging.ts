@@ -30,7 +30,7 @@ const perSquareMetre = (id: string, name: string, costPerUom: number, wastePct =
   id,
   sku: id.toUpperCase(),
   name: `${name} (per m²)`,
-  uom: 'EACH',
+  uom: 'M2',
   costPerUom,
   wastePct,
 });
@@ -46,7 +46,7 @@ const XLPE_FOAM: Material = {
   id: 'xlpe-foam-m3',
   sku: 'XLPE-FOAM-M3',
   name: 'XLPE foam (per m³)',
-  uom: 'EACH',
+  uom: 'M3',
   costPerUom: 3000,
   wastePct: 0.2,
 };

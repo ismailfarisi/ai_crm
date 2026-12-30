@@ -18,8 +18,7 @@ import {
   elapsedMinutes,
   isOnTheFloor,
   PERMISSIONS,
-  type WorkOrderOperationDto,
-} from '@saas/shared';
+  type WorkOrderOperationDto, uomWord } from '@saas/shared';
 import { api } from '@/lib/api/endpoints';
 import { useWorkOrder, useWorkOrderAction } from '@/hooks/use-work-orders';
 import { useBoardColumns } from '@/hooks/use-board-columns';
@@ -416,7 +415,7 @@ export function WorkOrderDrawer({ workOrderId, onClose }: WorkOrderDrawerProps) 
                             <div className="flex items-baseline justify-between gap-2">
                               <p className="font-medium text-ink">{m.materialName}</p>
                               <span className="font-mono text-ink-subtle">
-                                {netIssued} / {m.qtyPlanned} {m.uom.toLowerCase()}
+                                {netIssued} / {m.qtyPlanned} {uomWord(m.uom)}
                               </span>
                             </div>
                             <div className="mt-2 h-1.5 rounded-full bg-surface-sunk overflow-hidden">

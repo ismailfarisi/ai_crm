@@ -2,6 +2,7 @@ import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from '@/common/entities/base.entity';
 import type { OverheadRateBasis, QuotingPlaybook } from '@saas/shared';
 import { numericTransformer } from '../../finance/entities/finance-account.entity';
+import { nullableNumericTransformer } from './numeric.transformer';
 
 /**
  * One row per tenant holding the commercial floors on quoting.
@@ -94,6 +95,28 @@ export class CostingPolicy extends BaseEntity {
   /** The months, accounts and totals behind a rate taken from the books. */
   @Column({ name: 'default_overhead_basis', type: 'jsonb', nullable: true })
   defaultOverheadBasis: OverheadRateBasis | null;
+
+  /** Margin aimed for on goods bought and resold, 0-1. Null until the owner sets it. */
+  @Column({
+    name: 'trade_margin_pct',
+    type: 'numeric',
+    precision: 5,
+    scale: 4,
+    nullable: true,
+    transformer: nullableNumericTransformer,
+  })
+  tradeMarginPct: number | null;
+
+  /** Overhead on goods bought and resold, 0-1. Null: the shop-wide rate. */
+  @Column({
+    name: 'trade_overhead_pct',
+    type: 'numeric',
+    precision: 5,
+    scale: 4,
+    nullable: true,
+    transformer: nullableNumericTransformer,
+  })
+  tradeOverheadPct: number | null;
 
   /** The owner chose to ignore the suggestion from the books. */
   @Column({

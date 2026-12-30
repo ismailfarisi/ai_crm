@@ -16,7 +16,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/field';
 import { EmptyState, PageHeader } from '@/components/ui/primitives';
-import { cn, formatDate, formatMoney } from '@/lib/utils';
+import { cn, formatDate, formatMoney, formatUnitPrice } from '@/lib/utils';
 import { money, OrderStatusPill } from './orders-view';
 import { OrderDeliveries } from './order-deliveries';
 import { JobCostCard } from './job-cost-card';
@@ -462,7 +462,7 @@ export function OrderDetail({ id }: { id: string }) {
                     {line.qtyOrdered} {line.uom ?? ''}
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums text-ink-muted">{line.qtyFulfilled}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{money(line.unitPrice)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatUnitPrice(line.unitPrice, order.currency)}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{money(line.lineTotal)}</td>
                 </tr>
               ))}

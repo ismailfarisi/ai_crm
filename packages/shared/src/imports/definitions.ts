@@ -133,7 +133,7 @@ const productFields: ImportField[] = [
 const materialFields: ImportField[] = [
   { key: 'name', label: 'Name', required: true, aliases: ['material', 'material name', 'description'], example: 'Greyboard 2 mm' },
   { key: 'sku', label: 'SKU', aliases: ['code', 'item code', 'material code'], example: 'GB-2MM' },
-  { key: 'uom', label: 'Unit', type: 'enum', required: true, aliases: ['uom', 'unit of measure'], options: { sheet: 'SHEET', sheets: 'SHEET', metre: 'METRE', meter: 'METRE', m: 'METRE', metres: 'METRE', kg: 'KG', kilogram: 'KG', each: 'EACH', ea: 'EACH', pcs: 'EACH', piece: 'EACH' }, example: 'Sheet', hint: 'Sheet, Metre, KG or Each.' },
+  { key: 'uom', label: 'Unit', type: 'enum', required: true, aliases: ['uom', 'unit of measure'], options: { sheet: 'SHEET', sheets: 'SHEET', metre: 'METRE', meter: 'METRE', m: 'METRE', metres: 'METRE', kg: 'KG', kilogram: 'KG', each: 'EACH', ea: 'EACH', pcs: 'EACH', piece: 'EACH', m2: 'M2', 'm²': 'M2', sqm: 'M2', 'square metre': 'M2', m3: 'M3', 'm³': 'M3', cbm: 'M3', 'cubic metre': 'M3' }, example: 'Sheet', hint: 'Sheet, Metre, m², m³, KG or Each.' },
   { key: 'costPerUom', label: 'Cost per unit', type: 'number', required: true, aliases: ['cost', 'unit cost', 'price', 'cost per uom', 'cost per sheet'], example: '4.80' },
   { key: 'sheetWidthMm', label: 'Sheet width (mm)', type: 'number', aliases: ['width', 'width mm', 'sheet width'], example: '1000' },
   { key: 'sheetHeightMm', label: 'Sheet height (mm)', type: 'number', aliases: ['height', 'length', 'height mm', 'sheet height', 'sheet length'], example: '700' },

@@ -355,6 +355,8 @@ export const RSC_CARTON_TEMPLATE: ProductTemplate = {
 
   tooling: [
     { key: 'plate', label: 'Printing plate', toolingId: 'flexo-plate', condition: 'colours > 0' },
+    // Flexo prints one colour from each plate.
+    { key: 'plate_2', label: 'Second printing plate', toolingId: 'flexo-plate', condition: 'colours > 1' },
   ],
 
   pricing: { method: 'MARGIN', rate: 0.25, overheadPct: 0.12, minCharge: 400, roundUnitPriceTo: 0.01 },

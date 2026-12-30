@@ -4,7 +4,8 @@ import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
-import { createCatalogItemSchema, type CatalogItemDto } from '@saas/shared';
+import { createCatalogItemSchema, priceForMargin, type CatalogItemDto } from '@saas/shared';
+import { useCostingPolicy } from '@/hooks/use-catalog';
 import { useSaveCatalogItem } from '@/hooks/use-catalog-admin';
 import { ApiError } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
@@ -43,6 +44,8 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
     handleSubmit,
     reset,
     setError,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues, unknown, SubmitValues>({
     resolver: zodResolver(createCatalogItemSchema),
@@ -70,6 +73,11 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
         : EMPTY,
     );
   }, [open, item, reset]);
+
+  const { policy } = useCostingPolicy();
+  const margin = policy?.tradeMarginPct;
+  const cost = Number(watch('standardCost')) || 0;
+  const suggested = margin != null && cost > 0 ? priceForMargin(cost, margin) : null;
 
   const onSubmit = handleSubmit(async (values) => {
     try {
@@ -140,7 +148,7 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
           <Input
             label="List price"
             type="number"
-            step="0.01"
+            step="any"
             min="0"
             required
             error={errors.listPrice?.message}
@@ -149,13 +157,22 @@ export function CatalogItemFormDialog({ open, onClose, item }: CatalogItemFormDi
           <Input
             label="Standard cost"
             type="number"
-            step="0.01"
+            step="any"
             min="0"
             hint="What it costs you."
             error={errors.standardCost?.message}
             {...register('standardCost')}
           />
         </div>
+        {suggested !== null && Number(watch('listPrice')) !== suggested && (
+          <button
+            type="button"
+            onClick={() => setValue('listPrice', suggested, { shouldDirty: true })}
+            className="text-left text-sm text-brand underline-offset-2 hover:underline"
+          >
+            Bought to resell? Use {suggested}, which keeps your {Number(((margin ?? 0) * 100).toFixed(1))}% margin on traded goods.
+          </button>
+        )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Input

@@ -12,7 +12,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { PERMISSIONS, canTransition, type PurchaseOrderStatus } from '@saas/shared';
+import { PERMISSIONS, canTransition, type PurchaseOrderStatus, uomWord } from '@saas/shared';
 import {
   usePurchaseOrder,
   usePurchaseOrderAction,
@@ -222,7 +222,7 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
               <tr key={line.id} className="border-b border-line/50 last:border-0">
                 <td className="px-4 py-2 text-ink">{line.description}</td>
                 <td className="px-4 py-2 text-right tabular-nums text-ink-muted">
-                  {line.qtyOrdered} {line.uom.toLowerCase()}
+                  {line.qtyOrdered} {uomWord(line.uom)}
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums text-ink-muted">
                   {line.unitCost.toFixed(4)}
@@ -326,7 +326,7 @@ export function PurchaseOrderDetail({ id }: { id: string }) {
               <li key={line.id} className="flex items-baseline justify-between gap-3 px-3 py-2">
                 <span className="min-w-0 text-ink">{line.description}</span>
                 <span className="shrink-0 tabular-nums text-ink-muted">
-                  {line.outstanding} {line.uom.toLowerCase()} not received
+                  {line.outstanding} {uomWord(line.uom)} not received
                 </span>
               </li>
             ))}

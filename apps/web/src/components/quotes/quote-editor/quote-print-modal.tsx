@@ -83,6 +83,7 @@ export function QuotePrintModal({
             code: documentLineCode(it),
             description: it.description,
             quantity: qty,
+            unit: it.uom || undefined,
             unitPrice: price,
             discount: disc,
             taxRate: Number(it.taxRate) || 0,
@@ -96,6 +97,7 @@ export function QuotePrintModal({
         total: totals.totalAmount,
       },
       paymentTerms: headerData.paymentTerms,
+      leadTime: headerData.leadTime || undefined,
       notes: termsAndConditions ?? undefined,
     };
   }, [headerData, items, totals, termsAndConditions, status, issuedAt, effectiveOrgName, effectiveOrgAddress, orgProfile, currency]);

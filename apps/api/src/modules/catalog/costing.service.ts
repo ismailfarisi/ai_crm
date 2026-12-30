@@ -13,11 +13,14 @@ import {
   calculatePriceBreaks,
   costQuickLine,
   hasQuickCostInputs,
+  isTradedCosting,
+  isTradingTemplate,
   priceForMargin,
   QuickCostError,
   quickCostSnapshot,
   quickCostInputSchema,
   type QuickCostBreakdown,
+  type QuickCostInput,
   type QuickCostOptionsDto,
   type QuickCostPreviewDto,
   type QuickCostPreviewPayload,
@@ -613,6 +616,7 @@ export class CostingService {
               drawn,
               catalog,
             ),
+            await this.supplierRate(tenantId, quickCost),
           );
           noteMove(item, breakdown.totalCost);
           recosted.push({
@@ -718,6 +722,20 @@ export class CostingService {
     return this.currencyFactor(tenantId, null, currency);
   }
 
+  /** Null when the supplier's currency has no rate, which `costQuickLine` says plainly. */
+  private supplierRate(
+    tenantId: string,
+    quickCost: Pick<QuickCostInput, 'trade'>,
+  ): Promise<number | null> {
+    if (!quickCost.trade?.currency) return Promise.resolve(1);
+    return this.currencyFactor(tenantId, quickCost.trade.currency, null).catch(
+      (error: unknown) => {
+        if (error instanceof BadRequestException) return null;
+        throw error;
+      },
+    );
+  }
+
   /**
    * A hand-typed line with no quick costing. The cost is dropped rather than
    * kept, because an unverifiable number is worse than an admitted gap —
@@ -740,7 +758,7 @@ export class CostingService {
       throw new NotFoundException(`Product template ${templateId} not found`);
 
     const catalog = await this.loadCostingCatalog(tenantId);
-    const spec = this.toSpec(entity);
+    const spec = this.costedSpec(entity, catalog);
     const parameters = payload.parameters as Record<string, ExprValue>;
 
     const drawn = await this.dielinesById(tenantId, [payload.dielineId]);
@@ -827,7 +845,7 @@ export class CostingService {
   ): CostBreakdown {
     return this.guard(() =>
       costTemplate(
-        this.toSpec(entity),
+        this.costedSpec(entity, catalog),
         catalog,
         parameters as Record<string, ExprValue>,
         quantity,
@@ -958,6 +976,8 @@ export class CostingService {
         usualCostPer: row.usualCostPer ?? null,
       })),
       defaultOverheadPct,
+      tradeOverheadPct: policy.tradeOverheadPct ?? defaultOverheadPct,
+      tradeMarginPct: policy.tradeMarginPct ?? null,
       targetMarginPct: policy.minMarginPct,
       floorEnforced: policy.enforce,
     };
@@ -978,6 +998,9 @@ export class CostingService {
       this.quoteFactor(tenantId, dto.currency),
     ]);
     const drawn = await this.dielinesById(tenantId, [dto.quickCost.dielineId]);
+    const targetMarginPct = isTradedCosting(dto.quickCost)
+      ? (policy.tradeMarginPct ?? policy.minMarginPct)
+      : policy.minMarginPct;
     let breakdown: QuickCostBreakdown;
     try {
       breakdown = costQuickLine(
@@ -985,6 +1008,7 @@ export class CostingService {
         catalog,
         dto.quantity,
         this.quickDieline(dto.quickCost, dto.quantity, drawn, catalog),
+        await this.supplierRate(tenantId, dto.quickCost),
       );
     } catch (error) {
       if (error instanceof QuickCostError) {
@@ -1006,10 +1030,10 @@ export class CostingService {
         marginAmount === null
           ? null
           : Math.round((marginAmount / subtotal) * 10000) / 10000,
-      targetMarginPct: policy.minMarginPct,
+      targetMarginPct,
       suggestedUnitPrice: priceForMargin(
         breakdown.unitCost * factor,
-        policy.minMarginPct,
+        targetMarginPct,
         dto.discount,
       ),
     };
@@ -1120,7 +1144,9 @@ export class CostingService {
     return {
       id: `line_${Date.now()}_${index}`,
       type: 'product',
-      description: this.describe(entity, breakdown),
+      description:
+        (isTradingTemplate(entity.templateKey) && input.name) ||
+        this.describe(entity, breakdown),
       quantity: input.quantity,
       uom: 'Units',
       unitPrice: breakdown.price.unitPrice,
@@ -1159,6 +1185,25 @@ export class CostingService {
     return describeTemplateLine(entity, breakdown.parameters);
   }
 
+  /** The template as it is costed: goods resold as bought take the shop's rates for those. */
+  private costedSpec(
+    entity: ProductTemplate,
+    rates: Pick<TenantCostingCatalog, 'tradeMarginPct' | 'tradeOverheadPct'>,
+  ): TemplateSpec {
+    const spec = this.toSpec(entity);
+    if (!isTradingTemplate(entity.templateKey)) return spec;
+    return {
+      ...spec,
+      pricing: {
+        ...spec.pricing,
+        ...(rates.tradeMarginPct != null
+          ? { method: 'MARGIN', rate: rates.tradeMarginPct }
+          : {}),
+        overheadPct: spec.pricing.overheadPct ?? rates.tradeOverheadPct,
+      },
+    };
+  }
+
   private toSpec(entity: ProductTemplate): TemplateSpec {
     return {
       id: entity.id,
@@ -1195,6 +1240,8 @@ export class CostingService {
 
     return {
       shopOverheadPct: policy?.defaultOverheadPct ?? 0,
+      tradeMarginPct: policy?.tradeMarginPct ?? null,
+      tradeOverheadPct: policy?.tradeOverheadPct ?? null,
       materials: Object.fromEntries(
         materials.map((row): [string, MaterialSpec] => [
           row.id,
@@ -1274,8 +1321,12 @@ function ownedTooling(value: unknown): string[] {
     : [];
 }
 
-/** The catalog plus the shop-wide overhead rate templates fall back to. */
-export type TenantCostingCatalog = CostingCatalog & { shopOverheadPct: number };
+/** The catalog plus the shop-wide rates templates fall back to. */
+export type TenantCostingCatalog = CostingCatalog & {
+  shopOverheadPct: number;
+  tradeMarginPct: number | null;
+  tradeOverheadPct: number | null;
+};
 
 function toPolicySpec(row: CostingPolicy | null): CostingPolicySpec {
   if (!row) {
@@ -1296,6 +1347,8 @@ function toPolicySpec(row: CostingPolicy | null): CostingPolicySpec {
     enforce: row.enforce,
     overBudgetAlertPct: row.overBudgetAlertPct,
     defaultOverheadPct: row.defaultOverheadPct,
+    tradeMarginPct: row.tradeMarginPct ?? null,
+    tradeOverheadPct: row.tradeOverheadPct ?? null,
     defaultBillingPreset: row.defaultBillingPreset ?? 'full',
     defaultOverhead: {
       source: row.defaultOverheadSource,

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { QuoteHistoryResults } from '@saas/shared';
 import { apiFetch } from '@/lib/api/client';
-import { formatDate, formatMoney } from '@/lib/utils';
+import { formatDate, formatUnitPrice } from '@/lib/utils';
 
 const reasons = { sku: 'Exact SKU', phrase: 'Exact description', terms: 'Matching words', related: 'Related terms', semantic: 'Similar meaning' };
 
@@ -62,7 +62,7 @@ export function QuoteHistory({ excludeQuoteId, canUseAi }: { excludeQuoteId?: st
             <span className="text-xs text-ink-muted"> · Accepted {formatDate(m.acceptedAt)} · {reasons[m.reason]}</span>
             <p className="break-words">{m.description}{m.sku && ` · ${m.sku}`}</p>
             <p className="text-xs text-ink-muted">
-              Qty {m.quantity ?? '—'} {m.uom} · Unit price {m.unitPrice == null ? '—' : formatMoney(m.unitPrice, m.currency)}
+              Qty {m.quantity ?? '—'} {m.uom} · Unit price {m.unitPrice == null ? '—' : formatUnitPrice(m.unitPrice, m.currency)}
               {m.discount != null && m.discount > 0 && ` before ${m.discount}% discount`}
             </p>
           </div>

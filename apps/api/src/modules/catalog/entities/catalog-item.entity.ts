@@ -39,8 +39,8 @@ export class CatalogItem extends SoftDeletableEntity {
   @Column({
     name: 'list_price',
     type: 'numeric',
-    precision: 12,
-    scale: 2,
+    precision: 14,
+    scale: 4,
     default: 0,
     transformer: numericTransformer,
   })
