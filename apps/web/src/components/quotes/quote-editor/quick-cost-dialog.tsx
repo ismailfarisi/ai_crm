@@ -8,7 +8,8 @@ import {
   PERMISSIONS,
   hasQuickCostInputs,
   quickCostSnapshot,
-  type MaterialUom,
+  unitPriceStep,
+  uomWord,
   type OperationsCost,
   type QuickCostInput,
   type QuickCostPer,
@@ -23,22 +24,15 @@ import { useDebounced } from '@/hooks/use-catalog';
 import { useDielines } from '@/hooks/use-dielines';
 import { useCan } from '@/lib/session-context';
 import { api, queryKeys } from '@/lib/api/endpoints';
-import { cn } from '@/lib/utils';
+import { cn, formatUnitPrice } from '@/lib/utils';
 import { OperationsFields } from './operations-fields';
 import { isHalfTyped, lineOperations, operationsForm } from './operations-form';
 import { formatCurrency } from './quote-lines-table';
 
-const UOM_WORDS: Record<MaterialUom, { one: string; many: string }> = {
-  SHEET: { one: 'sheet', many: 'sheets' },
-  METRE: { one: 'metre', many: 'metres' },
-  KG: { one: 'kg', many: 'kg' },
-  EACH: { one: 'piece', many: 'pieces' },
-};
-const unitWord = (uom: MaterialUom, n: number) => (n === 1 ? UOM_WORDS[uom].one : UOM_WORDS[uom].many);
 const pct = (fraction: number) => `${(fraction * 100).toFixed(1).replace(/\.0$/, '')}%`;
 const num = (value: number) => Number(value.toFixed(3)).toString();
 
-const CONTROL =
+export const CONTROL =
   'h-9 rounded-lg border border-border bg-surface px-2.5 text-sm text-ink focus:border-ink focus:outline-none';
 
 interface MaterialRow { key: string; materialId: string; quantity: string }
@@ -137,11 +131,12 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
         .filter((b) => b.description.trim() && positive(b.amount))
         .map((b) => ({ description: b.description.trim(), amount: Number(b.amount), per: b.per })),
       ...(dielineId ? { dielineId } : {}),
+      ...(existing?.trade ? { trade: existing.trade } : {}),
       ...(operations ? { operations } : {}),
       overheadPct: Math.min(1, Math.max(0, (Number(overheadText) || 0) / 100)),
       costedForQuantity: quantity,
     };
-  }, [materials, hours, boughtIn, dielineId, operations, overheadText, quantity]);
+  }, [materials, hours, boughtIn, dielineId, existing, operations, overheadText, quantity]);
 
   const hasInputs = hasQuickCostInputs(input);
   // Asked of the server once the inputs sit still; nothing is costed here.
@@ -236,7 +231,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
                 <div className="space-y-0.5 text-xs text-ink-muted tabular-nums">
                   {breakdown.dieline.lines.map((l, i) => (
                     <p key={`${l.materialId}-${i}`}>
-                      {l.name}: {num(l.purchaseUnits)} {unitWord(l.uom, l.purchaseUnits)} × {money(l.unitCost)} = {money(l.cost)}
+                      {l.name}: {num(l.purchaseUnits)} {uomWord(l.uom, l.purchaseUnits)} × {money(l.unitCost)} = {money(l.cost)}
                     </p>
                   ))}
                   {breakdown.dieline.note.estimates.length > 0 && (
@@ -258,9 +253,9 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
                   removeLabel="Remove material"
                   explain={
                     costed && material
-                      ? `${num(costed.purchaseUnits)} ${unitWord(material.uom, costed.purchaseUnits)}${costed.wastePct ? ` with ${pct(costed.wastePct)} waste` : ''} × ${money(costed.unitCost)} = ${money(costed.cost)}`
+                      ? `${num(costed.purchaseUnits)} ${uomWord(material.uom, costed.purchaseUnits)}${costed.wastePct ? ` with ${pct(costed.wastePct)} waste` : ''} × ${money(costed.unitCost)} = ${money(costed.cost)}`
                       : material
-                        ? `${money(material.costPerUom)} per ${UOM_WORDS[material.uom].one}`
+                        ? `${money(material.costPerUom)} per ${uomWord(material.uom, 1)}`
                         : undefined
                   }
                 >
@@ -290,7 +285,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
                     }
                     className={cn(CONTROL, 'w-24 text-right tabular-nums')}
                   />
-                  <span className="w-14 text-xs text-ink-muted">{material ? UOM_WORDS[material.uom].many : ''}</span>
+                  <span className="w-14 text-xs text-ink-muted">{material ? uomWord(material.uom) : ''}</span>
                 </Row>
               );
             })}
@@ -461,6 +456,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
             unitPrice={Number(line.unitPrice) || 0}
             money={money}
             priceMoney={priceMoney}
+            currency={currency}
             onUsePrice={(price) => apply(price)}
           />
         </div>
@@ -478,6 +474,7 @@ function Summary({
   unitPrice,
   money,
   priceMoney,
+  currency,
   onUsePrice,
 }: {
   preview: QuickCostPreviewDto | null;
@@ -490,6 +487,7 @@ function Summary({
   money: (value: number) => string;
   /** Prices and margin, in the quote's. */
   priceMoney: (value: number) => string;
+  currency: string;
   onUsePrice: (price: number) => void;
 }) {
   if (!hasInputs) {
@@ -533,12 +531,12 @@ function Summary({
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-3">
           <SummaryRow
             label={`Price for ${pct(targetMarginPct)} margin`}
-            value={`${priceMoney(suggestedUnitPrice)} each`}
+            value={`${formatUnitPrice(suggestedUnitPrice, currency)} each`}
             explain={`The lowest price that keeps your ${target}${preview.subtotal > 0 ? ` after the line's discount` : ''}.`}
           />
-          {Math.abs(suggestedUnitPrice - unitPrice) >= 0.01 && (
+          {Math.abs(suggestedUnitPrice - unitPrice) >= unitPriceStep(suggestedUnitPrice) && (
             <Button variant="outline" size="sm" onClick={() => onUsePrice(suggestedUnitPrice)}>
-              Use {priceMoney(suggestedUnitPrice)}
+              Use {formatUnitPrice(suggestedUnitPrice, currency)}
             </Button>
           )}
         </div>
@@ -590,7 +588,7 @@ function Section({ title, hint, children }: { title: string; hint: string; child
   );
 }
 
-function Row({
+export function Row({
   children,
   explain,
   onRemove,
@@ -643,7 +641,7 @@ function PerSelect({
   );
 }
 
-function AddButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
+export function AddButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"

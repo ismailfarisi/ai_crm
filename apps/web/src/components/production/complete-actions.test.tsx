@@ -39,7 +39,7 @@ describe('completing a job with material not issued', () => {
         <CompleteButtons rows={rows} onComplete={onComplete} />
       </>,
     );
-    expect(screen.getByTestId('material-shortfall').textContent).toContain('Greyboard: 100 of 250 sheet issued (150 short)');
+    expect(screen.getByTestId('material-shortfall').textContent).toContain('Greyboard: 100 of 250 sheets issued (150 short)');
     fireEvent.click(screen.getByText('Issue the rest from stock and complete'));
     expect(onComplete).toHaveBeenLastCalledWith({ backflush: true });
     fireEvent.click(screen.getByText('Complete anyway'));
@@ -91,6 +91,6 @@ describe('completing a job with material not issued', () => {
           untimedOperations: ['Print'],
         },
       } as unknown as WorkOrderDto),
-    ).toBe('Issued from stock: 150 sheet Greyboard. Skipped: Hand wrap. No time recorded: Print');
+    ).toBe('Issued from stock: 150 sheets Greyboard. Skipped: Hand wrap. No time recorded: Print');
   });
 });

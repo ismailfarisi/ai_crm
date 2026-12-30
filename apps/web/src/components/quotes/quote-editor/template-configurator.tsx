@@ -3,11 +3,12 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Clock, Loader2, Plus, TriangleAlert } from 'lucide-react';
 import type { CustomerToolingDto, LineOperations, ProductTemplateDto, TemplateParameter } from '@saas/shared';
-import { missingPriceMessage, PERMISSIONS } from '@saas/shared';
+import { isTradingTemplate, missingPriceMessage, PERMISSIONS } from '@saas/shared';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/field';
 import { useCan } from '@/lib/session-context';
 import { usePriceBreaks } from '@/hooks/use-catalog';
-import { cn } from '@/lib/utils';
+import { cn, formatUnitPrice } from '@/lib/utils';
 import { formatCurrency } from './quote-lines-table';
 import { BlankPreview } from './blank-preview';
 import { OperationsFields } from './operations-fields';
@@ -16,6 +17,8 @@ import { isHalfTyped, lineOperations, operationsForm } from './operations-form';
 type ParameterValue = string | number | boolean;
 
 export interface ConfiguredLine {
+  /** Goods resold as bought: what the customer calls them. */
+  name?: string;
   quantity: number;
   parameters: Record<string, ParameterValue>;
   /** Tooling the customer already owns, left uncharged on this line. */
@@ -34,6 +37,8 @@ interface TemplateConfiguratorProps {
   onBack: () => void;
   onAdd: (input: ConfiguredLine) => void;
   isAdding?: boolean;
+  /** Another line on the quote already charges the delivery, so this one starts without. */
+  deliveryCharged?: boolean;
   /** Present when changing a line that is already on the quote. */
   editing?: ConfiguredLine & { dielineId?: string | null };
 }
@@ -75,6 +80,7 @@ export function TemplateConfigurator({
   onBack,
   onAdd,
   isAdding = false,
+  deliveryCharged = false,
   editing,
 }: TemplateConfiguratorProps) {
   const canSeeCost = useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST });
@@ -102,9 +108,12 @@ export function TemplateConfigurator({
     });
 
   const [parameters, setParameters] = useState<Record<string, ParameterValue>>(() =>
-    Object.fromEntries(template.parameters.map((p) => [p.key, editing?.parameters[p.key] ?? initialValue(p)])),
+    Object.fromEntries(template.parameters.map((p) => [p.key, editing?.parameters[p.key] ?? (p.key === 'delivery' && deliveryCharged ? false : initialValue(p))])),
   );
   const [quantity, setQuantity] = useState(editing?.quantity ?? 500);
+  // "Bought-in item" says nothing to a customer: goods resold are called what they are.
+  const asksName = isTradingTemplate(template.templateKey) && !editing;
+  const [name, setName] = useState('');
   const [work, setWork] = useState(() => operationsForm(editing?.operations));
   const operations = useMemo(() => lineOperations(work), [work]);
 
@@ -161,6 +170,15 @@ export function TemplateConfigurator({
       <div className="grid grid-cols-1 min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[1fr_1.1fr]">
         {/* Parameters */}
         <div className="space-y-4 border-border/30 p-5 lg:border-r">
+          {asksName && (
+            <Input
+              label="Product name"
+              value={name}
+              maxLength={300}
+              hint="Prints on the quote, the order and the packing slip."
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
           <div className="grid grid-cols-2 gap-3">
             {template.parameters.map((parameter) => (
               <label
@@ -213,6 +231,11 @@ export function TemplateConfigurator({
                   </span>
                 )}
 
+                {parameter.key === 'delivery' && deliveryCharged && (
+                  <span className="mt-1 block text-xs text-ink-muted">
+                    Another line on this quote already charges the delivery.
+                  </span>
+                )}
                 {parameter.help && (
                   <span className="mt-1 block text-xs text-ink-muted">{parameter.help}</span>
                 )}
@@ -352,7 +375,7 @@ export function TemplateConfigurator({
                           </button>
                         </td>
                         <td className="px-3 py-2 text-right text-ink">
-                          {formatCurrency(row.unitPrice, currency)}
+                          {formatUnitPrice(row.unitPrice, currency)}
                         </td>
                         <td className="px-3 py-2 text-right text-ink-muted">
                           {formatCurrency(row.totalPrice, currency)}
@@ -409,7 +432,7 @@ export function TemplateConfigurator({
           {chosen ? (
             <>
               <span className="font-semibold text-ink">
-                {formatCurrency(chosen.unitPrice, currency)}
+                {formatUnitPrice(chosen.unitPrice, currency)}
               </span>
               <span className="text-ink-subtle"> × {quantity.toLocaleString()} = </span>
               <span className="font-semibold text-ink">
@@ -425,8 +448,8 @@ export function TemplateConfigurator({
           type="button"
           variant="primary"
           loading={isAdding}
-          disabled={!chosen || Boolean(error) || (canSeeCost && isHalfTyped(work))}
-          onClick={() => onAdd({ quantity, parameters, toolingAlreadyOwned, ...(operations ? { operations } : {}) })}
+          disabled={!chosen || Boolean(error) || (asksName && !name.trim()) || (canSeeCost && isHalfTyped(work))}
+          onClick={() => onAdd({ ...(name.trim() ? { name: name.trim() } : {}), quantity, parameters, toolingAlreadyOwned, ...(operations ? { operations } : {}) })}
           className="shrink-0"
         >
           {editing ? null : <Plus className="size-4" aria-hidden />}

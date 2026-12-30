@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { getMetadataArgsStorage, Repository } from 'typeorm';
 import {
   buildDieline,
   dielineSpecFromCosting,
@@ -1217,6 +1217,52 @@ describe('CostingService', () => {
     });
   });
 
+  describe('goods bought and resold', () => {
+    const trade = (currency: string | null) => ({
+      materials: [],
+      hours: [],
+      boughtIn: [],
+      trade: { currency, unitPrice: 3.2, freight: 150 },
+      overheadPct: 0.05,
+      costedForQuantity: 500,
+    });
+    const preview = (currency: string | null) =>
+      service.previewQuickCost(tenantId, {
+        quickCost: trade(currency),
+        quantity: 500,
+        unitPrice: 0,
+        discount: 0,
+      });
+
+    it('aims for the margin set for them, and the lowest margin until there is one', async () => {
+      const policy = { tenantId, minMarginPct: 0.2, tradeMarginPct: null };
+      policies.findOne = jest.fn().mockResolvedValue(policy);
+      expect(await preview(null)).toMatchObject({
+        targetMarginPct: 0.2,
+        suggestedUnitPrice: 4.6,
+      });
+      policies.findOne = jest
+        .fn()
+        .mockResolvedValue({ ...policy, tradeMarginPct: 0.25 });
+      expect(await preview(null)).toMatchObject({
+        targetMarginPct: 0.25,
+        suggestedUnitPrice: 4.9,
+      });
+    });
+
+    it('reads a margin nobody has set as not set, never as 0%', () => {
+      const columns = getMetadataArgsStorage().filterColumns(CostingPolicy);
+      for (const name of ['tradeMarginPct', 'tradeOverheadPct']) {
+        const column = columns.find((c) => c.propertyName === name)!;
+        const { from } = column.options.transformer as {
+          from: (v: unknown) => unknown;
+        };
+        expect(from(null)).toBeNull();
+        expect(from('0.2500')).toBe(0.25);
+      }
+    });
+  });
+
   describe('tenant scoping', () => {
     it('scopes every catalog read to the caller tenant', async () => {
       await service.loadCostingCatalog(tenantId);
@@ -1477,6 +1523,46 @@ describe('CostingService', () => {
       unitPrice: 0.4,
       parameters: { supplier_unit_price, freight_per_order: 150 },
       cost: { unitCost: 0.02, totalCost: 8.12, source: 'COMPUTED' },
+    });
+
+    it('is called what the customer calls it, at the shop’s rates for traded goods', async () => {
+      const add = () =>
+        service.resolveLines(tenantId, {
+          lines: [
+            {
+              kind: 'TEMPLATE',
+              templateId: boughtId,
+              name: 'Glass jar, 250 ml',
+              quantity: 500,
+              parameters: { supplier_unit_price: 3.2 },
+              discount: 0,
+              toolingAlreadyOwned: [],
+            },
+          ],
+        });
+      const [own] = (await add()).lines;
+      expect(own.description).toBe('Glass jar, 250 ml');
+      const margin = (l: QuoteLineItem) =>
+        1 - l.cost!.totalCost / Number(l.subtotal);
+      expect(margin(own)).toBeCloseTo(0.25, 2);
+
+      policies.findOne = jest.fn().mockResolvedValue({
+        tenantId,
+        defaultOverheadPct: 0.12,
+        tradeMarginPct: 0.2,
+        tradeOverheadPct: 0.05,
+      });
+      templates.findOne = jest.fn().mockResolvedValue({
+        ...starter.template,
+        id: boughtId,
+        tenantId,
+        templateKey: 'bought-in-item',
+        pricing: { ...starter.template.pricing, overheadPct: null },
+      });
+      const [shop] = (await add()).lines;
+      expect(margin(shop)).toBeCloseTo(0.2, 2);
+      // 5%, not the 12% on goods the shop makes.
+      expect(shop.cost!.overheadCost).toBeCloseTo(own.cost!.overheadCost!, 2);
     });
 
     it('is not added to a quote, and says what is missing', async () => {

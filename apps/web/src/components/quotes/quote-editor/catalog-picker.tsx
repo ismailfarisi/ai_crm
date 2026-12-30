@@ -7,8 +7,7 @@ import { PERMISSIONS } from '@saas/shared';
 import { useCan } from '@/lib/session-context';
 import { useCatalogSearch } from '@/hooks/use-catalog';
 import { ModalShell } from '@/components/ui/modal-shell';
-import { cn } from '@/lib/utils';
-import { formatCurrency } from './quote-lines-table';
+import { cn, formatUnitPrice } from '@/lib/utils';
 
 export type PickerChoice =
   | { kind: 'CATALOG_ITEM'; item: CatalogItemDto }
@@ -228,11 +227,11 @@ export function CatalogPicker({ open, onClose, onChoose, currency = 'USD' }: Cat
                     ) : (
                       <span className="shrink-0 text-right">
                         <span className="block text-sm font-semibold tabular-nums text-ink">
-                          {formatCurrency(row.item.listPrice, currency)}
+                          {formatUnitPrice(row.item.listPrice, currency)}
                         </span>
                         {canSeeCost && row.item.standardCost > 0 && (
                           <span className="block text-xs tabular-nums text-ink-muted">
-                            cost {formatCurrency(row.item.standardCost, currency)}
+                            cost {formatUnitPrice(row.item.standardCost, currency)}
                           </span>
                         )}
                       </span>

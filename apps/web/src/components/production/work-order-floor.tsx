@@ -10,8 +10,7 @@ import {
   PERMISSIONS,
   type CostSplit,
   type WorkOrderMaterialDto,
-  type WorkOrderOperationDto,
-} from '@saas/shared';
+  type WorkOrderOperationDto, uomWord } from '@saas/shared';
 import { useWorkOrder, useWorkOrderAction } from '@/hooks/use-work-orders';
 import { useOrganization } from '@/hooks/use-organization';
 import { formatDate, formatMoney } from '@/lib/utils';
@@ -264,7 +263,7 @@ export function WorkOrderFloor({ id }: { id: string }) {
                     <p className="text-lg font-semibold text-ink">{m.materialName}</p>
                     <p className="text-base text-ink-muted">
                       <span className="font-mono tabular-nums text-ink">{onJob}</span> of {m.qtyPlanned}{' '}
-                      {m.uom.toLowerCase()} on the job
+                      {uomWord(m.uom)} on the job
                     </p>
                   </div>
                   {canExecute && onFloor && (
@@ -381,13 +380,13 @@ export function WorkOrderFloor({ id }: { id: string }) {
               }
             >
               {materialDialog?.mode === 'return' ? 'Return' : 'Issue'} {materialQty || ''}{' '}
-              {materialDialog?.material.uom.toLowerCase()}
+              {uomWord(materialDialog?.material.uom)}
             </Button>
           </>
         }
       >
         <Input
-          label={`Quantity (${materialDialog?.material.uom.toLowerCase() ?? ''})`}
+          label={`Quantity (${uomWord(materialDialog?.material.uom)})`}
           type="number"
           inputMode="decimal"
           min={0}

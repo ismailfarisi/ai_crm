@@ -7,6 +7,7 @@ import {
   type ExprValue,
 } from './expression';
 import { nestBlankOnSheet, rotationAllowedFor } from './nesting';
+import { isWholeUnit } from './types';
 import { costLineOperations, splitBudget, withAddedOperations, type LineOperations } from './operations';
 import type {
   CostBreakdown,
@@ -356,7 +357,7 @@ export function costTemplate(
       if (unpriced && !missingPrices.includes(unpriced.label)) missingPrices.push(unpriced.label);
       const total = (line.mode === 'PER_UNIT' ? per * quantity : per) * (1 + wastePct);
       // Discrete stock is bought whole; bulk stock is not.
-      purchaseUnits = material.uom === 'EACH' || material.uom === 'SHEET' ? Math.ceil(total) : total;
+      purchaseUnits = isWholeUnit(material.uom) ? Math.ceil(Math.round(total * 1e6) / 1e6) : total;
     }
 
     const lineCost = cost4(purchaseUnits * material.costPerUom);

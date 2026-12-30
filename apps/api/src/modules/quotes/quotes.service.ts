@@ -456,6 +456,7 @@ export class QuotesService {
       paymentTerms: payload.paymentTerms
         ? storedPaymentTerms(payload.paymentTerms)
         : defaults.paymentTerms || 'immediate',
+      leadTime: storedLeadTime(payload.leadTime),
       currency,
       prompt: payload.prompt || null,
       items,
@@ -715,6 +716,9 @@ export class QuotesService {
           quote.validUntil = payload.validUntil
             ? new Date(payload.validUntil)
             : null;
+        }
+        if (payload.leadTime !== undefined) {
+          quote.leadTime = storedLeadTime(payload.leadTime);
         }
         if (payload.paymentTerms !== undefined) {
           quote.paymentTerms = storedPaymentTerms(
@@ -1195,6 +1199,7 @@ export class QuotesService {
           // not until the date the old one ran out.
           validUntil,
           paymentTerms: original.paymentTerms,
+          leadTime: original.leadTime,
           currency: original.currency,
           prompt: original.prompt,
           items: original.items,
@@ -1418,6 +1423,7 @@ export class QuotesService {
         description: item.description || '',
         descriptionAr: item.descriptionAr || undefined,
         quantity: item.quantity != null ? Number(item.quantity) : undefined,
+        unit: item.uom || undefined,
         unitPrice: item.unitPrice != null ? Number(item.unitPrice) : undefined,
         discount: item.discount != null ? Number(item.discount) : undefined,
         taxRate: item.taxRate != null ? Number(item.taxRate) : undefined,
@@ -1436,6 +1442,7 @@ export class QuotesService {
       },
       notes: [quote.notes, terms].filter(Boolean).join('\n\n') || undefined,
       paymentTerms: quote.paymentTerms || undefined,
+      leadTime: quote.leadTime || undefined,
     };
 
     const config = template?.config ?? DEFAULT_DOCUMENT_TEMPLATE_CONFIG;
@@ -1588,12 +1595,19 @@ export function changesCommercialTerms(
       )) ||
     differs(payload.currency, quote.currency) ||
     differs(payload.paymentTerms, quote.paymentTerms) ||
+    (payload.leadTime !== undefined &&
+      storedLeadTime(payload.leadTime) !== (quote.leadTime ?? null)) ||
     (payload.validUntil !== undefined &&
       day(payload.validUntil) !== day(quote.validUntil)) ||
     differs(payload.termsAndConditions, quote.termsAndConditions) ||
     differs(payload.customerId, quote.customerId) ||
     differs(payload.customerName, quote.customerName)
   );
+}
+
+/** The lead time as it is kept: a line of text, or nothing. */
+function storedLeadTime(text: string | null | undefined): string | null {
+  return text?.trim().slice(0, 120).trim() || null;
 }
 
 function normaliseScheduleForCompare(

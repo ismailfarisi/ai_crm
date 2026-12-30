@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { AlertTriangle, BellRing, Boxes, Plus, Scale } from 'lucide-react';
-import { PERMISSIONS, needsReorder } from '@saas/shared';
+import { PERMISSIONS, needsReorder, uomWord } from '@saas/shared';
 import { useReorderSuggestions, useStock } from '@/hooks/use-inventory';
 import { useOrganization } from '@/hooks/use-organization';
 import { formatMoney } from '@/lib/utils';
@@ -57,7 +57,7 @@ export function StockView() {
         header: ({ column }) => <DataTableColumnHeader column={column} title="On hand" />,
         cell: ({ row }) => (
           <span className="tabular-nums text-ink">
-            {row.original.qtyOnHand} {row.original.uom.toLowerCase()}
+            {row.original.qtyOnHand} {uomWord(row.original.uom)}
           </span>
         ),
       },

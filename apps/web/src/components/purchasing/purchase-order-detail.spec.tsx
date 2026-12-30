@@ -95,7 +95,7 @@ describe('PurchaseOrderDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: /^close short$/i }));
 
     expect(mutate).not.toHaveBeenCalled();
-    expect(screen.getByText('200 sheet not received')).toBeInTheDocument();
+    expect(screen.getByText('200 sheets not received')).toBeInTheDocument();
     // A line received in full is not part of the decision.
     expect(screen.queryByText(/kg not received/)).not.toBeInTheDocument();
 

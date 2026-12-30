@@ -156,6 +156,10 @@ export interface QuickCostOptionsDto {
   defaultOverheadPct: number;
   /** The margin the suggested price aims for, 0-1: the shop's margin floor. */
   targetMarginPct: number;
+  /** For goods bought and resold: the overhead a new one starts with. */
+  tradeOverheadPct: number;
+  /** The margin set for them; null when nobody has, and `targetMarginPct` is used. */
+  tradeMarginPct: number | null;
   /** Whether the floor is switched on, so the editor can say "floor" or "target". */
   floorEnforced: boolean;
 }

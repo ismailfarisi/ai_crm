@@ -1,6 +1,8 @@
 import type { QuoteLineCostSnapshot } from '../quotes/types';
 import { costLineOperations, hasLineOperations, splitBudget, type LineOperations, type OperationsCost } from './operations';
-import type { CostingCatalog, DielineCostNote, MaterialUom } from './types';
+import { ceilToStep } from './engine';
+import { costTrade, type TradeCost, type TradeInput } from './trade';
+import { isWholeUnit, type CostingCatalog, type DielineCostNote, type MaterialUom } from './types';
 
 /**
  * Quick costing: what a hand-typed, one-off line costs, without building a
@@ -47,6 +49,8 @@ export interface QuickCostInput {
   boughtIn: QuickCostBoughtInInput[];
   /** A die line whose material is measured and added to what is entered here. */
   dielineId?: string | null;
+  /** Goods bought and resold: the supplier's price and what it takes to land them. */
+  trade?: TradeInput | null;
   /** A budget that replaces the hours above, and operations typed with their cost. */
   operations?: LineOperations | null;
   /** Burden on the direct cost, 0-1. */
@@ -108,6 +112,7 @@ export interface QuickCostBreakdown {
   dieline?: QuickCostDieline;
   hours: QuickCostHoursLine[];
   boughtIn: QuickCostBoughtInLine[];
+  trade?: TradeCost;
   operationsCost: OperationsCost;
   materialCost: number;
   machineCost: number;
@@ -137,8 +142,17 @@ const cost4 = (value: number): number => Math.round(value * 10000) / 10000;
 /** True when the costing names anything at all; an empty one has no cost to give. */
 export function hasQuickCostInputs(input: QuickCostInput | null | undefined): input is QuickCostInput {
   return Boolean(
-    input && (input.materials?.length || input.hours?.length || input.boughtIn?.length || input.dielineId || hasLineOperations(input.operations)),
+    input && (input.materials?.length || input.hours?.length || input.boughtIn?.length || input.dielineId || input.trade || hasLineOperations(input.operations)),
   );
+}
+
+/**
+ * True when the shop makes nothing on the line, only buys and resells it: the
+ * margin on traded goods is then the one to aim for.
+ */
+export function isTradedCosting(input: QuickCostInput): boolean {
+  if (input.materials?.length || input.hours?.length || input.dielineId) return false;
+  return Boolean(input.trade || input.boughtIn?.length);
 }
 
 /**
@@ -153,10 +167,15 @@ export function costQuickLine(
   catalog: Pick<CostingCatalog, 'materials' | 'workCenters'>,
   lineQuantity: number,
   dieline?: QuickCostDieline,
+  /** What one unit of the supplier's currency is worth in the books'; null when there is no rate. */
+  supplierRate: number | null = 1,
 ): QuickCostBreakdown {
   if (input.dielineId && !dieline?.note.used) {
     // Costing the rest without the box would give a cost that is too low.
     throw new QuickCostError(dieline?.note.problem ?? 'The die line this costing uses has been deleted');
+  }
+  if (input.trade && !supplierRate) {
+    throw new QuickCostError(`There is no exchange rate for ${input.trade.currency}. Add it under Finance → Currencies.`);
   }
   const quantity = lineQuantity > 0 ? lineQuantity : 1;
   const costedFor = Number(input.costedForQuantity) > 0 ? Number(input.costedForQuantity) : quantity;
@@ -167,9 +186,8 @@ export function costQuickLine(
     if (!material) throw new QuickCostError('A material in this costing has been removed from the catalog');
     const wastePct = material.wastePct ?? 0;
     const withWaste = row.quantity * scale * (1 + wastePct);
-    const whole = material.uom === 'SHEET' || material.uom === 'EACH';
     // Rounded to 6dp first, so 2 × 1.05 does not become 3 sheets on a float.
-    const purchaseUnits = whole ? Math.ceil(Math.round(withWaste * 1e6) / 1e6) : withWaste;
+    const purchaseUnits = isWholeUnit(material.uom) ? Math.ceil(Math.round(withWaste * 1e6) / 1e6) : withWaste;
     return {
       materialId: material.id,
       name: material.name,
@@ -226,7 +244,8 @@ export function costQuickLine(
       : splitBudget(operationsCost.budget, hoursMachine, hoursLabor);
   const machineCost = counted.machine;
   const laborCost = counted.labor + operationsCost.addedTotal;
-  const boughtInCost = boughtIn.reduce((sum, line) => sum + line.amount, 0);
+  const trade = input.trade ? costTrade(input.trade, quantity, supplierRate!) : undefined;
+  const boughtInCost = boughtIn.reduce((sum, line) => sum + line.amount, 0) + (trade?.total ?? 0);
   const directCost = materialCost + machineCost + laborCost + boughtInCost;
   if (!(directCost > 0)) {
     throw new QuickCostError('This costing adds up to nothing. Add a material, some hours or a bought-in item.');
@@ -240,6 +259,7 @@ export function costQuickLine(
     ...(measured ? { dieline: measured } : {}),
     hours,
     boughtIn,
+    ...(trade ? { trade } : {}),
     operationsCost,
     materialCost: money(materialCost),
     machineCost: money(machineCost),
@@ -257,7 +277,8 @@ export function costQuickLine(
 
 /**
  * The lowest unit price that keeps `targetMarginPct` of the line's untaxed
- * subtotal after its discount, rounded up to the cent. Null when the target
+ * subtotal after its discount, rounded up to the cent, or finer for a piece
+ * that costs a few cents: a tag at 0.045 is not 0.05. Null when the target
  * cannot be reached (100% or more) or the discount takes everything.
  */
 export function priceForMargin(
@@ -268,7 +289,13 @@ export function priceForMargin(
   const keep = 1 - targetMarginPct;
   const afterDiscount = 1 - Math.min(100, Math.max(0, discountPct)) / 100;
   if (!(keep > 0) || !(afterDiscount > 0)) return null;
-  return Math.ceil((unitCost / keep / afterDiscount) * 100 - 1e-9) / 100;
+  const price = unitCost / keep / afterDiscount;
+  return ceilToStep(price, unitPriceStep(price));
+}
+
+/** Prices are quoted to the cent; only a piece that sells for a few cents needs finer. */
+export function unitPriceStep(price: number): number {
+  return price < 0.5 ? 0.0001 : 0.01;
 }
 
 /** The cost a quick costing puts on its quote line. */

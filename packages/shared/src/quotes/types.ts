@@ -337,6 +337,8 @@ export interface CreateQuotePayload {
   customerEmail?: string | null;
   validUntil?: string | null;
   paymentTerms?: string;
+  /** How long the goods take, as the customer reads it. Null: nothing is printed. */
+  leadTime?: string | null;
   currency?: string;
   items?: QuoteLineItem[];
   subtotalAmount?: number;
@@ -559,6 +561,7 @@ export interface QuoteDto {
   createdBy: QuoteCreatedBy;
   validUntil?: string | null;
   paymentTerms: string;
+  leadTime?: string | null;
   currency: string;
   items: QuoteLineItem[];
   subtotalAmount: number;

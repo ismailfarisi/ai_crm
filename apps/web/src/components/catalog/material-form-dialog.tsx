@@ -132,7 +132,10 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
               { value: 'SHEET', label: 'Sheet' },
               { value: 'METRE', label: 'Metre' },
               { value: 'KG', label: 'Kilogram' },
+              { value: 'M2', label: 'Square metre, any part of it' },
+              { value: 'M3', label: 'Cubic metre, any part of it' },
               { value: 'EACH', label: 'Each' },
+              { value: 'AMOUNT', label: 'Amount paid, never stocked' },
             ]}
             {...register('uom')}
           />

@@ -27,7 +27,7 @@ import {
 import { Badge, PageHeader } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/button';
 import { useCan } from '@/lib/session-context';
-import { formatMoney, formatDate } from '@/lib/utils';
+import { formatMoney, formatDate, formatUnitPrice } from '@/lib/utils';
 import { invoiceNextStep } from '@/lib/next-step';
 import { NextStepCard } from '@/components/documents/next-step-card';
 import {
@@ -236,7 +236,7 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
                         {item.sku ? item.description : ''}
                       </td>
                       <td className="px-3 py-2.5 align-top text-end tabular-nums text-ink">
-                        {formatMoney(Number(item.unitPrice) || 0, currency)}
+                        {formatUnitPrice(Number(item.unitPrice) || 0, currency)}
                       </td>
                       <td className="px-3 py-2.5 align-top text-end tabular-nums text-ink">
                         {Number(item.quantity) || 0}

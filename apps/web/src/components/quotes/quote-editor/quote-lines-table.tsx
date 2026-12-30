@@ -1,8 +1,8 @@
 'use client';
 
-import { Calculator, FileText, Hash, Layers, Package, PackagePlus, Plus, Ruler, Trash2 } from 'lucide-react';
+import { Calculator, FileText, Hash, Layers, Package, PackagePlus, Plus, Ruler, Trash2, Truck } from 'lucide-react';
 import type { QuoteLineItem, QuoteLineItemType, SalesTaxPreviewDto } from '@saas/shared';
-import { DEFAULT_UNIT, UNIT_GROUPS, quoteLineSubtotal, salesTaxFor } from '@saas/shared';
+import { DEFAULT_UNIT, UNIT_GROUPS, quantityWithUnit, quoteLineSubtotal, salesTaxFor } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { lineMargin } from './margin-status';
@@ -31,6 +31,8 @@ export interface QuoteLinesTableProps {
   onFindInCatalog?: (lineId: string) => void;
   /** Opens the quick costing for a typed line. Only given with `quote:view_cost`. */
   onQuickCost?: (lineId: string) => void;
+  /** Opens the form for goods bought and resold. Only given with `quote:view_cost`. */
+  onTrade?: () => void;
   /** Opens the size and options of a line costed from a template. */
   onChangeSize?: (lineId: string) => void;
   /** The shortcut that opens the picker, shown on its button. */
@@ -157,6 +159,7 @@ export function QuoteLinesTable({
   onAddFromCatalog,
   onFindInCatalog,
   onQuickCost,
+  onTrade,
   onChangeSize,
   catalogShortcut,
   onRemoveLine,
@@ -236,6 +239,12 @@ export function QuoteLinesTable({
   // Typed in the books' currency, whatever the quote is in, so only the amount is shown.
   const operationsNote = (item: QuoteLineItem) =>
     describeOperations(item.operations ?? item.quickCost?.operations, (n) => n.toLocaleString('en-GB', { maximumFractionDigits: 2 }));
+
+  /** Said on the line too, since its quantity can drop after the form is closed. */
+  const belowMinimum = (item: QuoteLineItem): string | null => {
+    const minimum = Number(item.quickCost?.trade?.minimumOrder) || 0;
+    return minimum > (Number(item.quantity) || 0) ? `The supplier’s minimum is ${quantityWithUnit(minimum, item.uom)}` : null;
+  };
 
   let productCounter = 0;
 
@@ -454,8 +463,15 @@ export function QuoteLinesTable({
                           aria-label={`Line ${lineNo}: change how its cost is worked out`}
                         >
                           <Calculator className="size-3.5" aria-hidden />
-                          {item.cost ? 'Costed from materials and hours. Change' : 'Costing needs checking'}
+                          {!item.cost
+                            ? 'Costing needs checking'
+                            : item.quickCost.trade
+                              ? 'Costed from the supplier’s price. Change'
+                              : 'Costed from materials and hours. Change'}
                         </button>
+                      )}
+                      {canSeeCost && belowMinimum(item) && (
+                        <span className="block text-xs text-warning">{belowMinimum(item)}</span>
                       )}
                       {!readOnly && !recostingIds?.has(item.id) && worthOffering(item, priceOffers?.[item.id]) && (
                         <PriceOfferNote
@@ -532,7 +548,7 @@ export function QuoteLinesTable({
                           type="number"
                           inputMode="decimal"
                           min="0"
-                          step="0.01"
+                          step="any"
                           value={item.unitPrice ?? 0}
                           aria-label={name('Unit price')}
                           onChange={(e) =>
@@ -669,6 +685,13 @@ export function QuoteLinesTable({
                   {catalogShortcut}
                 </kbd>
               )}
+            </Button>
+          )}
+
+          {onTrade && (
+            <Button type="button" variant="ghost" onClick={onTrade}>
+              <Truck className="size-4 text-ink-subtle" aria-hidden />
+              Buy and resell
             </Button>
           )}
 

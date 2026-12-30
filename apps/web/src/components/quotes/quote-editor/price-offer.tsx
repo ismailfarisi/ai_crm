@@ -1,4 +1,4 @@
-import { ceilToStep, quoteLineSubtotal, type QuoteLineItem } from '@saas/shared';
+import { ceilToStep, quoteLineSubtotal, unitPriceStep, type QuoteLineItem } from '@saas/shared';
 import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/utils';
 
@@ -31,8 +31,7 @@ export function priceAtSameMargin(was: PricedAt, unitCost: number, discountPct: 
   const keep = (1 - (was.marginPct ?? 1)) * (1 - Math.min(100, Math.max(0, discountPct)) / 100);
   if (!(keep > 0) || !(unitCost > 0)) return null;
   const price = unitCost / keep;
-  // To the cent, as people quote; finer only for pieces that cost a few cents.
-  return ceilToStep(price, price < 0.5 ? 0.0001 : 0.01);
+  return ceilToStep(price, unitPriceStep(price));
 }
 
 /**

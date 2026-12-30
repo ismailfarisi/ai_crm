@@ -61,7 +61,7 @@ const optionalTemplateText = (max: number) =>
  * Materials
  * ------------------------------------------------------------------ */
 
-export const materialUomSchema = z.enum(['SHEET', 'METRE', 'KG', 'EACH']);
+export const materialUomSchema = z.enum(['SHEET', 'METRE', 'M2', 'M3', 'KG', 'EACH', 'AMOUNT']);
 export const grainDirectionSchema = z.enum(['NONE', 'LENGTH', 'WIDTH']);
 
 /**
@@ -308,6 +308,8 @@ export const resolveLineSchema = z.discriminatedUnion('kind', [
     parameters: z.record(z.string().max(60), parameterValue).default({}),
     /** Dies the customer already paid for, so they are not charged twice. */
     toolingAlreadyOwned: z.array(z.uuid()).max(50).default([]),
+    /** What the customer calls it, in place of the template's name. For goods resold as bought. */
+    name: z.string().trim().max(300).optional(),
     /** Take the material cost from this die line, redrawn at the line's own size. */
     dielineId: z.uuid().nullish(),
     operations: lineOperationsSchema.nullish(),
@@ -344,6 +346,30 @@ export const priceBreaksSchema = z.object({
  * Quick costing on a typed line
  * ------------------------------------------------------------------ */
 
+export const tradeInputSchema = z.object({
+  supplierId: z.uuid().nullish(),
+  supplierName: z.string().trim().max(200).nullish(),
+  currency: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{3}$/, 'Enter a 3-letter currency code')
+    .nullish(),
+  unitPrice: z.coerce.number().positive('Enter what the supplier charges for one').max(100_000_000),
+  priceBreaks: z
+    .array(
+      z.object({
+        fromQuantity: z.coerce.number().positive('Enter the quantity this price starts at').max(10_000_000),
+        unitPrice: z.coerce.number().positive("Enter the supplier's price at this quantity").max(100_000_000),
+      }),
+    )
+    .max(20)
+    .optional(),
+  minimumOrder: z.coerce.number().positive().max(10_000_000).nullish(),
+  freight: z.coerce.number().min(0).max(100_000_000).nullish(),
+  dutyPct: fraction.nullish(),
+});
+
 export const quickCostInputSchema = z.object({
   materials: z
     .array(
@@ -376,6 +402,7 @@ export const quickCostInputSchema = z.object({
     .max(50)
     .default([]),
   dielineId: z.uuid().nullish(),
+  trade: tradeInputSchema.nullish(),
   operations: lineOperationsSchema.nullish(),
   overheadPct: fraction.default(0),
   costedForQuantity: z.coerce.number().positive().max(10_000_000).default(1),
@@ -399,6 +426,9 @@ export const updateCostingPolicySchema = z.object({
   /** Typed by hand. To take the figure from the books, accept the suggestion instead. */
   defaultOverheadPct: fraction.optional(),
   overheadSuggestionHidden: z.boolean().optional(),
+  /** Margin and overhead on goods bought and resold. Null: as for everything else. */
+  tradeMarginPct: fraction.lt(1, 'A margin has to be under 100%').nullable().optional(),
+  tradeOverheadPct: fraction.nullable().optional(),
   /** The billing schedule new quotes start with. */
   defaultBillingPreset: z.enum(BILLING_PRESET_KEYS).optional(),
 });

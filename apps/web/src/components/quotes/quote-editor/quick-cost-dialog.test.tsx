@@ -61,6 +61,8 @@ describe('QuickCostDialog', () => {
       materials: [{ id: ACRYLIC, sku: 'ACR-5', name: 'Acrylic 5mm', uom: 'SHEET', costPerUom: 180, wastePct: 0.1 }],
       workCenters: [{ id: ROUTER, name: 'CNC router', ratePerHour: 100, minChargeMinutes: 0, usualCost: null, usualCostPer: null }],
       defaultOverheadPct: 0,
+      tradeOverheadPct: 0,
+      tradeMarginPct: null,
       targetMarginPct: 0.25,
       floorEnforced: true,
     });

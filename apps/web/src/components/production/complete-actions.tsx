@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckCircle2, PackageCheck } from 'lucide-react';
-import { materialShortfall, untimedOperations, type MaterialShortfall, type WorkOrderDto } from '@saas/shared';
+import { materialShortfall, untimedOperations, type MaterialShortfall, type WorkOrderDto, uomWord } from '@saas/shared';
 import { Button, type Size } from '@/components/ui/button';
 import { Alert } from '@/components/ui/primitives';
 
@@ -91,7 +91,7 @@ export function MaterialShortfallNotice({ rows }: { rows: MaterialShortfall[] })
         <ul className="mt-1 list-disc pl-5 font-normal">
           {rows.map((r) => (
             <li key={r.id}>
-              {r.materialName}: {r.issued} of {r.required} {r.uom.toLowerCase()} issued ({r.short} short)
+              {r.materialName}: {r.issued} of {r.required} {uomWord(r.uom)} issued ({r.short} short)
             </li>
           ))}
         </ul>
@@ -155,7 +155,7 @@ export function describeCompletion(wo: WorkOrderDto): string | null {
   if (!c) return null;
   const parts: string[] = [];
   if (c.backflushed.length) {
-    parts.push(`Issued from stock: ${c.backflushed.map((r) => `${r.short} ${r.uom.toLowerCase()} ${r.materialName}`).join(', ')}`);
+    parts.push(`Issued from stock: ${c.backflushed.map((r) => `${r.short} ${uomWord(r.uom)} ${r.materialName}`).join(', ')}`);
   }
   if (c.shortIssue.length) parts.push(`Completed without: ${c.shortIssue.map((r) => r.materialName).join(', ')}`);
   if (c.skippedOperations.length) parts.push(`Skipped: ${c.skippedOperations.join(', ')}`);

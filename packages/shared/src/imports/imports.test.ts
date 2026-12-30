@@ -142,7 +142,7 @@ describe('row validation uses the form schemas', () => {
     const blank = validateImportRow('materials', { name: 'Vinyl', uom: '', costPerUom: '1' });
     const odd = validateImportRow('materials', { name: 'Vinyl', uom: 'roll', costPerUom: '1' });
     if (!blank.ok) expect(blank.issues).toContainEqual({ field: 'uom', message: 'Required' });
-    if (!odd.ok) expect(odd.issues).toContainEqual({ field: 'uom', message: 'Use Sheet, Metre, KG or Each' });
+    if (!odd.ok) expect(odd.issues).toContainEqual({ field: 'uom', message: 'Use Sheet, Metre, m², m³, KG or Each' });
     expect(blank.ok || odd.ok).toBe(false);
   });
 

@@ -31,6 +31,15 @@ export interface CostingPolicy {
    */
   defaultOverheadPct: number;
   /**
+   * The margin aimed for on goods bought and resold, 0-1. The one figure behind
+   * the buy and resell form, the product list's suggested price and the trading
+   * template. Null until the owner sets it: the form then aims for
+   * `minMarginPct` and the template keeps its own rate.
+   */
+  tradeMarginPct?: number | null;
+  /** Overhead on goods bought and resold, 0-1. Null: `defaultOverheadPct`. */
+  tradeOverheadPct?: number | null;
+  /**
    * The billing schedule a new quote starts with, as a `BILLING_PRESETS` key.
    * 'full' (the default) invoices everything when the customer accepts.
    */
@@ -57,6 +66,8 @@ export const DEFAULT_COSTING_POLICY: CostingPolicy = {
   enforce: false,
   overBudgetAlertPct: 0.1,
   defaultOverheadPct: 0,
+  tradeMarginPct: null,
+  tradeOverheadPct: null,
   defaultBillingPreset: 'full',
 };
 

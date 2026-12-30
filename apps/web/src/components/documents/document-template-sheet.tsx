@@ -1,6 +1,7 @@
 'use client';
 
-import { DOCUMENT_TIME_ZONE, documentTaxIdLabelKey, formatPaymentTerms, formatTaxLineLabel, type DocumentTemplateConfig, type UniversalDocumentData, type DocumentType, formatDisplayDate } from '@saas/shared';
+import { DOCUMENT_TIME_ZONE, documentTaxIdLabelKey, formatPaymentTerms, formatTaxLineLabel, quantityWithUnit, type DocumentTemplateConfig, type UniversalDocumentData, type DocumentType, formatDisplayDate } from '@saas/shared';
+import { formatUnitPrice } from '@/lib/utils';
 
 interface DocumentTemplateSheetProps {
   data: UniversalDocumentData;
@@ -398,12 +399,12 @@ export function DocumentTemplateSheet({
                   )}
                   {config.itemsTable?.showQuantity && (
                     <td className={`${tableDensity} text-right text-slate-700 tabular-nums`}>
-                      {item.quantity ?? 1}
+                      {quantityWithUnit(item.quantity ?? 1, item.unit)}
                     </td>
                   )}
                   {config.itemsTable?.showUnitPrice && (
                     <td className={`${tableDensity} text-right text-slate-700 tabular-nums`}>
-                      {formatDocCurrency(item.unitPrice, currency)}
+                      {formatUnitPrice(Number(item.unitPrice) || 0, currency)}
                     </td>
                   )}
                   {config.itemsTable?.showDiscount && (
@@ -508,6 +509,13 @@ export function DocumentTemplateSheet({
 
       {/* 6. Footer Section */}
       <div className="pt-6 border-t border-slate-200 space-y-4 text-[11px] text-slate-600 print:break-inside-avoid">
+        {data.leadTime && (
+          <div>
+            <p className="font-bold text-slate-800 uppercase tracking-wider text-[10px]">Lead Time</p>
+            <p className="mt-0.5 leading-relaxed">{data.leadTime}</p>
+          </div>
+        )}
+
         {/* Payment Terms */}
         {(data.paymentTerms || config.footer?.paymentTerms) && (
           <div>

@@ -5,7 +5,7 @@ import { CheckCircle2, CircleAlert, Loader2 } from 'lucide-react';
 import type { PublicInvoiceDto } from '@saas/shared';
 import { PayButton } from './pay-button';
 import { money, publicCall } from './public-fetch';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatUnitPrice } from '@/lib/utils';
 import { formatPaymentTerms } from '@saas/shared';
 
 type LoadState =
@@ -94,7 +94,7 @@ export function PublicInvoiceView({ token, justPaid }: { token: string; justPaid
                   <tr key={index}>
                     <td className="px-6 py-2 text-ink">{item.description}</td>
                     <td className="px-3 py-2 text-end tabular-nums">{item.quantity}</td>
-                    <td className="px-3 py-2 text-end tabular-nums">{money(item.unitPrice, invoice.currency)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums">{formatUnitPrice(item.unitPrice, invoice.currency)}</td>
                     <td className="px-6 py-2 text-end tabular-nums">{money(item.subtotal, invoice.currency)}</td>
                   </tr>
                 ))}

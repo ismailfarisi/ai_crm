@@ -223,6 +223,8 @@ export const universalDocumentDataSchema = z.object({
         description: z.string(),
         descriptionAr: z.string().optional(),
         quantity: z.number().optional(),
+        /** What the quantity counts: "Rolls", "Pieces". Printed beside it. */
+        unit: z.string().optional(),
         unitPrice: z.number().optional(),
         discount: z.number().optional(),
         taxRate: z.number().optional(),
@@ -282,6 +284,8 @@ export const universalDocumentDataSchema = z.object({
     )
     .optional(),
   notes: z.string().optional(),
+  /** How long the goods take, in the seller's words: "3 weeks after artwork approval". */
+  leadTime: z.string().optional(),
   paymentTerms: z.string().optional(),
 });
 

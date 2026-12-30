@@ -8,6 +8,7 @@ import {
   UniversalDocumentData,
   formatCustomerAddress,
   formatDisplayDate,
+  quantityWithUnit,
 } from '@saas/shared';
 import { Customer } from '../customers/entities/customer.entity';
 import type {
@@ -116,9 +117,10 @@ export class PackingSlipPdfService {
           trackingReference: note.trackingReference || undefined,
         },
         items: lines.map((line) => ({
-          description: line.description + (line.uom ? ` (${line.uom})` : ''),
+          description: line.description,
           descriptionAr: descriptionsAr.get(line.salesOrderLineId),
           quantity: Number(line.qty || 0),
+          unit: line.uom || undefined,
         })),
         totals: {
           total: 0,
@@ -246,7 +248,7 @@ export class PackingSlipPdfService {
         }
         const height = doc.heightOfString(line.description, { width: 350 });
         doc.text(line.description, 50, y, { width: 350 });
-        doc.text(`${Number(line.qty)} ${line.uom ?? ''}`.trim(), 420, y, {
+        doc.text(quantityWithUnit(Number(line.qty), line.uom), 420, y, {
           width: 60,
           align: 'right',
         });

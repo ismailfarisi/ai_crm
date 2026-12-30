@@ -114,6 +114,6 @@ export const BOUGHT_IN_AED: Material = {
   id: 'bought-in-aed',
   sku: 'BOUGHT-IN-AED',
   name: 'Bought-in cost (AED 1 a unit)',
-  uom: 'EACH',
+  uom: 'AMOUNT',
   costPerUom: 1,
 };

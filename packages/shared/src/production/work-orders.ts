@@ -12,6 +12,7 @@
  * same arithmetic the API stores on completion.
  */
 
+import { isWholeUnit } from '../costing/types';
 import type { LabourStatus } from '../payroll/labour';
 
 export type WorkOrderStatus = 'PLANNED' | 'RELEASED' | 'IN_PROGRESS' | 'COMPLETE' | 'CANCELLED';
@@ -65,8 +66,6 @@ export const MAX_SESSION_MINUTES = 12 * 60;
  * Material on completion
  * ------------------------------------------------------------------ */
 
-/** Units that cannot be split when drawing from stock. */
-const WHOLE_UNITS = new Set(['SHEET', 'EACH']);
 
 export interface MaterialShortfall {
   /** The work order material row. */
@@ -114,7 +113,7 @@ export function materialShortfall(
     const planned = Number(m.qtyPlanned);
     const scaled = round4(planned * share);
     // Never above the plan, even one that is itself a part sheet.
-    const required = WHOLE_UNITS.has(m.uom.toUpperCase()) ? Math.min(planned, Math.ceil(scaled)) : scaled;
+    const required = isWholeUnit(m.uom.toUpperCase()) ? Math.min(planned, Math.ceil(scaled)) : scaled;
     const issued = round4(Number(m.qtyIssued) - Number(m.qtyReturned));
     const short = round4(required - issued);
     if (short > 0.0001) {

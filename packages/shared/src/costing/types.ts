@@ -6,7 +6,31 @@ import type { OperationsCost } from './operations';
  * Cost primitives — tenant-configurable data, no code
  * ------------------------------------------------------------------ */
 
-export type MaterialUom = 'SHEET' | 'METRE' | 'KG' | 'EACH';
+/**
+ * `M2` and `M3` are area and volume cut from something bigger (leather, foam),
+ * so a job is charged for the part it uses. `AMOUNT` is money paid to somebody
+ * else, one unit per unit of currency: it costs a line and is never stock.
+ */
+export type MaterialUom = 'SHEET' | 'METRE' | 'M2' | 'M3' | 'KG' | 'EACH' | 'AMOUNT';
+
+/** Sold and drawn from stock whole; everything else can be used in part. */
+export const isWholeUnit = (uom: string): boolean => uom === 'SHEET' || uom === 'EACH';
+
+export const MATERIAL_UOM_WORDS: Record<MaterialUom, { one: string; many: string }> = {
+  SHEET: { one: 'sheet', many: 'sheets' },
+  METRE: { one: 'metre', many: 'metres' },
+  M2: { one: 'm²', many: 'm²' },
+  M3: { one: 'm³', many: 'm³' },
+  KG: { one: 'kg', many: 'kg' },
+  EACH: { one: 'piece', many: 'pieces' },
+  AMOUNT: { one: 'in money', many: 'in money' },
+};
+
+/** "sheets", "m²"; a unit this list doesn't know is shown as it is. */
+export function uomWord(uom: string | null | undefined, quantity = 2): string {
+  const words = MATERIAL_UOM_WORDS[(uom ?? '').toUpperCase() as MaterialUom];
+  return words ? (quantity === 1 ? words.one : words.many) : (uom ?? '').toLowerCase();
+}
 
 export interface Material {
   id: string;

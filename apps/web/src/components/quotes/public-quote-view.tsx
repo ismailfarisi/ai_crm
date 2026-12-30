@@ -5,10 +5,10 @@ import { CircleAlert, Loader2 } from 'lucide-react';
 import type { PublicQuoteDto } from '@saas/shared';
 import { DepositPanel } from '@/components/payments/deposit-panel';
 import { API_PUBLIC_URL } from '@/lib/api/config';
-import { formatMoney } from '@/lib/utils';
+import { formatMoney, formatUnitPrice } from '@/lib/utils';
 import { PublicQuoteProofs, PublicQuoteRespond } from './public-quote-responses';
 import { publicQuoteCopy } from './public-quote-copy';
-import { formatDisplayDate, formatPaymentTerms } from '@saas/shared';
+import { formatDisplayDate, formatPaymentTerms, quantityWithUnit } from '@saas/shared';
 
 type LoadState =
   | { kind: 'loading' }
@@ -221,10 +221,10 @@ export function PublicQuoteView({ token }: { token: string }) {
                     )}
                   </td>
                   <td role="cell" className="text-ink-muted tabular-nums sm:px-3 sm:py-2 sm:text-end sm:text-ink" dir="ltr">
-                    {item.quantity} {item.uom ?? ''}
+                    {quantityWithUnit(item.quantity, item.uom)}
                   </td>
                   <td role="cell" className="text-ink-muted tabular-nums before:content-['×_'] sm:px-3 sm:py-2 sm:text-end sm:text-ink sm:before:content-none" dir="ltr">
-                    {money(item.unitPrice, quote.currency)}
+                    {formatUnitPrice(item.unitPrice, quote.currency)}
                   </td>
                   <td role="cell" className="ms-auto text-end tabular-nums sm:px-6 sm:py-2" dir="ltr">{money(item.subtotal, quote.currency)}</td>
                 </tr>
@@ -249,6 +249,13 @@ export function PublicQuoteView({ token }: { token: string }) {
             <dd className="tabular-nums" dir="ltr">{money(quote.totalAmount, quote.currency)}</dd>
           </div>
         </dl>
+
+        {quote.leadTime && (
+          <section className="flex flex-wrap justify-between gap-2 border-t border-line px-6 py-4 text-sm">
+            <h2 className="font-medium text-ink">{t.label('leadTime')}</h2>
+            <p className="text-ink-muted" dir="auto">{quote.leadTime}</p>
+          </section>
+        )}
 
         {quote.paymentTerms && (
           <section className="flex flex-wrap justify-between gap-2 border-t border-line px-6 py-4 text-sm">

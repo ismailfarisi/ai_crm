@@ -402,6 +402,7 @@ export interface PublicQuoteDto {
   currency: string;
   validUntil: string | null;
   paymentTerms: string;
+  leadTime?: string | null;
   termsAndConditions: string | null;
   items: {
     description: string;

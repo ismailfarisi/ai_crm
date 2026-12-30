@@ -367,6 +367,7 @@ export class RfqCostingService {
           {
             kind: 'TEMPLATE',
             templateId: template.id,
+            name: spec.description,
             quantity: mapping.quantity,
             parameters: fitted.parameters,
             toolingAlreadyOwned: owned,
@@ -426,7 +427,11 @@ export class RfqCostingService {
       ...found,
       item: {
         ...item,
-        description: `${spec.description} (${item.description})`,
+        // Goods resold as bought are called what the customer called them.
+        description:
+          item.description === spec.description
+            ? spec.description
+            : `${spec.description} (${item.description})`,
       },
       ...(toolingItem ? { toolingItem } : {}),
       questions: [],

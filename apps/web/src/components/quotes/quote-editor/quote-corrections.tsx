@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { correctionProduct, correctionValue, quoteLineSubtotal, type QuoteCorrection, type QuoteLineItem, type QuoteSuggestion } from '@saas/shared';
 import { apiFetch } from '@/lib/api/client';
-import { formatMoney } from '@/lib/utils';
+import { formatMoney, formatUnitPrice } from '@/lib/utils';
 
 const names = { quantity: 'Quantity', unitPrice: 'Unit price', discount: 'Discount' };
 
@@ -42,7 +42,7 @@ export function QuoteCorrections({ id, currency, items, original, edits, selecte
   });
 
   function describe(edit: QuoteCorrection) {
-    const display = (n: number) => edit.field === 'unitPrice' ? formatMoney(n, currency)
+    const display = (n: number) => edit.field === 'unitPrice' ? formatUnitPrice(n, currency)
       : edit.field === 'discount' ? n + '%' : String(n);
     const index = items.findIndex(item => item.id === edit.lineId);
     return `Line ${index + 1} · ${items[index]?.description} · ${names[edit.field]} ${display(edit.from)} → ${display(edit.to)}`;

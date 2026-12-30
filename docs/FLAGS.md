@@ -2593,6 +2593,36 @@ hours) worked out, and added operations, which are counted on top of either.
 - **A quick-costed line still gets no work order**, so its operations go no
   further than the quote. That was so before.
 
+## Quote details and traded goods on a quote
+
+- **Units.** Foam, leather and other starter materials priced by area or
+  volume are counted in m² and m³ and used in part; they were "each", rounded
+  up to a whole one. The migration changes the unit of the starters' own
+  materials and never a price. A material a shop added itself as "Each" is left
+  alone.
+- **A saved quote keeps its price.** Its cost is worked out again when it is
+  next saved, as it always was, so an old line with foam or a two-colour carton
+  shows a new cost and the "costs have moved" note.
+- **"Buy and resell" is a quick costing with a `trade` on it**, not a template.
+  The bought-in template opens the same form; without permission to see costs
+  it still opens as a template, with a product name.
+- **Freight and overhead are the shop's money, the unit price is the
+  supplier's.** Duty is a percentage of goods and freight together. The rate is
+  today's each time the line is costed, not fixed on the quote.
+- **A supplier's minimum warns and is not priced in.** What is left over stays
+  in stock; charging a customer for it is the estimator's call.
+- **`tradeMarginPct` is empty until the owner sets it.** The form then starts at
+  the lowest margin and says so, and the trading template keeps its own 25%.
+  Set, both use it, and the product form suggests it.
+- **`tradeOverheadPct` was set to 5% only where the shop's rate was still the
+  starter's placeholder.** A rate somebody chose goes on applying to everything.
+- **Lead time prints only when it is typed on the quote.** The lines know how
+  long bought goods take, but not made ones, so the longest is offered, never
+  assumed.
+- **A second handmade box on a quote starts with delivery switched off**, and
+  says why. Two boxes going to two places can switch it back on.
+- **A plate for each colour is added only to an unedited carton template.**
+
 ## Staging environment
 
 True of the staging box (`ssh ismail`, `~/ai_crm`), not of the code.

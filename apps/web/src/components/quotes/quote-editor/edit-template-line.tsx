@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { describeTemplateLine, PERMISSIONS, type ProductTemplateDto, type QuoteLineItem } from '@saas/shared';
+import { isWrittenDescription, PERMISSIONS, type ProductTemplateDto, type QuoteLineItem } from '@saas/shared';
 import { ModalShell } from '@/components/ui/modal-shell';
 import { Alert, Skeleton } from '@/components/ui/primitives';
 import { useLineResolver } from '@/hooks/use-catalog';
@@ -55,7 +55,7 @@ function Editor({ line, templateId, currency, baseCurrency, customerId, onClose,
     const next = resolved?.lines[0];
     if (!next) return;
     // Words somebody typed are theirs; the ones the template wrote carry the size.
-    const written = line.description === describeTemplateLine(used, line.parameters ?? {});
+    const written = isWrittenDescription(used, line.parameters ?? {}, line.description);
     onSave({
       ...line,
       quantity: next.quantity,

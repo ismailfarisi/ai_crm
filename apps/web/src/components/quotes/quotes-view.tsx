@@ -341,6 +341,7 @@ export function QuotesView() {
               code: documentLineCode(it),
               description: it.description || '',
               quantity: Number(it.quantity) || 1,
+              unit: it.uom || undefined,
               unitPrice: Number(it.unitPrice) || 0,
               discount: Number(it.discount) || 0,
               taxRate: Number(it.taxRate) || 0,
@@ -359,6 +360,7 @@ export function QuotesView() {
               total: Number(printingQuote.totalAmount || 0),
             },
             paymentTerms: printingQuote.paymentTerms || undefined,
+            leadTime: printingQuote.leadTime || undefined,
             notes:
               [printingQuote.notes, printingQuote.termsAndConditions]
                 .filter(Boolean)

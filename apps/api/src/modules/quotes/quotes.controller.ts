@@ -58,6 +58,7 @@ export class CreateQuoteDto implements CreateQuotePayload {
   customerEmail?: string | null;
   validUntil?: string | null;
   paymentTerms?: string;
+  leadTime?: string | null;
   currency?: string;
   items: QuoteLineItem[];
   subtotalAmount?: number;
@@ -80,6 +81,7 @@ export class UpdateQuoteDto implements UpdateQuotePayload {
   customerEmail?: string | null;
   validUntil?: string | null;
   paymentTerms?: string;
+  leadTime?: string | null;
   currency?: string;
   items?: QuoteLineItem[];
   subtotalAmount?: number;

@@ -1,4 +1,4 @@
-import type { Material, MaterialUom } from '../costing/types';
+import { isWholeUnit, type Material, type MaterialUom } from '../costing/types';
 import { rotationAllowedFor } from '../costing/nesting';
 import { signedArea } from './geometry';
 import { LayoutError, layOutOnRoll, layOutOnSheets, type CutLayout } from './layout';
@@ -281,9 +281,8 @@ function countedLine(part: DielineCountedPart, materials: Record<string, PricedM
   const line = blankLine(`part:${part.key}`, part.label, material, []);
   if (!material) return { ...line, problem: part.materialId ? 'Its material has been removed from the catalog.' : 'Choose what it is taken from.' };
   const total = part.perBox * cutFor;
-  const whole = material.uom === 'EACH' || material.uom === 'SHEET';
-  const purchaseUnits = whole ? Math.ceil(Math.round(total * 1e6) / 1e6) : cost4(total);
-  const words = { EACH: 'pieces', SHEET: 'sheets', METRE: 'm', KG: 'kg' }[material.uom];
+  const purchaseUnits = isWholeUnit(material.uom) ? Math.ceil(Math.round(total * 1e6) / 1e6) : cost4(total);
+  const words = { EACH: 'pieces', SHEET: 'sheets', METRE: 'm', KG: 'kg', M2: 'm²', M3: 'm³', AMOUNT: 'in money' }[material.uom];
   return priced(line, material, purchaseUnits, quantity, {
     usedPct: null,
     layouts: [],

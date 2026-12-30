@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
-import { PERMISSIONS, type ProductTemplateDto, type QuoteLineItem } from '@saas/shared';
+import { isTradingTemplate, PERMISSIONS, type ProductTemplateDto, type QuoteLineItem } from '@saas/shared';
 import { api } from '@/lib/api/endpoints';
 import { useLineResolver } from '@/hooks/use-catalog';
 import { useCustomerTooling } from '@/hooks/use-customers';
@@ -20,6 +20,10 @@ interface AddLineFlowProps {
   baseCurrency?: string;
   /** The quote's customer: tooling they already own starts ticked. */
   customerId?: string | null;
+  /** Opens the buy and resell form, which the trading template now stands for. Only given with `quote:view_cost`. */
+  onTrade?: () => void;
+  /** The lines already on the quote, so delivery is not charged twice. */
+  quoteLines?: QuoteLineItem[];
 }
 
 /**
@@ -29,7 +33,7 @@ interface AddLineFlowProps {
  * configurator first. Either way the finished line comes back from
  * `/catalog/resolve-lines`, so the browser never invents a price or a cost.
  */
-export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency, customerId }: AddLineFlowProps) {
+export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency, customerId, onTrade, quoteLines }: AddLineFlowProps) {
   const [template, setTemplate] = useState<ProductTemplateDto | null>(null);
   const canReadCustomer = useCan({ permission: PERMISSIONS.CUSTOMER_READ });
   const { data: ownedTooling } = useCustomerTooling(customerId, open && canReadCustomer);
@@ -44,6 +48,11 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency,
   const handleChoose = useCallback(
     async (choice: PickerChoice) => {
       if (choice.kind === 'TEMPLATE') {
+        if (onTrade && isTradingTemplate(choice.template.templateKey)) {
+          close();
+          onTrade();
+          return;
+        }
         // The list response omits the cost model for actors without
         // `quote:view_cost`; refetching the single template keeps the
         // configurator working off whatever that actor is allowed to see.
@@ -76,7 +85,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency,
         close();
       }
     },
-    [resolve, onAddLines, close, currency],
+    [resolve, onAddLines, close, currency, onTrade],
   );
 
   const handleAddConfigured = useCallback(
@@ -89,6 +98,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency,
           {
             kind: 'TEMPLATE',
             templateId: template.id,
+            ...(input.name ? { name: input.name } : {}),
             quantity: input.quantity,
             parameters: input.parameters,
             toolingAlreadyOwned: input.toolingAlreadyOwned,
@@ -101,7 +111,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency,
       if (resolved) {
         onAddLines(resolved.lines);
         for (const warning of resolved.warnings) toast.warning(warning);
-        toast.success(`Added ${input.quantity.toLocaleString()} × ${template.name}`);
+        toast.success(`Added ${input.quantity.toLocaleString()} × ${input.name || template.name}`);
         close();
       }
     },
@@ -118,6 +128,7 @@ export function AddLineFlow({ open, onClose, onAddLines, currency, baseCurrency,
           currency={currency}
           baseCurrency={baseCurrency}
           ownedTooling={ownedTooling ?? []}
+          deliveryCharged={quoteLines?.some((line) => line.templateId && line.parameters?.delivery === true)}
           onBack={() => setTemplate(null)}
           onAdd={handleAddConfigured}
           isAdding={isResolving}

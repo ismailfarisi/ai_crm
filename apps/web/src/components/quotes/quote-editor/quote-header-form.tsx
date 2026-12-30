@@ -1,7 +1,7 @@
 'use client';
 
 import { useId } from 'react';
-import { Building2, Mail, Calendar, Coins, CreditCard } from 'lucide-react';
+import { Building2, Mail, Calendar, Coins, CreditCard, Truck } from 'lucide-react';
 import type { CustomerDto } from '@saas/shared';
 import { CURRENCY_OPTIONS, currencyLabel } from '@saas/shared';
 import { formatDate } from './format';
@@ -16,6 +16,8 @@ export interface QuoteHeaderFormData {
   customerEmail?: string | null;
   validUntil?: string | null;
   paymentTerms: string;
+  /** Prints on the quote; empty prints nothing. */
+  leadTime?: string | null;
   currency: string;
 }
 
@@ -23,6 +25,8 @@ interface QuoteHeaderFormProps {
   data: QuoteHeaderFormData;
   onChange: (data: Partial<QuoteHeaderFormData>) => void;
   readOnly?: boolean;
+  /** The longest lead time any line carries, offered as the quote's. */
+  longestLeadDays?: number;
 }
 
 /** One shared list, so a currency that can be quoted can also be banked. */
@@ -35,6 +39,7 @@ export function QuoteHeaderForm({
   data,
   onChange,
   readOnly = false,
+  longestLeadDays = 0,
 }: QuoteHeaderFormProps) {
   const fieldId = useId();
   const handleCustomerSelect = (customer: CustomerDto | null) => {
@@ -53,6 +58,7 @@ export function QuoteHeaderForm({
       paymentTerms: paymentTermsFromDays(customer.paymentTermsDays),
     });
   };
+  const suggested = `${longestLeadDays} day${longestLeadDays === 1 ? '' : 's'}`;
   const termsOptions = paymentTermsOptions(data.paymentTerms);
 
   // Convert validUntil (ISO or YYYY-MM-DD) to date input value
@@ -162,6 +168,37 @@ export function QuoteHeaderForm({
               onChange={(e) => onChange({ validUntil: e.target.value || null })}
               className="w-full h-10 rounded-xl border border-border-control bg-surface-muted/40 px-3 text-sm text-ink focus:bg-surface focus:border-brand-ring focus:ring-1 focus:ring-brand-ring focus:outline-hidden transition-colors"
             />
+          )}
+        </div>
+
+        {/* Lead time: the customer reads it on the quote, so nothing is assumed. */}
+        <div className="space-y-1.5">
+          <label htmlFor={`${fieldId}-lead`} className="flex items-center gap-1.5 text-xs font-medium text-ink">
+            <Truck className="size-3.5 text-ink-subtle" aria-hidden />
+            Lead time
+          </label>
+          {readOnly ? (
+            <div className="flex min-h-10 items-center text-sm text-ink">{data.leadTime || 'Not set'}</div>
+          ) : (
+            <>
+              <input
+                id={`${fieldId}-lead`}
+                value={data.leadTime ?? ''}
+                maxLength={120}
+                placeholder="3 weeks after artwork approval"
+                onChange={(e) => onChange({ leadTime: e.target.value || null })}
+                className="w-full h-10 rounded-xl border border-border-control bg-surface-muted/40 px-3 text-sm text-ink focus:bg-surface focus:border-brand-ring focus:ring-1 focus:ring-brand-ring focus:outline-hidden transition-colors"
+              />
+              {!data.leadTime && longestLeadDays > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ leadTime: suggested })}
+                  className="text-xs text-brand underline-offset-2 hover:underline"
+                >
+                  Use {suggested}, the longest on the lines
+                </button>
+              )}
+            </>
           )}
         </div>
 

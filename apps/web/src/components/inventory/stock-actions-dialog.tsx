@@ -1,5 +1,6 @@
 'use client';
 
+import { uomWord } from '@saas/shared';
 import { useState } from 'react';
 import { useAdjustStock, useSetReorderLevels } from '@/hooks/use-inventory';
 import { useOrganization } from '@/hooks/use-organization';
@@ -116,7 +117,7 @@ export function StockActionsDialog({ open, onClose, item, mode }: StockActionsDi
       onClose={close}
       size="sm"
       title={`Adjust stock — ${item.materialName}`}
-      description={`${item.qtyOnHand} ${item.uom.toLowerCase()} on record at ${item.avgUnitCost.toFixed(4)} each.`}
+      description={`${item.qtyOnHand} ${uomWord(item.uom)} on record at ${item.avgUnitCost.toFixed(4)} each.`}
       footer={
         <>
           <Button variant="outline" onClick={close}>
@@ -162,7 +163,7 @@ export function StockActionsDialog({ open, onClose, item, mode }: StockActionsDi
             That is{' '}
             <span className={delta < 0 ? 'text-danger' : 'text-success'}>
               {delta > 0 ? '+' : ''}
-              {delta} {item.uom.toLowerCase()}
+              {delta} {uomWord(item.uom)}
             </span>
             {delta < 0 && (
               <>

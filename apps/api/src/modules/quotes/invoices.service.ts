@@ -627,6 +627,7 @@ export class InvoicesService {
         description: item.description || '',
         descriptionAr: item.descriptionAr || undefined,
         quantity: item.quantity != null ? Number(item.quantity) : undefined,
+        unit: item.uom || undefined,
         unitPrice: item.unitPrice != null ? Number(item.unitPrice) : undefined,
         discount: item.discount != null ? Number(item.discount) : undefined,
         taxRate: item.taxRate != null ? Number(item.taxRate) : undefined,

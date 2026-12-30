@@ -27,6 +27,9 @@ const UNITS: Record<MaterialUom, [one: string, many: string]> = {
   METRE: ['m', 'm'],
   KG: ['kg', 'kg'],
   EACH: ['piece', 'pieces'],
+  M2: ['m²', 'm²'],
+  M3: ['m³', 'm³'],
+  AMOUNT: ['in money', 'in money'],
 };
 const amount = (n: number, uom: MaterialUom) => `${Number(n.toFixed(3)).toLocaleString('en-GB')} ${UNITS[uom][n === 1 ? 0 : 1]}`;
 

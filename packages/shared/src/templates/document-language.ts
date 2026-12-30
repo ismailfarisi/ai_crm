@@ -86,6 +86,7 @@ export const DOCUMENT_LABELS = {
   amountPaid: { en: 'Amount Paid', ar: 'المبلغ المدفوع' },
   credited: { en: 'Credit Notes', ar: 'إشعارات دائنة' },
   balanceDue: { en: 'Balance Due', ar: 'الرصيد المستحق' },
+  leadTime: { en: 'Lead Time', ar: 'مدة التسليم' },
   paymentTerms: { en: 'Payment Terms', ar: 'شروط الدفع' },
   notes: { en: 'Notes', ar: 'ملاحظات' },
   bankDetails: { en: 'BANK DETAILS', ar: 'تفاصيل البنك' },
