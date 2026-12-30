@@ -61,6 +61,47 @@ describe('TemplateConfigurator with no supplier price', () => {
   });
 });
 
+describe('TemplateConfigurator with no size typed yet', () => {
+  const unsized = () => {
+    const base = template('RIGID_BOX');
+    return {
+      ...base,
+      parameters: [
+        ...['Length', 'Width', 'Height'].map((label) => ({
+          key: `${label.toLowerCase()}_mm`, label, type: 'NUMBER' as const, unit: 'mm', min: 40, max: 600,
+        })),
+        { key: 'handles', label: 'Handles', type: 'NUMBER' as const, min: 0, max: 4 },
+      ],
+    } as unknown as ProductTemplateDto;
+  };
+  const box = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
+
+  it('leaves the size empty and prices nothing until all of it is typed', () => {
+    priceBreaks.mockClear();
+    const onAdd = vi.fn();
+    render(<TemplateConfigurator template={unsized()} onBack={vi.fn()} onAdd={onAdd} />);
+    // It used to start at the smallest box the template allows, with a price.
+    expect(box(/^Length/).value).toBe('');
+    expect(box(/^Handles/).value).toBe('0');
+    expect(screen.getByRole('status').textContent).toContain('Fill in Length, Width and Height to see the price.');
+    expect(priceBreaks.mock.calls.every((call) => call[2] === false)).toBe(true);
+    const add = screen.getByRole('button', { name: /add to quote/i }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+
+    fireEvent.change(box(/^Length/), { target: { value: '200' } });
+    fireEvent.change(box(/^Width/), { target: { value: '150' } });
+    expect(screen.getByRole('status').textContent).toContain('Fill in Height to see the price.');
+    fireEvent.change(box(/^Height/), { target: { value: '60' } });
+    expect(priceBreaks.mock.calls.at(-1)?.[2]).toBe(true);
+    fireEvent.click(add);
+    expect(onAdd.mock.calls[0][0].parameters).toEqual({ length_mm: 200, width_mm: 150, height_mm: 60, handles: 0 });
+
+    // Clearing a box asks for it again instead of pricing a size of 0.
+    fireEvent.change(box(/^Height/), { target: { value: '' } });
+    expect(add.disabled).toBe(true);
+  });
+});
+
 describe('TemplateConfigurator blank preview', () => {
   it('draws the box net for a template that opts in', () => {
     render(<TemplateConfigurator template={template('RIGID_BOX')} onBack={vi.fn()} onAdd={vi.fn()} />);

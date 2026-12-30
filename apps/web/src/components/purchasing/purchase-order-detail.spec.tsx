@@ -88,6 +88,20 @@ describe('PurchaseOrderDetail', () => {
     expect(screen.queryByRole('button', { name: 'Email order' })).not.toBeInTheDocument();
   });
 
+  it('can be marked as ordered without emailing anyone', async () => {
+    render(<PurchaseOrderDetail id="po1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as ordered' }));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByText('Mark PO-2026-0007 as ordered?')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mark as ordered' }).at(-1)!);
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ id: 'po1', action: 'markOrdered' }));
+  });
+
+  it('books goods in on an approved order that was never emailed', () => {
+    render(<PurchaseOrderDetail id="po1" />);
+    expect(screen.getByRole('button', { name: /book in delivery/i })).toBeInTheDocument();
+  });
+
   it('lists what is still to come before closing an order short', async () => {
     order = makeOrder({ status: 'PARTIALLY_RECEIVED' });
     render(<PurchaseOrderDetail id="po1" />);

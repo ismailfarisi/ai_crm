@@ -41,7 +41,7 @@ const STATUS_LABELS: Record<PurchaseOrderStatus, string> = {
   DRAFT: 'Draft',
   AWAITING_APPROVAL: 'Awaiting approval',
   APPROVED: 'Approved',
-  SENT: 'Sent',
+  SENT: 'Ordered',
   PARTIALLY_RECEIVED: 'Part received',
   RECEIVED: 'Received',
   CANCELLED: 'Cancelled',

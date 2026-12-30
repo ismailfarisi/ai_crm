@@ -400,6 +400,13 @@ describe('CustomersService', () => {
       expect(
         customerQuoteStatus({ status: 'APPROVED', acceptedAt: new Date() }),
       ).toBe('ACCEPTED');
+      expect(
+        customerQuoteStatus({
+          status: 'APPROVED',
+          acceptedAt: null,
+          acceptanceExpiresAt: new Date(),
+        }),
+      ).toBe('SENT');
       expect(customerQuoteStatus({ status: 'DRAFT' })).toBe('DRAFT');
     });
   });

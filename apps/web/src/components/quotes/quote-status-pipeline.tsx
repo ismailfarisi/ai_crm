@@ -8,11 +8,13 @@ interface QuoteStatusPipelineProps {
   status: QuoteStatus;
   /** The customer has accepted: the last step, and the one that raises the order. */
   accepted?: boolean;
+  /** The acceptance link has gone out. */
+  sent?: boolean;
   className?: string;
 }
 
 interface StepConfig {
-  key: 'DRAFT' | 'AWAITING_APPROVAL' | 'APPROVED' | 'ACCEPTED';
+  key: 'DRAFT' | 'AWAITING_APPROVAL' | 'APPROVED' | 'SENT' | 'ACCEPTED';
   label: string;
   shortLabel: string;
   stepNumber: number;
@@ -22,10 +24,11 @@ const STEPS: StepConfig[] = [
   { key: 'DRAFT', label: 'Draft', shortLabel: 'Draft', stepNumber: 1 },
   { key: 'AWAITING_APPROVAL', label: 'Awaiting approval', shortLabel: 'Approval', stepNumber: 2 },
   { key: 'APPROVED', label: 'Approved', shortLabel: 'Approved', stepNumber: 3 },
-  { key: 'ACCEPTED', label: 'Accepted', shortLabel: 'Accepted', stepNumber: 4 },
+  { key: 'SENT', label: 'Sent', shortLabel: 'Sent', stepNumber: 4 },
+  { key: 'ACCEPTED', label: 'Accepted', shortLabel: 'Accepted', stepNumber: 5 },
 ];
 
-export function QuoteStatusPipeline({ status, accepted = false, className }: QuoteStatusPipelineProps) {
+export function QuoteStatusPipeline({ status, accepted = false, sent = false, className }: QuoteStatusPipelineProps) {
   const isRejected = status === 'REJECTED';
 
   const getStepState = (stepKey: StepConfig['key']): 'completed' | 'current' | 'upcoming' | 'rejected' => {
@@ -37,8 +40,9 @@ export function QuoteStatusPipeline({ status, accepted = false, className }: Quo
 
     if (status === 'APPROVED') {
       if (accepted) return stepKey === 'ACCEPTED' ? 'current' : 'completed';
-      if (stepKey === 'APPROVED') return 'current';
       if (stepKey === 'ACCEPTED') return 'upcoming';
+      if (stepKey === 'SENT') return sent ? 'current' : 'upcoming';
+      if (stepKey === 'APPROVED') return sent ? 'completed' : 'current';
       return 'completed';
     }
 
@@ -89,7 +93,7 @@ export function QuoteStatusPipeline({ status, accepted = false, className }: Quo
                   {state === 'current' && step.key === 'AWAITING_APPROVAL' && (
                     <Clock className="size-3" aria-hidden />
                   )}
-                  {state === 'current' && (step.key === 'APPROVED' || step.key === 'ACCEPTED') && (
+                  {state === 'current' && (step.key === 'APPROVED' || step.key === 'SENT' || step.key === 'ACCEPTED') && (
                     <CheckCircle2 className="size-3" aria-hidden />
                   )}
                   {state === 'current' && step.key === 'DRAFT' && (

@@ -84,7 +84,11 @@ export function JobCostBody({ cost, className }: { cost: OrderJobCostDto; classN
         <span
           className={cn(
             'grid size-8 shrink-0 place-items-center rounded-full',
-            warn ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success',
+            warn
+              ? 'bg-danger-soft text-danger'
+              : nothingYet
+                ? 'bg-surface-muted text-ink-muted'
+                : 'bg-success-soft text-success',
           )}
         >
           <Icon className="size-4" aria-hidden />
@@ -121,13 +125,16 @@ export function JobCostBody({ cost, className }: { cost: OrderJobCostDto; classN
         />
         <Figure
           label="Margin left"
-          value={money(cost.marginLeft)}
+          // Price less nothing is the whole price, which is not a 100% margin.
+          value={nothingYet ? 'Not known yet' : money(cost.marginLeft)}
           hint={
-            cost.marginLeftPct == null
+            nothingYet
+              ? 'Shows once a cost is recorded on this job'
+              : cost.marginLeftPct == null
               ? 'Price less what has been spent so far'
               : `Price less spent so far: ${asPct(cost.marginLeftPct)} of the price`
           }
-          tone={losing ? 'danger' : 'success'}
+          tone={losing ? 'danger' : nothingYet ? undefined : 'success'}
         />
       </dl>
 

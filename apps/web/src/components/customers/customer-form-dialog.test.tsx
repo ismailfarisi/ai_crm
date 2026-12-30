@@ -155,3 +155,31 @@ describe('CustomerFormDialog before the organization is known', () => {
     expect(input).toMatchObject({ phone: '+971 4 000 0000', country: 'AE' });
   });
 });
+
+describe('CustomerFormDialog length', () => {
+  const details = () => screen.getByText('More details').closest('details') as HTMLDetailsElement;
+  const inDetails = (label: string | RegExp) => details().contains(screen.getByLabelText(label));
+
+  it('shows five boxes for a new customer and keeps the rest closed', () => {
+    open();
+    expect(details().open).toBe(false);
+    for (const label of [/^Company name/, 'Contact name', 'Email', 'Phone', 'Country']) expect(inDetails(label)).toBe(false);
+    for (const label of ['Address line 1', 'Currency', 'Payment terms', 'Name in Arabic', 'VAT status', 'Notes']) {
+      expect(inDetails(label)).toBe(true);
+    }
+  });
+
+  it('opens the rest when something in it is refused', async () => {
+    open();
+    fireEvent.change(screen.getByLabelText(/^Company name/), { target: { value: 'Larkspur Foods' } });
+    fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'DIRHAMS' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create customer' }));
+    await waitFor(() => expect(details().open).toBe(true));
+    expect(createCustomer).not.toHaveBeenCalled();
+  });
+
+  it('is open when editing, so nothing on record is hidden', () => {
+    render(<CustomerFormDialog open onClose={() => {}} customer={{ id: 'c1', companyName: 'Larkspur Foods' } as CustomerDto} />);
+    expect(details().open).toBe(true);
+  });
+});

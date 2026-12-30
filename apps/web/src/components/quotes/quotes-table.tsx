@@ -15,7 +15,8 @@ import { formatMoney, formatDate } from '@/lib/utils';
 
 /**
  * A quote as the table shows it: `status` is the state a person sees, so an
- * approved quote the customer accepted reads ACCEPTED in the badge, search,
+ * approved quote reads SENT once it went out and ACCEPTED once the customer
+ * accepted it, in the badge, search,
  * sorting, cards and the CSV or JSON export alike.
  */
 type QuoteRow = Omit<Quote, 'status'> & { status: QuoteDisplayStatus };
@@ -23,6 +24,8 @@ type QuoteRow = Omit<Quote, 'status'> & { status: QuoteDisplayStatus };
 interface QuotesTableProps {
   quotes: Quote[];
   isLoading?: boolean;
+  /** What was typed in the page's search box, so an empty list can say why it is empty. */
+  searchTerm?: string;
   /**
    * Opens the approve or reject confirmation. The row never signals on its
    * own: a decision is always made looking at the total and the margin.
@@ -31,7 +34,7 @@ interface QuotesTableProps {
   onPrint?: (quote: Quote) => void;
 }
 
-export function QuotesTable({ quotes, isLoading = false, onDecide, onPrint }: QuotesTableProps) {
+export function QuotesTable({ quotes, isLoading = false, searchTerm = '', onDecide, onPrint }: QuotesTableProps) {
   const downloadPdf = useDownloadQuotePdf();
 
   const rows = useMemo<QuoteRow[]>(
@@ -199,12 +202,15 @@ export function QuotesTable({ quotes, isLoading = false, onDecide, onPrint }: Qu
       isLoading={isLoading}
       getRowId={(row) => row.id}
       cardTitleKey="title"
-      cardSubtitleKey="status"
       enableRowSelection
       // The page has its own search box, which the figures above follow.
       enableSearch={false}
-      emptyTitle="No quotes found"
-      emptyDescription="Get started by creating a new quote manually or using the AI agent."
+      emptyTitle={searchTerm.trim() ? `No quotes match “${searchTerm.trim()}”` : 'No quotes yet'}
+      emptyDescription={
+        searchTerm.trim()
+          ? 'Try fewer words, the quote number, the customer, or a size such as 200x150.'
+          : 'Create your first quote, or draft one with AI.'
+      }
       emptyIcon={<FileText className="size-8 text-ink-muted" />}
     />
   );
