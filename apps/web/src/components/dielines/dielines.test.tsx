@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { buildDieline, DIELINE_EXAMPLES, PERMISSIONS, type DielineDto, type DielineSpec, type QuoteLineItem } from '@saas/shared';
@@ -177,6 +179,15 @@ describe('a new die line', () => {
     render(<NewDieline />);
     fireEvent.click(button('Heart box'));
     expect(make.mutate.mock.calls[0][0]).toMatchObject({ kind: 'spec', spec: { footprint: 'heart' } });
+  });
+
+  it('shows a picture of the finished box for every kind', () => {
+    render(<NewDieline />);
+    for (const { key, label } of DIELINE_EXAMPLES) {
+      const src = button(label).querySelector('img')?.getAttribute('src');
+      expect(src).toBe(`/dielines/${key}.webp`);
+      expect(existsSync(join(process.cwd(), 'public', src!)), `${key} has no picture in public/dielines`).toBe(true);
+    }
   });
 
   it('will not send a file it cannot read', () => {
