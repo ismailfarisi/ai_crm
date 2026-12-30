@@ -43,6 +43,7 @@ import {
 import { useCostingPolicy } from '@/hooks/use-catalog';
 import { useTaxCodes } from '@/hooks/use-credits';
 import { useOrganization } from '@/hooks/use-organization';
+import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useSalesTaxPreview } from '@/hooks/use-sales-tax-preview';
 import { api } from '@/lib/api/endpoints';
@@ -92,6 +93,11 @@ interface FocusTarget {
   lineId: string;
   field: 'description' | 'quantity';
 }
+
+const LEAVE_WARNING = 'Leave without saving? Your changes to this quote will be lost.';
+
+/** What a quote saved with no customer is stored under. */
+const NO_CUSTOMER_NAME = 'General Customer';
 
 /** Until the organisation's own floors are in, only what holds without any: a line sold at a loss is one. */
 const NO_FLOORS = { ...DEFAULT_COSTING_POLICY, minMarginPct: 0, maxDiscountPct: 100 };
@@ -483,15 +489,8 @@ export function QuoteEditorPage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isReadOnly]);
 
-  // Closing the tab or reloading with unsaved edits asks first.
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [hasUnsavedChanges]);
+  // Closing the tab, reloading or following a link with unsaved edits asks first.
+  useLeaveGuard(hasUnsavedChanges, LEAVE_WARNING);
 
   // The typed line a catalog pick will replace, when the picker was opened from one.
   const [replacingLineId, setReplacingLineId] = useState<string | null>(null);
@@ -660,7 +659,7 @@ export function QuoteEditorPage({
     title: headerData.title.trim(),
     quoteNumber: headerData.quoteNumber,
     customerId: headerData.customerId,
-    customerName: headerData.customerName || 'General Customer',
+    customerName: headerData.customerName || NO_CUSTOMER_NAME,
     customerEmail: headerData.customerEmail,
     validUntil: headerData.validUntil,
     paymentTerms: headerData.paymentTerms,
@@ -728,6 +727,11 @@ export function QuoteEditorPage({
   const readyToSubmit = (doing: 'submitting' | 'approving') => {
     if (!headerData.title.trim()) {
       toast.error(`Give the quote a title before ${doing} it.`);
+      return false;
+    }
+    const customerName = headerData.customerName?.trim();
+    if (!headerData.customerId && (!customerName || customerName === NO_CUSTOMER_NAME)) {
+      toast.error(`Choose a customer, or type a name, before ${doing} the quote.`);
       return false;
     }
     if (!(totals.subtotalAmount > 0)) {
@@ -873,7 +877,7 @@ export function QuoteEditorPage({
   };
 
   const goBack = () => {
-    if (hasUnsavedChanges && !window.confirm('Leave without saving? Your changes to this quote will be lost.')) {
+    if (hasUnsavedChanges && !window.confirm(LEAVE_WARNING)) {
       return;
     }
     if (onBack) onBack();
@@ -1203,6 +1207,7 @@ export function QuoteEditorPage({
         onChange={handleHeaderChange}
         readOnly={isReadOnly}
         longestLeadDays={Math.max(0, ...items.map((item) => Number(item.leadTimeDays) || 0))}
+        canCreateCustomer={check({ permission: PERMISSIONS.CUSTOMER_CREATE })}
       />
 
       {!isReadOnly && headerData.customerId && check({ permission: PERMISSIONS.CUSTOMER_READ }) && (

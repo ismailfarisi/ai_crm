@@ -14,7 +14,16 @@ import { Badge, Skeleton } from '@/components/ui/primitives';
  * Pick an industry, pick a starter, see what it is made of and what it
  * charges for a typical job, install it. Lands in the template editor.
  */
-export function StarterTemplatePicker({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function StarterTemplatePicker({
+  open,
+  onClose,
+  baseCurrency,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** What the shop keeps its rates in; the samples are converted to it. */
+  baseCurrency?: string;
+}) {
   const router = useRouter();
   const starters = useStarterTemplates(open);
   const install = useInstallStarterTemplate();
@@ -123,14 +132,14 @@ export function StarterTemplatePicker({ open, onClose }: { open: boolean; onClos
             </div>
           )}
 
-          {selected && <StarterPreview starter={selected} />}
+          {selected && <StarterPreview starter={selected} baseCurrency={baseCurrency} />}
         </div>
       )}
     </Dialog>
   );
 }
 
-function StarterPreview({ starter }: { starter: StarterTemplatePreviewDto }) {
+function StarterPreview({ starter, baseCurrency }: { starter: StarterTemplatePreviewDto; baseCurrency?: string }) {
   const { example } = starter;
   const money = (amount: number) =>
     formatMoney(amount, starter.currency, { decimals: amount < 1 ? 3 : 2 });
@@ -154,7 +163,11 @@ function StarterPreview({ starter }: { starter: StarterTemplatePreviewDto }) {
             {money(example.grandTotal)} total · cost {money(example.unitCost)} each
           </span>
         </div>
-        <p className="mt-1 text-xs text-ink-subtle">Sample rates. Replace them with your own before quoting.</p>
+        <p className="mt-1 text-xs text-ink-subtle">Sample rates. Replace them with your own before quoting.
+          {baseCurrency && baseCurrency !== starter.currency
+            ? ` They are converted from ${starter.currency} to ${baseCurrency} when you install.`
+            : ''}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -1764,6 +1764,12 @@ not anyone's actual costs. The picker and the editor both say so. Nothing
 stops a shop quoting from them unchanged; the costing-accuracy review is what
 catches it after a few jobs.
 
+Installing converts those figures to the shop's base currency at its own AED
+rate. With no rate typed, a dollar shop uses the fixed peg (3.6725) and any
+other shop is asked to add one first. Starters installed before 2026-12-30 by a
+shop that does not price in AED still hold the AED numbers as if they were its
+own currency; nothing corrects them, because the shop may have edited them.
+
 The template follows the shop overhead rate. If the shop never set one, the
 first install sets it to the starter's percentage and marks it a placeholder.
 

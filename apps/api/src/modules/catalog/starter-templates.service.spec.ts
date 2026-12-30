@@ -1,6 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { findStarterTemplate, STARTER_TEMPLATES } from '@saas/shared';
+import { FxRate } from '../finance/entities/fx-rate.entity';
+import { Organization } from '../organizations/entities/organization.entity';
 import { CostingPolicy } from './entities/costing-policy.entity';
 import { Material } from './entities/material.entity';
 import { ProductTemplate } from './entities/product-template.entity';
@@ -42,6 +44,8 @@ describe('StarterTemplatesService', () => {
     findOne: jest.Mock;
   };
   let transaction: jest.Mock;
+  let baseCurrency: string;
+  let fxRow: { rate: number } | null;
   let service: StarterTemplatesService;
 
   beforeEach(() => {
@@ -52,7 +56,17 @@ describe('StarterTemplatesService', () => {
     policies = Object.assign(table<Partial<CostingPolicy>>(), {
       findOne: jest.fn(async () => policies.rows[0] ?? null),
     });
+    baseCurrency = 'AED';
+    fxRow = null;
+    const query = {
+      where: () => query,
+      andWhere: () => query,
+      orderBy: () => query,
+      getOne: async () => fxRow,
+    };
     const repos = new Map<unknown, unknown>([
+      [Organization, { findOne: async () => ({ baseCurrency }) }],
+      [FxRate, { createQueryBuilder: () => query }],
       [Material, materials],
       [WorkCenter, workCenters],
       [Tooling, tooling],
@@ -92,6 +106,63 @@ describe('StarterTemplatesService', () => {
     expect(policies.rows.at(-1)).toMatchObject({
       defaultOverheadPct: 0.12,
       tradeOverheadPct: 0.05,
+    });
+  });
+
+  describe('in a shop that does not price in AED', () => {
+    const { catalog, template } = findStarterTemplate('rsc-carton')!;
+    const sample = Object.values(catalog.materials)[0];
+
+    it('converts every amount at the shop’s own rate', async () => {
+      baseCurrency = 'EUR';
+      fxRow = { rate: 0.25 };
+      await service.install(tenantId, 'rsc-carton', userId);
+      expect(materials.rows[0].costPerUom).toBeCloseTo(
+        sample.costPerUom * 0.25,
+        4,
+      );
+      const centre = Object.values(catalog.workCenters)[0];
+      expect(workCenters.rows[0]).toMatchObject({
+        machineCostPerHour: centre.machineCostPerHour * 0.25,
+        laborCostPerHour: centre.laborCostPerHour * 0.25,
+      });
+      expect(tooling.rows[0].cost).toBeCloseTo(
+        Object.values(catalog.tooling)[0].cost * 0.25,
+        2,
+      );
+      expect(templates.rows[0].currency).toBe('EUR');
+      expect(templates.rows[0].pricing!.minCharge).toBe(
+        template.pricing.minCharge! * 0.25,
+      );
+    });
+
+    it('uses the dollar peg when no rate was typed', async () => {
+      baseCurrency = 'USD';
+      await service.install(tenantId, 'rsc-carton', userId);
+      expect(materials.rows[0].costPerUom).toBeCloseTo(
+        sample.costPerUom / 3.6725,
+        4,
+      );
+      // The sample rounds to 0.01; converted, it must not price in half cents.
+      expect(templates.rows[0].pricing!.roundUnitPriceTo).toBe(0.01);
+    });
+
+    it('keeps an amount typed in dirhams worth dirhams', async () => {
+      baseCurrency = 'USD';
+      await service.install(tenantId, 'bought-in-item', userId);
+      // The form asks for AED, and each AED typed buys one unit of this.
+      expect(
+        templates.rows[0].parameters!.some((entry) => entry.unit === 'AED'),
+      ).toBe(true);
+      expect(materials.rows[0].costPerUom).toBeCloseTo(1 / 3.6725, 4);
+    });
+
+    it('refuses, and installs nothing, when it cannot convert', async () => {
+      baseCurrency = 'EUR';
+      await expect(
+        service.install(tenantId, 'rsc-carton', userId),
+      ).rejects.toThrow(/Add an exchange rate for AED/);
+      expect(materials.rows).toHaveLength(0);
     });
   });
 

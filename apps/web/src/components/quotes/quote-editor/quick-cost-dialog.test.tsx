@@ -164,18 +164,22 @@ describe('QuickCostDialog', () => {
     );
   });
 
-  it('starts hours at each piece and bought-in at whole job, and sends the choice', async () => {
+  it('starts hours at each piece, asks whether bought-in is each or whole job, and sends the choice', async () => {
     renderDialog();
     fireEvent.click(await screen.findByRole('button', { name: /add hours/i }));
     fireEvent.click(screen.getByRole('button', { name: /add bought-in/i }));
     expect((screen.getByLabelText('Hours for') as HTMLSelectElement).value).toBe('piece');
-    expect((screen.getByLabelText('Cost for') as HTMLSelectElement).value).toBe('job');
+    expect((screen.getByLabelText('Cost for') as HTMLSelectElement).value).toBe('');
 
     fireEvent.change(screen.getByLabelText('Machine or work centre'), { target: { value: ROUTER } });
     fireEvent.change(screen.getByLabelText('Hours'), { target: { value: '1.5' } });
     fireEvent.change(screen.getByLabelText('Hours for'), { target: { value: 'job' } });
     fireEvent.change(screen.getByLabelText('What is bought in'), { target: { value: 'Installer day' } });
     fireEvent.change(screen.getByLabelText('What it costs you'), { target: { value: '400' } });
+    // $2 a pouch on 300 pouches used to be costed as $2 for all of them.
+    expect(screen.getByText(/for each piece, or for the whole job\?/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Use this costing' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Cost for'), { target: { value: 'job' } });
 
     await waitFor(() =>
       expect(api.catalog.quickCost).toHaveBeenLastCalledWith(

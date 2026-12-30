@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Plus, Search, X } from 'lucide-react';
 import type { CustomerDto } from '@saas/shared';
 import { useCustomerSearch } from '@/hooks/use-customers';
+import { CustomerFormDialog } from '@/components/customers/customer-form-dialog';
+import { cn } from '@/lib/utils';
 
 interface QuoteCustomerPickerProps {
   /** For the label's `htmlFor`. */
@@ -12,6 +14,8 @@ interface QuoteCustomerPickerProps {
   /** The name on the quote: shown for a linked customer, whichever page of customers it is on. */
   customerName?: string;
   onSelect: (customer: CustomerDto | null) => void;
+  /** Offers to add a customer from here, so a new one does not mean leaving the quote. */
+  canCreate?: boolean;
 }
 
 const fieldClass =
@@ -30,6 +34,7 @@ export function QuoteCustomerPicker({
   customerId,
   customerName,
   onSelect,
+  canCreate = false,
 }: QuoteCustomerPickerProps) {
   const [changing, setChanging] = useState(false);
   const [search, setSearch] = useState('');
@@ -39,12 +44,20 @@ export function QuoteCustomerPicker({
 
   const { data, isPending } = useCustomerSearch(search, { enabled: showResults });
   const customers = data?.items ?? [];
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const active = customers[activeIndex];
+  const optionId = (index: number) => `${inputId}-option-${index}`;
+
+  // The name being added, held steady while the form is open.
+  const [adding, setAdding] = useState<string | null>(null);
+  const newCustomer = useMemo(() => ({ companyName: adding ?? '' }), [adding]);
 
   const choose = (customer: CustomerDto | null) => {
     onSelect(customer);
     setChanging(false);
     setSearch('');
     setFocused(false);
+    setActiveIndex(-1);
   };
 
   if (!searching) {
@@ -87,11 +100,15 @@ export function QuoteCustomerPicker({
         aria-expanded={showResults}
         aria-controls={`${inputId}-results`}
         aria-autocomplete="list"
+        aria-activedescendant={showResults && active ? optionId(activeIndex) : undefined}
         autoComplete="off"
         placeholder="Search customers"
         value={search}
         autoFocus={changing}
-        onChange={(e) => setSearch(e.target.value)}
+        onChange={(e) => {
+          setSearch(e.target.value);
+          setActiveIndex(-1);
+        }}
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false);
@@ -101,6 +118,15 @@ export function QuoteCustomerPicker({
           if (e.key === 'Escape') {
             setSearch('');
             setChanging(false);
+            setActiveIndex(-1);
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (customers.length === 0) return;
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            setActiveIndex((i) => Math.min(Math.max(i + step, 0), customers.length - 1));
+          } else if (e.key === 'Enter' && active) {
+            e.preventDefault();
+            choose(active);
           }
         }}
         className={`${fieldClass} pl-9`}
@@ -112,16 +138,21 @@ export function QuoteCustomerPicker({
           aria-label="Customers"
           className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-border/60 bg-surface p-1 shadow-lg"
         >
-          {customers.map((customer) => (
+          {customers.map((customer, index) => (
             <button
               key={customer.id}
+              id={optionId(index)}
               type="button"
               role="option"
-              aria-selected={customer.id === customerId}
+              tabIndex={-1}
+              aria-selected={index === activeIndex}
               // Before the input's blur closes the list under the pointer.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(customer)}
-              className="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-ink hover:bg-surface-muted"
+              className={cn(
+                'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-ink hover:bg-surface-muted',
+                index === activeIndex && 'bg-surface-muted',
+              )}
             >
               <span className="block truncate">{customer.companyName}</span>
               {(customer.contactName || customer.email) && (
@@ -136,7 +167,21 @@ export function QuoteCustomerPicker({
               {search.trim() ? 'No customer matches that.' : 'No customers yet.'}
             </p>
           )}
+          {canCreate && !isPending && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setAdding(search.trim())}
+              className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-sm font-medium text-ink hover:bg-surface-muted"
+            >
+              <Plus className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{search.trim() ? `Add "${search.trim()}" as a new customer` : 'Add a new customer'}</span>
+            </button>
+          )}
         </div>
+      )}
+      {adding !== null && (
+        <CustomerFormDialog open defaults={newCustomer} onClose={() => setAdding(null)} onSaved={choose} />
       )}
     </div>
   );

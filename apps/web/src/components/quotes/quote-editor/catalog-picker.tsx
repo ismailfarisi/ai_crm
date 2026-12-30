@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Box, Layers, Loader2, Package, Search, SlidersHorizontal } from 'lucide-react';
 import type { CatalogItemDto, ProductTemplateDto } from '@saas/shared';
@@ -43,6 +44,7 @@ export function CatalogPicker({ open, onClose, onChoose, currency = 'USD' }: Cat
   const optionId = (index: number) => `${baseId}-option-${index}`;
 
   const canSeeCost = useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST });
+  const canManageCatalog = useCan({ permission: PERMISSIONS.CATALOG_MANAGE });
   const { items, templates, isLoading } = useCatalogSearch(query, open);
 
   const rows = useMemo<PickerChoice[]>(
@@ -164,8 +166,18 @@ export function CatalogPicker({ open, onClose, onChoose, currency = 'USD' }: Cat
             <p className="mt-1 text-xs text-ink-muted">
               {query
                 ? 'Try a different term, or close this and type the line by hand.'
-                : 'Add materials, work centres and a product template to quote from a cost model.'}
+                : canManageCatalog
+                  ? 'Start from a ready-made template for your trade, then change the rates to yours.'
+                  : 'Ask whoever looks after your catalog to add products, or close this and type the line by hand.'}
             </p>
+            {!query && canManageCatalog && (
+              <Link
+                href="/catalog?tab=templates"
+                className="mt-3 inline-block text-sm font-medium text-ink underline underline-offset-2"
+              >
+                Choose a template
+              </Link>
+            )}
           </div>
         ) : null}
 

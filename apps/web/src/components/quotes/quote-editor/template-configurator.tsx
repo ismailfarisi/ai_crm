@@ -466,7 +466,7 @@ export function TemplateConfigurator({
               </span>
             </>
           ) : (
-            <span className="text-ink-subtle">{toFill || data?.missingPrices?.length ? 'No price yet' : 'Choose a quantity'}</span>
+            <span className="text-ink-subtle">{toFill || error || data?.missingPrices?.length ? 'No price yet' : 'Choose a quantity'}</span>
           )}
         </div>
 
