@@ -105,7 +105,7 @@ const QUERY_KEYS = [
   'bills', 'bill', 'billMatch', 'billPayments', 'billAging', 'billableLines',
   'salesOrders', 'salesOrder', 'salesOrderCosts', 'quoteSalesOrder',
   'jobFollowUps', 'workOrderAssignees', 'workOrders', 'workOrder', 'workOrderVariance', 'boardColumns',
-  'dielines', 'dieline', 'quoteDielines',
+  'dielines', 'dieline', 'dielineMaterialCost', 'quoteDielines',
   'creditNotes', 'creditNoteRefunds', 'deliveryNotes', 'taxCodes', 'uaeVatStatus', 'taxRules', 'taxReport', 'eInvoices', 'eInvoiceSettings', 'eInvoiceDocument',
   'notifications', 'billingPlans', 'subscription', 'currencySettings', 'fxRates', 'financialReport',
   'organization', 'branches', 'audit', 'auditForSubject', 'attachments',

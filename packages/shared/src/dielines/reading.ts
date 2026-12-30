@@ -1,4 +1,4 @@
-import { DIELINE_BOARDS, DIELINE_COVERINGS } from './materials';
+import { DIELINE_BOARDS, DIELINE_COVERINGS, DIELINE_LININGS } from './materials';
 import { DIELINE_SHAPES, EDGE_PROFILES } from './shapes';
 import { CUTOUT_PLACES, DIELINE_STYLES, PANEL_SHAPES, dielineReadingSchema, type DielineReading, type DielineSpec } from './spec';
 
@@ -78,11 +78,15 @@ const box = object({
   covering: maybe(DIELINE_COVERINGS, 'What a rigid box is wrapped in. PU, vegan or faux leather is pu_leather; velvet is fabric. none only when the request says the board stays bare.'),
   covering_thickness_mm: num('Thickness of the covering.'),
   turn_in_mm: num('How far the covering turns over the edge.'),
+  lining: maybe(DIELINE_LININGS, 'What the inside is lined with, when the request says. Velvet, satin, suede and microfibre are fabric.'),
+  lining_covers: maybe(['floor', 'all'], 'all when the lining also covers the inside walls or the lid; floor when it only lies in the bottom.'),
   lid_height_mm: num('Depth of the lid, for boxes that have one.'),
   reveal_mm: num('Shoulder boxes: how much of the inner collar shows when closed.'),
   tuck: maybe(['reverse', 'straight'], 'Tuck end cartons only.'),
   with_lid: yes('Folding trays only: a matching lid is wanted as well.'),
   fold: maybe(['side', 'top', 'none'], 'Cards only: where it folds.'),
+  closure: maybe(['magnets', 'none'], 'Hinged lid boxes only: whether magnets hold it shut.'),
+  collar: yes('Hinged lid boxes only: an inner collar that the lid closes over.'),
   pull: maybe(['ribbon', 'thumb_notch', 'none'], 'Drawer boxes only: how the drawer is pulled out.'),
   wall_edge: edge,
   cutouts: list(object({ on: pick(CUTOUT_PLACES, 'Which face it is cut in.'), ...opening }), 'Windows and openings through the box. Empty if none.'),
@@ -93,6 +97,7 @@ const box = object({
       rows: count('Dividers: compartments along the width. 0 otherwise.'),
       columns: count('Dividers: compartments along the length. 0 otherwise.'),
       pockets: list(object(opening), 'Foam and board inserts: the pockets, placed from the middle of the insert. Empty if none.'),
+      covered_in: maybe(DIELINE_LININGS, 'Foam and board inserts: what the top is covered in, when the request says.'),
     },
     'What holds the product inside.',
   ),
@@ -167,6 +172,8 @@ export const DIELINE_READING_SYSTEM_PROMPT = [
   '- rigid_lid_and_base: greyboard box with a lift-off lid, wrapped. Any floor shape: round, oval, heart, hexagon, polygon.',
   '- rigid_shoulder: the same with an inner collar, so the lid meets the base flush. Any floor shape. Round perfume and gift boxes with a neck are this.',
   '- rigid_magnetic: greyboard box with a hinged wrap-round cover closed by magnets. Length is along the spine. Rectangular only.',
+  '- rigid_collapsible: the same book box shipped flat, with tape corners that are stuck together to set it up. Rectangular only.',
+  '- rigid_hinged: greyboard tray with a deep lid hinged along its back, like a jewellery or watch case. Any floor shape. collar for an inner neck.',
   '- rigid_drawer: greyboard drawer in a sleeve. The drawer slides along the length. Rectangular only.',
   '- parts_only: no box, only the loose parts.',
   '- custom_fold: a one-piece folding shape that none of the others is, such as a pyramid, a pillow of flat panels or a house. Describe the flat blank panel by panel, starting from the floor.',

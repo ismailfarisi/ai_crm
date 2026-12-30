@@ -1,12 +1,17 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import {
+  buildDieline,
+  dielineSpecFromCosting,
   PERMISSIONS,
   RIGID_BOX_TEMPLATE,
+  stockNeeds,
   withLineSubtotals,
+  type DielineSpec,
   type QuoteLineItem,
   type ResolveLinesPayload,
 } from '@saas/shared';
+import { Dieline } from '../dielines/entities/dieline.entity';
 import { CostingService } from './costing.service';
 import { CatalogItem } from './entities/catalog-item.entity';
 import { CostingPolicy } from './entities/costing-policy.entity';
@@ -226,6 +231,7 @@ describe('CostingService', () => {
   let items: jest.Mocked<Partial<Repository<CatalogItem>>>;
   let templates: jest.Mocked<Partial<Repository<ProductTemplate>>>;
   let policies: jest.Mocked<Partial<Repository<CostingPolicy>>>;
+  let dielines: jest.Mocked<Partial<Repository<Dieline>>>;
 
   beforeEach(() => {
     materials = { find: jest.fn().mockResolvedValue(materialRows()) };
@@ -251,6 +257,8 @@ describe('CostingService', () => {
     // No row means the shared defaults, which have enforcement off.
     policies = { findOne: jest.fn().mockResolvedValue(null) };
 
+    dielines = { find: jest.fn().mockResolvedValue([]) };
+
     service = new CostingService(
       materials as Repository<Material>,
       workCenters as Repository<WorkCenter>,
@@ -258,6 +266,7 @@ describe('CostingService', () => {
       items as Repository<CatalogItem>,
       templates as Repository<ProductTemplate>,
       policies as Repository<CostingPolicy>,
+      dielines as Repository<Dieline>,
     );
   });
 
@@ -520,6 +529,196 @@ describe('CostingService', () => {
   });
 
   // What becomes the customer's when the quote is accepted (F28).
+  describe('a line costed from a die line', () => {
+    const dielineId = '44444444-4444-4444-8444-444444444444';
+    const spec = dielineSpecFromCosting(
+      'rigid-box',
+      { ...BOX_PARAMS, board_thickness_mm: 2 },
+      'Box',
+    ) as DielineSpec;
+    const liner = stockNeeds(buildDieline(spec)).find((n) =>
+      n.key.includes('lining'),
+    )!.key;
+    const row = () =>
+      ({
+        id: dielineId,
+        tenantId,
+        number: 'DL-1',
+        spec,
+        // Board and wrap fall back to the sheets the template buys.
+        costSetup: {
+          stock: { [liner]: { materialId: uuidFor('artpaper-157') } },
+        },
+      }) as unknown as Dieline;
+    const templateLine = (extra: object = {}) => ({
+      kind: 'TEMPLATE' as const,
+      templateId,
+      quantity: 500,
+      parameters: BOX_PARAMS,
+      toolingAlreadyOwned: [],
+      discount: 0,
+      ...extra,
+    });
+    const saved = (extra: object = {}) => ({
+      id: 'l1',
+      type: 'product' as const,
+      description: 'Box',
+      templateId,
+      quantity: 500,
+      unitPrice: 9,
+      parameters: BOX_PARAMS,
+      dielineId,
+      ...extra,
+    });
+
+    beforeEach(() => {
+      templates.findOne = jest
+        .fn()
+        .mockResolvedValue({ ...templateRow(), templateKey: 'rigid-box' });
+      dielines.find = jest.fn().mockResolvedValue([row()]);
+    });
+
+    it('takes the material from the die line and nothing else', async () => {
+      const plain = (await resolve({ lines: [templateLine()] })).lines[0];
+      const line = (await resolve({ lines: [templateLine({ dielineId })] }))
+        .lines[0];
+      expect(line.dielineId).toBe(dielineId);
+      expect(line.cost?.dieline).toMatchObject({ used: true, number: 'DL-1' });
+      expect(line.cost?.materialCost).not.toBe(plain.cost?.materialCost);
+      for (const same of ['machineCost', 'laborCost', 'toolingCost'] as const) {
+        expect(line.cost?.[same]).toBe(plain.cost?.[same]);
+      }
+      expect(plain).not.toHaveProperty('dielineId');
+      expect(dielines.find).toHaveBeenCalledWith({
+        where: expect.objectContaining({ tenantId }),
+      });
+    });
+
+    it('costs the same on save, and again when the size or quantity changes', async () => {
+      const added = (await resolve({ lines: [templateLine({ dielineId })] }))
+        .lines[0];
+      const cost = async (extra: object) =>
+        (await service.recostLines(tenantId, [saved(extra)])).items[0].cost!;
+      const same = await cost({});
+      expect(same).toEqual(added.cost);
+      const bigger = await cost({
+        parameters: { ...BOX_PARAMS, length_mm: 260 },
+      });
+      expect(bigger.materialCost).toBeGreaterThan(same.materialCost!);
+      expect(bigger.dieline?.redrawnAt).toContain('270');
+      const fewer = await cost({ quantity: 50 });
+      expect(fewer.unitCost).toBeGreaterThan(same.unitCost);
+    });
+
+    it('plans and buys the sheets the die line needs', async () => {
+      const { breakdown } = await service.breakdownForTemplate(
+        tenantId,
+        templateId,
+        BOX_PARAMS,
+        500,
+        dielineId,
+      );
+      const demand = await service.materialDemandForItems(tenantId, [saved()]);
+      const board = uuidFor('greyboard-2mm');
+      const planned = breakdown.materials
+        .filter((m) => m.materialId === board)
+        .reduce((sum, m) => sum + m.purchaseUnits, 0);
+      expect(planned).toBeGreaterThan(0);
+      expect(demand.find((d) => d.materialId === board)?.purchaseUnits).toBe(
+        planned,
+      );
+    });
+
+    it('prices every quantity from the die line', async () => {
+      const priced = await service.priceBreaks(tenantId, templateId, {
+        parameters: BOX_PARAMS,
+        quantities: [50, 500],
+        toolingAlreadyOwned: [],
+        dielineId,
+      });
+      const at500 = (await resolve({ lines: [templateLine({ dielineId })] }))
+        .lines[0];
+      expect(priced.breaks[1].unitCost).toBe(at500.cost?.unitCost);
+    });
+
+    it('keeps the template estimate and says so when the die line is gone', async () => {
+      dielines.find = jest.fn().mockResolvedValue([]);
+      const plain = (await resolve({ lines: [templateLine()] })).lines[0];
+      const line = (await service.recostLines(tenantId, [saved()])).items[0];
+      expect(line.cost?.totalCost).toBe(plain.cost?.totalCost);
+      expect(line.cost?.dieline).toMatchObject({
+        used: false,
+        problem: 'Its die line has been deleted.',
+      });
+      // An id that is not one never reaches the database.
+      const junk = await service.recostLines(tenantId, [
+        saved({ dielineId: "x' OR 1=1" }),
+      ]);
+      expect(junk.items[0].cost?.dieline?.used).toBe(false);
+      expect(dielines.find).toHaveBeenCalledTimes(1);
+    });
+
+    it('feeds a typed line, and claims no cost for one it cannot measure', async () => {
+      const quickCost = {
+        materials: [],
+        hours: [],
+        boughtIn: [{ description: 'Making', amount: 100 }],
+        dielineId,
+        overheadPct: 0,
+        costedForQuantity: 500,
+      };
+      const typed = {
+        id: 'l1',
+        type: 'product' as const,
+        description: 'Box',
+        quantity: 500,
+        unitPrice: 9,
+        quickCost,
+      };
+      const half = await service.recostLines(tenantId, [typed]);
+      // No board or wrap chosen, and a typed line has no template to ask.
+      expect(half.items[0].cost).toBeUndefined();
+      expect(half.staleLineIds).toEqual(['l1']);
+      await expect(
+        service.previewQuickCost(tenantId, {
+          quickCost,
+          quantity: 500,
+          unitPrice: 9,
+          discount: 0,
+        }),
+      ).rejects.toThrow(/DL-1 has no cost yet/);
+
+      const stock = Object.fromEntries(
+        stockNeeds(buildDieline(spec)).map((n) => [
+          n.key,
+          {
+            materialId: uuidFor(
+              n.group === 'board' ? 'greyboard-2mm' : 'artpaper-157',
+            ),
+          },
+        ]),
+      );
+      const parts = [
+        {
+          key: 'glue',
+          label: 'Glue',
+          perBox: 0,
+          materialId: uuidFor('glue-pva'),
+        },
+      ];
+      dielines.find = jest
+        .fn()
+        .mockResolvedValue([{ ...row(), costSetup: { stock, parts } }]);
+      const full = await service.recostLines(tenantId, [typed]);
+      expect(full.items[0].cost).toMatchObject({
+        source: 'QUICK',
+        boughtInCost: 100,
+        dieline: { used: true, number: 'DL-1' },
+      });
+      expect(full.items[0].cost!.materialCost).toBeGreaterThan(0);
+    });
+  });
+
   describe('reusableToolingCharged', () => {
     const quoteLine = (toolingAlreadyOwned: string[] = []) => ({
       id: 'l1',

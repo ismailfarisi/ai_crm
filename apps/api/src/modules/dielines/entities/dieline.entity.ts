@@ -1,5 +1,6 @@
 import { Column, Entity, Index } from 'typeorm';
 import type {
+  DielineCostSetup,
   DielineDrawing,
   DielineSource,
   DielineSpec,
@@ -42,6 +43,10 @@ export class Dieline extends TenantBaseEntity {
 
   @Column({ type: 'jsonb' })
   spec: DielineSpec;
+
+  /** What it is cut from and what to allow, for costing. Not part of the drawing. */
+  @Column({ name: 'cost_setup', type: 'jsonb', nullable: true })
+  costSetup: DielineCostSetup | null;
 
   @Column({ name: 'size_label', type: 'varchar', length: 80, default: '' })
   sizeLabel: string;

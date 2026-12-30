@@ -74,6 +74,10 @@ export class Material extends SoftDeletableEntity {
   })
   wastePct: number;
 
+  /** When a person last confirmed the cost with a supplier; null while it is an estimate. */
+  @Column({ name: 'cost_confirmed_at', type: 'timestamptz', nullable: true })
+  costConfirmedAt: Date | null;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 }

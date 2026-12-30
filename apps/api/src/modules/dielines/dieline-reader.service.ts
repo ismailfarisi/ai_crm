@@ -26,7 +26,7 @@ import type {
 import type { UploadedFileLike } from '../storage/storage.types';
 
 /** Bump when the prompt or the form changes: the audit trail records which one read a request. */
-export const DIELINE_PROMPT_VERSION = 'dieline-1';
+export const DIELINE_PROMPT_VERSION = 'dieline-2';
 
 export const DIELINE_FILE_MAX_BYTES = 10 * 1024 * 1024;
 

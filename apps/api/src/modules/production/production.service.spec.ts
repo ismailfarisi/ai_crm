@@ -405,6 +405,7 @@ describe('ProductionService.createFromSalesOrder', () => {
       'tpl-1',
       { w: 200 },
       2,
+      undefined,
     );
 
     const zero = makeWorld();

@@ -32,6 +32,7 @@ import { QuotingPlaybookService } from './quoting-playbook.service';
 import { QuotingPlaybookController } from './quoting-playbook.controller';
 import { Quote } from '../quotes/entities/quote.entity';
 import { AiModule } from '../ai/ai.module';
+import { Dieline } from '../dielines/entities/dieline.entity';
 
 @Module({
   imports: [
@@ -55,6 +56,8 @@ import { AiModule } from '../ai/ai.module';
       Supplier,
       // Approved quotes are the prices a new one is checked against.
       Quote,
+      // Measured for the material cost of a line that names one; owned by dielines.
+      Dieline,
       // Read by the overhead rate suggestion; owned by finance.
       JournalEntry,
       LedgerAccount,
