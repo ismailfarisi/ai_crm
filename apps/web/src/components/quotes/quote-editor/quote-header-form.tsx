@@ -27,6 +27,8 @@ interface QuoteHeaderFormProps {
   readOnly?: boolean;
   /** The longest lead time any line carries, offered as the quote's. */
   longestLeadDays?: number;
+  /** Offers to add a customer who is not in the list yet. */
+  canCreateCustomer?: boolean;
 }
 
 /** One shared list, so a currency that can be quoted can also be banked. */
@@ -40,6 +42,7 @@ export function QuoteHeaderForm({
   onChange,
   readOnly = false,
   longestLeadDays = 0,
+  canCreateCustomer = false,
 }: QuoteHeaderFormProps) {
   const fieldId = useId();
   const handleCustomerSelect = (customer: CustomerDto | null) => {
@@ -113,17 +116,18 @@ export function QuoteHeaderForm({
                 customerId={data.customerId}
                 customerName={data.customerName}
                 onSelect={handleCustomerSelect}
+                canCreate={canCreateCustomer}
               />
 
-              {/* Editable customer name fallback if manual or custom */}
-              <input
+              {/* For a one-off customer. A linked one is already named above. */}
+              {!data.customerId && <input
                 type="text"
                 placeholder="Or type a customer name"
                 aria-label="Customer name, if not in the list"
                 value={data.customerName || ''}
                 onChange={(e) => onChange({ customerName: e.target.value })}
                 className="w-full h-10 rounded-xl border border-border-control bg-surface-muted/40 px-3 text-sm text-ink placeholder:text-ink-subtle focus:bg-surface focus:border-brand-ring focus:outline-hidden transition-colors"
-              />
+              />}
             </div>
           )}
         </div>

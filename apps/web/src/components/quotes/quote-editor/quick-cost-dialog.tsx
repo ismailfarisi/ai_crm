@@ -37,7 +37,7 @@ export const CONTROL =
 
 interface MaterialRow { key: string; materialId: string; quantity: string }
 interface HoursRow { key: string; workCenterId: string; hours: string; per: QuickCostPer }
-interface BoughtInRow { key: string; description: string; amount: string; per: QuickCostPer }
+interface BoughtInRow { key: string; description: string; amount: string; per: QuickCostPer | '' }
 
 const NO_OPERATIONS: OperationsCost = { calculated: 0, budget: null, added: [], addedTotal: 0, total: 0 };
 
@@ -128,8 +128,11 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
         .filter((h) => h.workCenterId && positive(h.hours))
         .map((h) => ({ workCenterId: h.workCenterId, hours: Number(h.hours), per: h.per })),
       boughtIn: boughtIn
-        .filter((b) => b.description.trim() && positive(b.amount))
-        .map((b) => ({ description: b.description.trim(), amount: Number(b.amount), per: b.per })),
+        .flatMap((b) =>
+          b.per && b.description.trim() && positive(b.amount)
+            ? [{ description: b.description.trim(), amount: Number(b.amount), per: b.per }]
+            : [],
+        ),
       ...(dielineId ? { dielineId } : {}),
       ...(existing?.trade ? { trade: existing.trade } : {}),
       ...(operations ? { operations } : {}),
@@ -137,6 +140,9 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
       costedForQuantity: quantity,
     };
   }, [materials, hours, boughtIn, dielineId, existing, operations, overheadText, quantity]);
+
+  // An amount with no "each or whole job" is left out of the cost, so it cannot be used yet.
+  const undecided = boughtIn.some((b) => !b.per && Number(b.amount) > 0);
 
   const hasInputs = hasQuickCostInputs(input);
   // Asked of the server once the inputs sit still; nothing is costed here.
@@ -169,7 +175,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
     .filter((h) => h.workCenterId && Number(h.hours) > 0)
     .map((h) => h.key);
   const completeBoughtIn = boughtIn
-    .filter((b) => b.description.trim() && Number(b.amount) > 0)
+    .filter((b) => b.per && b.description.trim() && Number(b.amount) > 0)
     .map((b) => b.key);
   const materialById = useMemo(() => new Map((options?.materials ?? []).map((m) => [m.id, m])), [options]);
   const centreById = useMemo(() => new Map((options?.workCenters ?? []).map((w) => [w.id, w])), [options]);
@@ -199,7 +205,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => apply()} disabled={!preview || isPricing || isHalfTyped(work)}>
+          <Button onClick={() => apply()} disabled={!preview || isPricing || isHalfTyped(work) || undecided}>
             Use this costing
           </Button>
         </>
@@ -389,6 +395,11 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
                     ? `${money(costed.amountEach)} × ${num(quantity)} = ${money(costed.amount)}`
                     : undefined
                 }
+                warning={
+                  !row.per && Number(row.amount) > 0
+                    ? `Is ${money(Number(row.amount))} for each piece, or for the whole job? Choose one to cost it.`
+                    : undefined
+                }
               >
                 <input
                   aria-label="What is bought in"
@@ -424,7 +435,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
               onClick={() =>
                 setBoughtIn((prev) => [
                   ...prev,
-                  { key: key(), description: '', amount: '', per: QUICK_COST_DEFAULT_PER.boughtIn },
+                  { key: key(), description: '', amount: '', per: '' },
                 ])
               }
             >
@@ -457,6 +468,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
             money={money}
             priceMoney={priceMoney}
             currency={currency}
+            canUsePrice={!undecided}
             onUsePrice={(price) => apply(price)}
           />
         </div>
@@ -475,6 +487,7 @@ function Summary({
   money,
   priceMoney,
   currency,
+  canUsePrice,
   onUsePrice,
 }: {
   preview: QuickCostPreviewDto | null;
@@ -488,6 +501,8 @@ function Summary({
   /** Prices and margin, in the quote's. */
   priceMoney: (value: number) => string;
   currency: string;
+  /** Off while a typed amount is still left out of the cost. */
+  canUsePrice: boolean;
   onUsePrice: (price: number) => void;
 }) {
   if (!hasInputs) {
@@ -535,7 +550,7 @@ function Summary({
             explain={`The lowest price that keeps your ${target}${preview.subtotal > 0 ? ` after the line's discount` : ''}.`}
           />
           {Math.abs(suggestedUnitPrice - unitPrice) >= unitPriceStep(suggestedUnitPrice) && (
-            <Button variant="outline" size="sm" onClick={() => onUsePrice(suggestedUnitPrice)}>
+            <Button variant="outline" size="sm" disabled={!canUsePrice} onClick={() => onUsePrice(suggestedUnitPrice)}>
               Use {formatUnitPrice(suggestedUnitPrice, currency)}
             </Button>
           )}
@@ -591,11 +606,13 @@ function Section({ title, hint, children }: { title: string; hint: string; child
 export function Row({
   children,
   explain,
+  warning,
   onRemove,
   removeLabel,
 }: {
   children: React.ReactNode;
   explain?: string;
+  warning?: string;
   onRemove: () => void;
   removeLabel: string;
 }) {
@@ -613,6 +630,7 @@ export function Row({
         </button>
       </div>
       {explain && <p className="mt-0.5 text-xs text-ink-muted tabular-nums">{explain}</p>}
+      {warning && <p role="status" className="mt-0.5 text-xs text-warning">{warning}</p>}
     </div>
   );
 }
@@ -625,7 +643,8 @@ function PerSelect({
 }: {
   label: string;
   unit: string;
-  value: QuickCostPer;
+  /** Empty until someone chooses. */
+  value: QuickCostPer | '';
   onChange: (per: QuickCostPer) => void;
 }) {
   return (
@@ -635,6 +654,7 @@ function PerSelect({
       onChange={(e) => onChange(e.target.value as QuickCostPer)}
       className={cn(CONTROL, 'w-36 text-xs')}
     >
+      {value === '' && <option value="" disabled>Each or job?</option>}
       <option value="piece">{unit} each piece</option>
       <option value="job">{unit} whole job</option>
     </select>

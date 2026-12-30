@@ -107,8 +107,8 @@ function NameCell({ name, sub, isActive }: { name: string; sub?: string | null; 
  * centres and a product template" — an instruction the product gave no way to
  * follow.
  */
-export function CatalogView() {
-  const [tab, setTab] = useState<Tab>('products');
+export function CatalogView({ initialTab = 'products' }: { initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const canSeeCost = useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST });
 
   const items = useCatalogItems();
@@ -689,7 +689,7 @@ export function CatalogView() {
           now on, edit it and clear “available for new quotes” instead.
         </p>
       </Dialog>
-      <StarterTemplatePicker open={pickingStarter} onClose={() => setPickingStarter(false)} />
+      <StarterTemplatePicker open={pickingStarter} onClose={() => setPickingStarter(false)} baseCurrency={currency} />
     </>
   );
 }

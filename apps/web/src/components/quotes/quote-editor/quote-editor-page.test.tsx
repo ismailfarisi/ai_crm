@@ -441,6 +441,13 @@ describe('QuoteEditorPage - orders, costs and undo', () => {
     renderWithClient(<QuoteEditorPage />);
     fireEvent.change(screen.getByLabelText('Quote title'), { target: { value: 'Gift boxes' } });
     fireEvent.change(screen.getByLabelText('Unit price, line 1'), { target: { value: '150' } });
+    // With nobody to send it to, it used to be approved and then get stuck.
+    vi.mocked(api.quotes.create).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /submit for approval/i }));
+    expect(toast.error).toHaveBeenCalledWith('Choose a customer, or type a name, before submitting the quote.');
+    expect(api.quotes.create).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Customer name, if not in the list'), { target: { value: 'Al Noor' } });
     fireEvent.click(screen.getByRole('button', { name: /submit for approval/i }));
     await waitFor(() =>
       expect(api.quotes.update).toHaveBeenCalledWith('quote-new', { status: 'AWAITING_APPROVAL' }),

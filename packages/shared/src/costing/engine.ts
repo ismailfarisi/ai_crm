@@ -155,28 +155,28 @@ function validateParameter(parameter: TemplateParameter, raw: ExprValue): ExprVa
     case 'NUMBER': {
       const value = typeof raw === 'number' ? raw : Number(raw);
       if (!Number.isFinite(value)) {
-        throw new CostingError(`Parameter "${parameter.key}" must be a number, got ${String(raw)}`);
+        throw new CostingError(`${parameter.label} must be a number, got ${String(raw)}`);
       }
       if (parameter.min !== undefined && value < parameter.min) {
         throw new CostingError(
-          `Parameter "${parameter.key}" is ${value}${parameter.unit ?? ''}, below the minimum of ${parameter.min}${parameter.unit ?? ''}`,
+          `${parameter.label} is ${value}${parameter.unit ?? ''}, below the minimum of ${parameter.min}${parameter.unit ?? ''}`,
         );
       }
       if (parameter.max !== undefined && value > parameter.max) {
         throw new CostingError(
-          `Parameter "${parameter.key}" is ${value}${parameter.unit ?? ''}, above the maximum of ${parameter.max}${parameter.unit ?? ''}`,
+          `${parameter.label} is ${value}${parameter.unit ?? ''}, above the maximum of ${parameter.max}${parameter.unit ?? ''}`,
         );
       }
       return value;
     }
     case 'BOOLEAN': {
       if (typeof raw === 'boolean') return raw;
-      throw new CostingError(`Parameter "${parameter.key}" must be true or false`);
+      throw new CostingError(`${parameter.label} must be true or false`);
     }
     case 'ENUM': {
       if (typeof raw !== 'string' || !(parameter.options ?? []).includes(raw)) {
         throw new CostingError(
-          `Parameter "${parameter.key}" must be one of ${(parameter.options ?? []).join(', ')}, got ${String(raw)}`,
+          `${parameter.label} must be one of ${(parameter.options ?? []).join(', ')}, got ${String(raw)}`,
         );
       }
       return raw;

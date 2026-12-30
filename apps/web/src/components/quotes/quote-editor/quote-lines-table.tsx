@@ -138,7 +138,7 @@ const CONTROL =
   'rounded-xl border border-border-control bg-surface-muted/30 px-2 py-1.5 text-sm text-ink tabular-nums ' +
   'focus:bg-surface focus:border-brand-ring focus:ring-1 focus:ring-brand-ring focus:outline-hidden transition-colors ' +
   '@max-[52rem]:h-10 @max-[52rem]:w-full';
-const CELL = 'px-3 py-2.5 @max-[52rem]:p-0';
+const CELL = 'px-2 py-2.5 @max-[52rem]:p-0';
 
 /** A field's label, shown only when the line is a card and has no column heading above it. */
 function CardLabel({ children }: { children: string }) {
@@ -265,19 +265,19 @@ export function QuoteLinesTable({
         <table className="w-full min-w-[840px] text-left border-collapse @max-[52rem]:block @max-[52rem]:min-w-0">
           <thead className="@max-[52rem]:hidden">
             <tr className="bg-surface-muted/30 text-xs font-semibold text-ink-muted uppercase tracking-wider border-b border-border/60">
-              <th className="w-12 px-3 py-3 text-center">
+              <th className="w-9 px-2 py-3 text-center">
                 <Hash className="inline size-3.5" aria-hidden />
                 <span className="sr-only">Line</span>
               </th>
-              <th className="px-3 py-3 min-w-[240px]">Description</th>
-              <th className="w-24 px-3 py-3 text-right">Quantity</th>
-              <th className="w-28 px-3 py-3">Unit</th>
-              <th className="w-32 px-3 py-3 text-right">Unit price</th>
-              <th className="w-24 px-3 py-3 text-right">Disc. %</th>
-              <th className="w-32 px-3 py-3">Tax</th>
-              <th className="w-36 px-3 py-3 text-right">Subtotal</th>
+              <th className="px-2 py-3 min-w-[240px]">Description</th>
+              <th className="w-24 px-2 py-3 text-right">Quantity</th>
+              <th className="min-w-24 px-2 py-3">Unit</th>
+              <th className="w-32 px-2 py-3 text-right">Unit price</th>
+              <th className="w-20 px-2 py-3 text-right">Disc. %</th>
+              <th className="min-w-28 px-2 py-3">Tax</th>
+              <th className="w-32 px-2 py-3 text-right">Subtotal</th>
               {!readOnly && (
-                <th className="w-12 px-3 py-3 text-center">
+                <th className="w-12 px-2 py-3 text-center">
                   <span className="sr-only">Remove</span>
                 </th>
               )}
@@ -374,7 +374,7 @@ export function QuoteLinesTable({
                     className="transition-colors hover:bg-surface-muted/20 @max-[52rem]:grid @max-[52rem]:grid-cols-6 @max-[52rem]:gap-x-3 @max-[52rem]:gap-y-3 @max-[52rem]:px-4 @max-[52rem]:py-4"
                   >
                     {/* # Index */}
-                    <td className="px-3 py-2.5 text-center text-xs tabular-nums text-ink-subtle @max-[52rem]:hidden">
+                    <td className="px-2 py-2.5 text-center text-xs tabular-nums text-ink-subtle @max-[52rem]:hidden">
                       {lineNo}
                     </td>
 
@@ -386,14 +386,23 @@ export function QuoteLinesTable({
                           {item.description || '—'}
                         </span>
                       ) : (
-                        <input
-                          type="text"
+                        /* Grows with its text, so the size at the end of a long name can be read. */
+                        <textarea
+                          rows={1}
                           value={item.description}
                           placeholder="What's being made or supplied"
                           aria-label={name('Description')}
                           data-line-field="description"
-                          onChange={(e) => handleItemChange(item.id, 'description', e.target.value)}
-                          className={cn(CONTROL, 'w-full px-2.5 placeholder:text-ink-subtle')}
+                          onChange={(e) =>
+                            handleItemChange(item.id, 'description', e.target.value.replace(/\r?\n/g, ' '))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.preventDefault();
+                          }}
+                          className={cn(
+                            CONTROL,
+                            'field-sizing-content block w-full resize-none px-2.5 placeholder:text-ink-subtle @max-[52rem]:h-auto @max-[52rem]:min-h-10',
+                          )}
                         />
                       )}
                       {readOnly ? (
@@ -567,7 +576,7 @@ export function QuoteLinesTable({
                           {discount > 0 ? `${discount}%` : '—'}
                         </span>
                       ) : (
-                        <div className="relative inline-block w-20 @max-[52rem]:w-full">
+                        <div className="relative inline-block w-16 @max-[52rem]:w-full">
                           <input
                             type="number"
                             inputMode="decimal"
