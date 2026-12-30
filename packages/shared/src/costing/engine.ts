@@ -10,6 +10,7 @@ import { nestBlankOnSheet, rotationAllowedFor } from './nesting';
 import type {
   CostBreakdown,
   CostingCatalog,
+  DielineCostNote,
   MaterialCostLine,
   OperationCostLine,
   PriceBreak,
@@ -52,7 +53,18 @@ export interface CostingContext {
   toolingAlreadyOwned?: string[];
   /** The shop-wide overhead rate, 0-1, used when the template has none of its own. */
   shopOverheadPct?: number;
+  /**
+   * Replaces the template's own material figures after they are worked out,
+   * with what a die line measures. The formulas of the operations still read
+   * the template's figures, so machine and labour time stay as they were.
+   */
+  swapMaterials?: MaterialSwap;
 }
+
+export type MaterialSwap = (
+  lines: MaterialCostLine[],
+  quantity: number,
+) => { lines: MaterialCostLine[]; dieline: DielineCostNote };
 
 /**
  * `quantity` is supplied per costing run rather than declared as a parameter,
@@ -455,7 +467,9 @@ export function costTemplate(
   }
 
   // 5. Roll-up.
-  const materialCost = materialLines.reduce((sum, line) => sum + line.cost, 0);
+  const swapped = context.swapMaterials?.(materialLines, quantity);
+  const usedMaterials = swapped?.lines ?? materialLines;
+  const materialCost = usedMaterials.reduce((sum, line) => sum + line.cost, 0);
   const machineCost = operationLines.reduce((sum, line) => sum + line.machineCost, 0);
   const laborCost = operationLines.reduce((sum, line) => sum + line.laborCost, 0);
   const amortizedToolingCost = toolingLines
@@ -481,7 +495,7 @@ export function costTemplate(
     templateVersion: template.version,
     quantity,
     parameters: resolvedParameters,
-    materials: materialLines,
+    materials: usedMaterials,
     operations: operationLines,
     tooling: toolingLines,
     materialCost: money(materialCost),
@@ -501,6 +515,7 @@ export function costTemplate(
     scope: { ...scope },
     warnings,
     missingPrices,
+    ...(swapped ? { dieline: swapped.dieline } : {}),
   };
 }
 

@@ -24,6 +24,7 @@ import { useDieline, useDielineActions, useDownloadDieline } from '@/hooks/use-d
 import { useCan } from '@/lib/session-context';
 import { formatDate } from '@/lib/utils';
 import { DielineSheet } from './dieline-sheet';
+import { MaterialCostCard } from './material-cost-card';
 import { DielineStatusBadge } from './dieline-status';
 import { SpecForm } from './spec-form';
 
@@ -40,6 +41,7 @@ export function DielinePage({ id }: { id: string }) {
 function Workbench({ dieline }: { dieline: DielineDto }) {
   const router = useRouter();
   const canManage = useCan({ permission: PERMISSIONS.DIELINE_MANAGE });
+  const canSeeCost = useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST });
   const canApprove = useCan({ permission: PERMISSIONS.DIELINE_APPROVE });
   const { save, propose, approve, remove } = useDielineActions(dieline.id);
   const download = useDownloadDieline();
@@ -201,6 +203,17 @@ function Workbench({ dieline }: { dieline: DielineDto }) {
                 </table>
               </CardBody>
             </Card>
+          )}
+
+          {canSeeCost && drawing.parts.length > 0 && (
+            <MaterialCostCard
+              dielineId={dieline.id}
+              revision={dieline.revision}
+              spec={dirty && valid.success ? valid.data : dieline.spec}
+              drawing={drawing}
+              canManage={canManage}
+              unsavedBox={dirty}
+            />
           )}
 
           <Card>

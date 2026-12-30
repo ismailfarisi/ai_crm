@@ -154,6 +154,27 @@ export const DIELINE_EXAMPLES: DielineExample[] = [
     spec: { title: 'Drawer box', style: 'rigid_drawer', length_mm: 170, width_mm: 100, height_mm: 60, sizes_are: 'inside', covering: 'pu_leather', pull: 'ribbon' },
   },
   {
+    key: 'fold-flat',
+    label: 'Fold-flat magnetic box',
+    spec: { title: 'Fold-flat gift box', style: 'rigid_collapsible', length_mm: 280, width_mm: 200, height_mm: 90, sizes_are: 'inside', covering: 'printed_paper' },
+  },
+  {
+    key: 'hinged',
+    label: 'Hinged-lid case',
+    spec: {
+      title: 'Hinged case with a covered insert',
+      style: 'rigid_hinged',
+      length_mm: 180,
+      width_mm: 120,
+      height_mm: 70,
+      sizes_are: 'inside',
+      covering: 'pu_leather',
+      lining: 'fabric',
+      lining_covers: 'all',
+      insert: { kind: 'foam', thickness_mm: 25, covered_in: 'fabric', pockets: [{ shape: 'round', width_mm: 60, height_mm: 60, label: 'Watch' }] },
+    },
+  },
+  {
     key: 'tuck',
     label: 'Tuck end carton',
     spec: {

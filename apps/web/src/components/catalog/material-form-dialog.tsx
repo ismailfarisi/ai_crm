@@ -32,6 +32,7 @@ const EMPTY: FormValues = {
   grain: 'NONE',
   wastePct: 0,
   isActive: true,
+  costConfirmed: false,
 };
 
 export function MaterialFormDialog({ open, onClose, material }: MaterialFormDialogProps) {
@@ -70,6 +71,7 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
             // Stored as a fraction, shown as a percentage.
             wastePct: material.wastePct,
             isActive: material.isActive,
+            costConfirmed: Boolean(material.costConfirmedAt),
           }
         : EMPTY,
     );
@@ -177,6 +179,26 @@ export function MaterialFormDialog({ open, onClose, material }: MaterialFormDial
             />
           </div>
         ) : null}
+
+        {uom === 'METRE' ? (
+          <Input
+            label="Roll width (mm)"
+            type="number"
+            step="0.01"
+            min="0"
+            hint="Needed to work out how many pieces fit across the roll."
+            error={errors.sheetWidthMm?.message}
+            {...register('sheetWidthMm', { setValueAs: (v) => (v === '' || v == null ? null : v) })}
+          />
+        ) : null}
+
+        <label className="flex items-start gap-2 text-sm text-ink">
+          <input type="checkbox" className="mt-0.5 size-4 rounded border-border" {...register('costConfirmed')} />
+          <span>
+            A supplier confirmed this cost
+            <span className="block text-xs text-ink-muted">Until then it is marked as an estimate wherever it is used.</span>
+          </span>
+        </label>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input

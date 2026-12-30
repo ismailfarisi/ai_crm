@@ -139,6 +139,7 @@ const materialFields: ImportField[] = [
   { key: 'sheetHeightMm', label: 'Sheet height (mm)', type: 'number', aliases: ['height', 'length', 'height mm', 'sheet height', 'sheet length'], example: '700' },
   { key: 'grain', label: 'Grain', type: 'enum', options: { none: 'NONE', length: 'LENGTH', width: 'WIDTH', long: 'LENGTH', short: 'WIDTH' }, example: 'None' },
   { key: 'wastePct', label: 'Waste (%)', type: 'percent', aliases: ['waste', 'waste %', 'wastage'], example: '5%' },
+  { key: 'costConfirmed', label: 'Price confirmed', type: 'boolean', aliases: ['confirmed', 'supplier confirmed', 'confirmed price'], example: 'Yes', hint: 'Yes when a supplier gave this price. Otherwise it is marked as an estimate.' },
   { key: 'isActive', label: 'Active', type: 'boolean', aliases: ['is active', 'enabled'], example: 'Yes' },
 ];
 

@@ -1,13 +1,20 @@
 import { GeometryError, clearanceInside, gapBetween, offsetPath, round, boundsOf, closedPath, type Path } from './geometry';
 import { customFold, foldedCard, foldingTray, mailer, paperBag, shippingCarton, sleeve, tuckEnd, type Size } from './folding';
 import { BOARD_INFO, COVERING_INFO, type DielineBoard, type DielineCovering } from './materials';
-import { Drawing, MIN_BRIDGE_MM, develop, middle, openingPath, plateCovering, shapeOf, stripPath, turnedWindow, wallStrip } from './pieces';
-import { drawerBox, lidAndBase, magneticBox, shoulderBox, type RigidResult } from './rigid';
+import { Drawing, MIN_BRIDGE_MM, develop, liningOf, middle, openingPath, plateCovering, shapeOf, stripPath, turnedWindow, wallStrip } from './pieces';
+import { drawerBox, hingedBox, lidAndBase, magneticBox, shoulderBox, type RigidResult } from './rigid';
 import { shapePath, type EdgeProfile, type ShapeSpec } from './shapes';
 import { DIELINE_STYLE_LABELS, SHAPED_STYLES, type DielineLoosePart, type DielineSpec, type DielineStyle } from './spec';
 import type { DielineDrawing } from './types';
 
-const RIGID: DielineStyle[] = ['rigid_lid_and_base', 'rigid_shoulder', 'rigid_magnetic', 'rigid_drawer'];
+const RIGID: DielineStyle[] = [
+  'rigid_lid_and_base',
+  'rigid_shoulder',
+  'rigid_magnetic',
+  'rigid_collapsible',
+  'rigid_hinged',
+  'rigid_drawer',
+];
 export const isRigidStyle = (style: DielineStyle): boolean => RIGID.includes(style);
 
 const DEFAULT_BOARD: Record<DielineStyle, DielineBoard> = {
@@ -21,6 +28,8 @@ const DEFAULT_BOARD: Record<DielineStyle, DielineBoard> = {
   rigid_lid_and_base: 'greyboard',
   rigid_shoulder: 'greyboard',
   rigid_magnetic: 'greyboard',
+  rigid_collapsible: 'greyboard',
+  rigid_hinged: 'greyboard',
   rigid_drawer: 'greyboard',
   custom_fold: 'paperboard',
   parts_only: 'greyboard',
@@ -74,7 +83,10 @@ export function buildDieline(spec: DielineSpec): DielineDrawing {
   const cover = COVERING_INFO[covering];
   const t = spec.board_thickness_mm ?? info.thicknessMm;
   const c = covering === 'none' ? 0 : (spec.covering_thickness_mm ?? cover.thicknessMm);
-  const d = new Drawing(board, t, covering, c, covering === 'none' ? 0 : (spec.turn_in_mm ?? cover.turnInMm));
+  const d = new Drawing(board, t, covering, c, covering === 'none' ? 0 : (spec.turn_in_mm ?? cover.turnInMm), {
+    material: spec.lining ?? null,
+    walls: Boolean(spec.lining) && spec.lining_covers === 'all',
+  });
   const base = {
     title: spec.title,
     styleLabel: DIELINE_STYLE_LABELS[spec.style],
@@ -133,7 +145,7 @@ function draw(d: Drawing, spec: DielineSpec): Drawn {
   const shape: ShapeSpec = { kind, corner_radius_mm: spec.footprint_corner_radius_mm, points: spec.footprint_outline };
   if (kind !== 'rectangle' && !SHAPED_STYLES.includes(spec.style) && spec.style !== 'parts_only' && spec.style !== 'custom_fold') {
     throw new GeometryError(
-      `A ${DIELINE_STYLE_LABELS[spec.style].toLowerCase()} is always rectangular. For another shape use a rigid lid and base box, a shoulder box or a folding tray.`,
+      `A ${DIELINE_STYLE_LABELS[spec.style].toLowerCase()} is always rectangular. For another shape use a rigid lid and base box, a shoulder box, a hinged-lid box or a folding tray.`,
     );
   }
   const edge: EdgeProfile | null =
@@ -180,7 +192,11 @@ function draw(d: Drawing, spec: DielineSpec): Drawn {
           ? shoulderBox(d, spec, footprint, given, sizesAre, edge)
           : spec.style === 'rigid_magnetic'
             ? magneticBox(d, spec, given, sizesAre)
-            : drawerBox(d, spec, given, sizesAre);
+            : spec.style === 'rigid_collapsible'
+              ? magneticBox(d, spec, given, sizesAre, true)
+              : spec.style === 'rigid_hinged'
+                ? hingedBox(d, spec, footprint, given, sizesAre, edge)
+                : drawerBox(d, spec, given, sizesAre);
     return r;
   }
 
@@ -262,6 +278,30 @@ function insert(d: Drawing, spec: DielineSpec, cavity: Path, height: number): vo
     labels: pockets.length ? pockets.map((p) => ({ text: p.name, at: middle(p.path) })) : [{ text: 'Insert', at: centre }],
     notes: ['Pocket sizes are the finished opening. Add room if the product is wrapped or the foam is covered.'],
   });
+  if (!want.covered_in) return;
+  // One sheet over the top and down the sides, tucked into each pocket, and a loose piece on each pocket's floor.
+  const cover = liningOf(want.covered_in);
+  const down = Math.min(thickness, 40) + 10;
+  d.part({
+    id: 'insert-covering',
+    name: 'Insert covering',
+    group: 'covering',
+    ...cover,
+    outline: offsetPath(outline, down),
+    folds: [{ line: 'fold_guide', path: outline }],
+    labels: [{ text: 'Insert covering', at: centre }],
+    notes: ['Goes over the insert before the pockets are slit, so the slit edges tuck down their sides.'],
+  });
+  pockets.forEach((p, i) =>
+    d.part({
+      id: `insert-pocket-${i + 1}-floor`,
+      name: `Floor of the ${p.name}`,
+      group: 'covering',
+      ...cover,
+      outline: p.path,
+      labels: [{ text: 'Pocket floor', at: middle(p.path) }],
+    }),
+  );
 }
 
 function dividers(d: Drawing, spec: DielineSpec, cavity: Path, height: number): void {

@@ -35,10 +35,12 @@ import {
   type ImportPreviewRow,
   type ImportRowIssue,
   type ImportRunDto,
+  type UpdateMaterialPayload,
 } from '@saas/shared';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
 import { CatalogItem } from '../catalog/entities/catalog-item.entity';
 import { Material } from '../catalog/entities/material.entity';
+import { withPriceStatus } from '../catalog/price-status';
 import { WorkCenter } from '../catalog/entities/work-center.entity';
 import { Contact } from '../contacts/entities/contact.entity';
 import { ContactsService } from '../contacts/contacts.service';
@@ -679,14 +681,20 @@ export class ImportsService {
         const repo = em.getRepository(Material);
         if (!existing) {
           await repo.save(
-            repo.create({ ...value, tenantId } as Partial<Material>),
+            repo.create({
+              ...withPriceStatus(value as UpdateMaterialPayload),
+              tenantId,
+            } as Partial<Material>),
           );
           return;
         }
         const material = await repo.findOneOrFail({
           where: { id: existing.id, tenantId },
         });
-        Object.assign(material, this.patch(row));
+        Object.assign(
+          material,
+          withPriceStatus(this.patch(row) as UpdateMaterialPayload, material),
+        );
         if (
           material.uom === 'SHEET' &&
           (material.sheetWidthMm == null || material.sheetHeightMm == null)

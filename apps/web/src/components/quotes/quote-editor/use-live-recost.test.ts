@@ -187,4 +187,30 @@ describe('useLiveRecost', () => {
       expect(agreed.result.current.priceOffers['line-2'].offer).toBe(3.25);
     });
   });
+
+  it('costs a line again when its die line changes, and ignores the answer for the one before', async () => {
+    const [first, second] = ['66666666-6666-4666-8666-666666666666', '77777777-7777-4777-8777-777777777777'];
+    let items: QuoteLineItem[] = [{ ...templateLine, dielineId: first }];
+    const setItems = vi.fn((update: QuoteLineItem[] | ((prev: QuoteLineItem[]) => QuoteLineItem[])) => {
+      items = typeof update === 'function' ? update(items) : update;
+    });
+    const answers: ((value: unknown) => void)[] = [];
+    vi.mocked(api.catalog.resolveLines).mockImplementation(() => new Promise((resolve) => answers.push(resolve as never)));
+    const answer = (totalCost: number, unitPrice: number) => ({ lines: [{ unitPrice, cost: { unitCost: 1, totalCost, source: 'COMPUTED' } }] });
+    const { result } = renderHook(() => useLiveRecost(setItems, 'AED'));
+
+    act(() => result.current.recost(items[0]));
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    items = [{ ...items[0], dielineId: second }];
+    act(() => result.current.recost(items[0]));
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await act(async () => { answers[1](answer(90, 1.4)); });
+    await act(async () => { answers[0](answer(70, 1.1)); });
+
+    expect(vi.mocked(api.catalog.resolveLines).mock.calls.map(([p]) => (p.lines[0] as { dielineId?: string }).dielineId)).toEqual([first, second]);
+    expect(items[0].cost?.totalCost).toBe(90);
+    expect(result.current.templatePrices).toEqual({ 'line-2': 1.4 });
+    // The price on the line is a person's to change.
+    expect(items[0].unitPrice).toBe(templateLine.unitPrice);
+  });
 });

@@ -6,24 +6,34 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository, type FindOptionsWhere } from 'typeorm';
+import { In, IsNull, Not, Repository, type FindOptionsWhere } from 'typeorm';
 import {
   buildDieline,
+  costedLayers,
+  costSetupFor,
+  costSetupFromTemplate,
   dielineDxf,
   dielineFilename,
   dielinePdf,
   dielineSpecFromCosting,
   dielineSvg,
   PERMISSIONS,
+  specAtLineSize,
   statedSizes,
   type ApproveDielinePayload,
+  type DielineCostSetup,
+  type DielineCostSetupPayload,
   type DielineDrawing,
   type DielineDto,
   type DielineFormat,
   type DielineListItemDto,
+  type DielineMaterialCostDto,
   type DielineProposalDto,
   type DielineSource,
   type DielineSpec,
+  type ExprValue,
+  type MaterialCostLine,
+  type QuoteLineItem,
   type ReadDielinePayload,
 } from '@saas/shared';
 import type { AuthenticatedUser } from '@/common/types/authenticated-user';
@@ -32,6 +42,7 @@ import {
   formatTenantSequenceNumber,
 } from '../../database/tenant-sequence.util';
 import { AuditService } from '../audit/audit.service';
+import { CostingService } from '../catalog/costing.service';
 import { ProductTemplate } from '../catalog/entities/product-template.entity';
 import { Quote } from '../quotes/entities/quote.entity';
 import type { UploadedFileLike } from '../storage/storage.types';
@@ -67,6 +78,7 @@ export class DielinesService {
     private readonly templates: Repository<ProductTemplate>,
     private readonly reader: DielineReaderService,
     private readonly audit: AuditService,
+    private readonly costing: CostingService,
   ) {}
 
   async list(
@@ -149,23 +161,16 @@ export class DielinesService {
     quoteId: string,
     lineId: string,
   ): Promise<DielineDto> {
-    const quote = await this.quotes.findOne({
-      where: { id: quoteId, tenantId: user.organizationId },
-    });
-    const line = quote?.items?.find((item) => item.id === lineId);
-    if (!quote || !line) {
-      throw new NotFoundException('That quote line does not exist any more.');
-    }
-    const template = line.templateId
-      ? await this.templates.findOne({
-          where: { id: line.templateId, tenantId: user.organizationId },
-        })
-      : null;
+    const { line, template, parameters } = await this.quoteLine(
+      user,
+      quoteId,
+      lineId,
+    );
     const spec =
-      template && line.parameters
+      template && parameters
         ? dielineSpecFromCosting(
             template.templateKey,
-            line.parameters,
+            parameters,
             line.description || template.name,
           )
         : null;
@@ -176,7 +181,186 @@ export class DielinesService {
     }
     return this.toDto(
       user,
-      await this.insert(user, spec, 'QUOTE', { quoteId }),
+      await this.insert(user, spec, 'QUOTE', {
+        quoteId,
+        costSetup: await this.templateSetup(user, template!, spec, line),
+      }),
+    );
+  }
+
+  /**
+   * What the box takes in material, and everything the sum is made from. The
+   * browser runs the same sum, so a change shows at once and saving it is one
+   * small write.
+   */
+  async materialCost(
+    user: AuthenticatedUser,
+    id: string,
+  ): Promise<DielineMaterialCostDto> {
+    const row = await this.find(user.organizationId, id, true);
+    const drawing = drawingOf(row);
+    const { materials } = await this.costing.loadCostingCatalog(
+      user.organizationId,
+    );
+    const setup = costSetupFor(row.spec, drawing, row.costSetup);
+    const open = costedLayers(drawing, setup).filter(
+      (n) => !setup.stock[n.key],
+    );
+    const suggested: string[] = [];
+    if (open.length) {
+      const before = await this.lastStock(user.organizationId, id);
+      for (const { key } of open) {
+        const choice = before.get(key);
+        if (!choice || !materials[choice]) continue;
+        setup.stock = { ...setup.stock, [key]: { materialId: choice } };
+        suggested.push(key);
+      }
+    }
+    return {
+      setup,
+      saved: row.costSetup != null,
+      suggested,
+      materials: Object.values(materials)
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          uom: m.uom,
+          costPerUom: m.costPerUom,
+          sheetWidthMm: m.sheetWidthMm,
+          sheetHeightMm: m.sheetHeightMm,
+          grain: m.grain,
+          costConfirmedAt: m.costConfirmedAt ?? null,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }
+
+  /** Saves the set-up. The drawing, its revision and its approval stay as they are. */
+  async saveMaterialCost(
+    user: AuthenticatedUser,
+    id: string,
+    setup: DielineCostSetupPayload,
+  ): Promise<DielineMaterialCostDto> {
+    await this.find(user.organizationId, id);
+    await this.dielines.update(
+      { id, tenantId: user.organizationId },
+      { costSetup: setup },
+    );
+    return this.materialCost(user, id);
+  }
+
+  /** Redraw as a quote line is now. A changed drawing is a draft again. */
+  async redrawForLine(
+    user: AuthenticatedUser,
+    id: string,
+    quoteId: string,
+    lineId: string,
+  ): Promise<DielineDto> {
+    const row = await this.find(user.organizationId, id, true);
+    const { template, parameters } = await this.quoteLine(
+      user,
+      quoteId,
+      lineId,
+    );
+    const at =
+      template && parameters
+        ? specAtLineSize(row.spec, template.templateKey, parameters)
+        : null;
+    if (!at) {
+      throw new UnprocessableEntityException(
+        'This line has no box size to draw.',
+      );
+    }
+    return at.changed ? this.update(user, id, at.spec) : this.toDto(user, row);
+  }
+
+  private async quoteLine(
+    user: AuthenticatedUser,
+    quoteId: string,
+    lineId: string,
+  ): Promise<{
+    line: QuoteLineItem;
+    template: ProductTemplate | null;
+    /** What the line was priced with, the template's defaults included. */
+    parameters: Record<string, ExprValue> | null;
+  }> {
+    const quote = await this.quotes.findOne({
+      where: { id: quoteId, tenantId: user.organizationId },
+    });
+    const line = quote?.items?.find((item) => item.id === lineId);
+    if (!line) {
+      throw new NotFoundException('That quote line does not exist any more.');
+    }
+    const template = line.templateId
+      ? await this.templates.findOne({
+          where: { id: line.templateId, tenantId: user.organizationId },
+        })
+      : null;
+    const parameters =
+      template && line.parameters
+        ? ({
+            ...Object.fromEntries(
+              (template.parameters ?? [])
+                .filter((p) => p.defaultValue !== undefined)
+                .map((p) => [p.key, p.defaultValue]),
+            ),
+            ...line.parameters,
+          } as Record<string, ExprValue>)
+        : null;
+    return { line, template, parameters };
+  }
+
+  /** What each layer was last cut from, on the shop's other die lines. */
+  private async lastStock(
+    tenantId: string,
+    exceptId: string,
+  ): Promise<Map<string, string>> {
+    const rows = await this.dielines.find({
+      where: { tenantId, costSetup: Not(IsNull()) },
+      select: { id: true, costSetup: true, updatedAt: true },
+      order: { updatedAt: 'DESC' },
+      take: 50,
+    });
+    const last = new Map<string, string>();
+    for (const row of rows) {
+      if (row.id === exceptId) continue;
+      for (const [key, choice] of Object.entries(row.costSetup?.stock ?? {})) {
+        if (!last.has(key)) last.set(key, choice.materialId);
+      }
+    }
+    return last;
+  }
+
+  /** A drawn quote line starts with its own quantity and the sheets it was costed with. */
+  private async templateSetup(
+    user: AuthenticatedUser,
+    template: ProductTemplate,
+    spec: DielineSpec,
+    line: QuoteLineItem,
+  ): Promise<DielineCostSetup | null> {
+    const quantity = Math.max(1, Math.round(Number(line.quantity) || 1));
+    let bought: MaterialCostLine[] = [];
+    try {
+      const { breakdown } = await this.costing.breakdownForTemplate(
+        user.organizationId,
+        template.id,
+        line.parameters ?? {},
+        quantity,
+      );
+      bought = breakdown.materials;
+    } catch (error) {
+      // A line the template can no longer cost is still drawn, with nothing chosen.
+      if (!(error instanceof BadRequestException)) throw error;
+    }
+    const { materials } = await this.costing.loadCostingCatalog(
+      user.organizationId,
+    );
+    return costSetupFromTemplate(
+      template.templateKey,
+      spec,
+      quantity,
+      bought,
+      materials,
     );
   }
 

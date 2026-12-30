@@ -2505,8 +2505,7 @@ style or field there, never a new prompt trick.
   script the model's answers. They prove what happens to an answer, not how
   often it is right. Sizes the request does not contain are flagged for a
   person whatever the model says, and sizes read off a picture always are.
-- **Not drawn yet — open:** collapsible magnetic boxes, hinges and other
-  hardware, snap-lock and auto-lock bottoms, slit locks on tucks, ears on the
+- **Not drawn yet — open:** metal hinges and other hardware, snap-lock and auto-lock bottoms, slit locks on tucks, ears on the
   mailer's lid, trays with curved walls, dividers in a shaped box, wood
   joints. The AI lists these under "asked for, but not on this drawing".
 - **No CF2 export — by design for now.** There was no reader to check one
@@ -2522,7 +2521,51 @@ style or field there, never a new prompt trick.
 - **It can differ from the costing blank by a few millimetres — by design.**
   Rigid box bases match the costing template exactly; the drawn lid is about
   2 mm bigger because it allows for the covering. Mailers and handmade boxes
-  are costed from rougher formulas.
+  are costed from rougher formulas. A line that takes its material from a die
+  line does not have this gap.
+
+### Material cost from a die line
+
+`material-cost.ts` lays every piece out on the sheet or roll it is bought as
+(`layout.ts`), adds spoilage and prices it from the catalog. `quote-material.ts`
+puts the result in a quote line in place of the template's own material figures;
+labour, machines, tooling, overhead and margin stay the template's.
+
+- **The amounts are measured, the money is only as good as the catalog price.**
+  A price is an estimate until somebody ticks that a supplier confirmed it, or
+  it is taken from a last purchase or a supplier's price list. Every material
+  that was in the catalog before this starts as an estimate.
+- **A figure that would leave something out is never used.** A layer with no
+  material, no price or no sheet it fits on means a template line keeps its
+  estimate and a typed line claims no cost. Both say why.
+- **The sheet layout is a good one, not proven the best — by design.** Every
+  layout can be cut with a guillotine as given, so the sheets counted are
+  enough; a person may find a plan that saves one.
+- **The line's size wins over the drawing's**, and so do the board of a carton,
+  the paper of a bag and the fold of a card, because the template buys for them.
+  The box is drawn again that way only for the cost. The saved die line, which
+  may be approved, changes only when somebody presses "Redraw it to match".
+- **A layer takes the template's sheet only when there is one it can be.** That
+  is the stock of the lines the options turn on, for the same kind of board or
+  covering. Two papers for one layer, or a wound tube for a round box, need a
+  person's choice on the die line, and until then the line keeps its estimate.
+- **A handmade box and its die line must agree** on covering, lining, closure
+  and insert. When they do not, the line keeps its estimate and says which.
+- **A mailer's printed sheet is cut to the board's own pieces**, with the same
+  spoilage, from its own stock. It is not on the drawing, only in the cost.
+- **A box bought in ready-made is never costed from its die line.**
+- **Materials sold by the square metre as "each" cannot be laid out.** The
+  handmade rigid box template buys that way, so its boxes need a real sheet or
+  roll added to the catalog before a die line can cost them.
+- **An approved die line is costed from its description, drawn by today's
+  code**, not from the drawing kept at approval. They are the same unless the
+  drawing code has changed since.
+- **Allowances that are choices, not measurements:** 10 mm unusable edge, 3 mm
+  between pieces, 120 g of glue a square metre, 5% spoilage to start with. Only
+  spoilage and set-up sheets can be changed from outside the code today.
+- **A template that refuses a size still refuses it.** Its own formulas run
+  first, so a box too big for the template's sheet has no cost even when the
+  die line's smaller pieces would fit.
 
 ## Staging environment
 

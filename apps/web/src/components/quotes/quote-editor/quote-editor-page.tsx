@@ -64,6 +64,7 @@ import { QuoteTabsSection } from './quote-tabs-section';
 import { QuoteAiDrawer, type GeneratedQuoteDraft } from './quote-ai-drawer';
 import { QuotePrintModal } from './quote-print-modal';
 import { AddLineFlow } from './add-line-flow';
+import { EditTemplateLine } from './edit-template-line';
 import { MarginBadge, QuoteMarginCard } from './quote-margin-card';
 import { QuoteCostChangeBanner } from './quote-cost-change-banner';
 import { QuoteReviewNotes } from './quote-review-notes';
@@ -481,6 +482,22 @@ export function QuoteEditorPage({
   const [replacingLineId, setReplacingLineId] = useState<string | null>(null);
   // The typed line whose quick costing is open.
   const [quickCostLineId, setQuickCostLineId] = useState<string | null>(null);
+
+  // The template line whose size and options are open.
+  const [resizingLineId, setResizingLineId] = useState<string | null>(null);
+
+  /** Takes a template line's material from a die line, or from the template again. */
+  const handleLinkDieline = (lineId: string, dielineId: string | null) => {
+    const line = items.find((item) => item.id === lineId);
+    if (!line) return;
+    const next = { ...line, dielineId };
+    setItems((prev) => prev.map((item) => (item.id === lineId ? { ...item, dielineId } : item)));
+    recost.recost(next);
+  };
+  const handleUsePrice = (lineId: string, unitPrice: number) =>
+    setItems((prev) =>
+      prev.map((item) => (item.id === lineId ? { ...item, unitPrice, subtotal: quoteLineSubtotal({ ...item, unitPrice }) } : item)),
+    );
 
   const handleApplyQuickCost = useCallback((lineId: string, result: QuickCostResult) => {
     dropOffer(lineId);
@@ -1114,6 +1131,7 @@ export function QuoteEditorPage({
             setIsAddLineOpen(true);
           }}
           onQuickCost={canSeeCost ? setQuickCostLineId : undefined}
+          onChangeSize={setResizingLineId}
           catalogShortcut={shortcut}
         />
       </div>
@@ -1170,7 +1188,19 @@ export function QuoteEditorPage({
         />
       )}
 
-      {id && <QuoteDielinesCard quoteId={id} lines={items} unsaved={hasUnsavedChanges} />}
+      {id && (
+        <QuoteDielinesCard
+          quoteId={id}
+          lines={items}
+          unsaved={hasUnsavedChanges}
+          currency={currency}
+          costing={
+            canSeeCost && !isReadOnly
+              ? { link: handleLinkDieline, usePrice: handleUsePrice, recosting: recost.recosting, templatePrices: recost.templatePrices }
+              : undefined
+          }
+        />
+      )}
 
       {/* Files and history, once the quote exists to hang them off */}
       {id && (
@@ -1375,6 +1405,17 @@ export function QuoteEditorPage({
         currency={currency}
         baseCurrency={baseCurrency}
         customerId={headerData.customerId}
+      />
+
+      <EditTemplateLine
+        line={resizingLineId ? (items.find((item) => item.id === resizingLineId) ?? null) : null}
+        currency={currency}
+        customerId={headerData.customerId}
+        onClose={() => setResizingLineId(null)}
+        onSave={(line) => {
+          recost.forget([line.id]);
+          setItems((prev) => prev.map((item) => (item.id === line.id ? line : item)));
+        }}
       />
 
       {/* What a typed, one-off line costs, without building a template */}

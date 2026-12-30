@@ -29,6 +29,8 @@ export interface MaterialDto {
   grain: GrainDirection;
   /** Fraction, 0–1, added to every calculated quantity. */
   wastePct: number;
+  /** When a person last confirmed the price with a supplier; null while it is an estimate. */
+  costConfirmedAt: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

@@ -59,3 +59,13 @@ export const COVERING_INFO: Record<DielineCovering, { label: string; thicknessMm
   pu_leather: { label: 'PU leather', thicknessMm: 1, turnInMm: 18 },
   fabric: { label: 'Fabric or velvet', thicknessMm: 0.6, turnInMm: 18 },
 };
+
+/** What the inside of a box, or the top of its insert, is covered in. */
+export const DIELINE_LININGS = ['paper', 'fabric', 'pu_leather'] as const;
+export type DielineLining = (typeof DIELINE_LININGS)[number];
+
+export const LINING_INFO: Record<DielineLining, { label: string; thicknessMm: number }> = {
+  paper: { label: 'Lining paper', thicknessMm: 0.2 },
+  fabric: { label: 'Velvet, satin or microfibre lining', thicknessMm: 0.6 },
+  pu_leather: { label: 'PU leather lining', thicknessMm: 1 },
+};

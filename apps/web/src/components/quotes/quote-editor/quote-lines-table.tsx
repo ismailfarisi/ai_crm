@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Trash2, Layers, FileText, Package, PackagePlus, Hash, Calculator } from 'lucide-react';
+import { Calculator, FileText, Hash, Layers, Package, PackagePlus, Plus, Ruler, Trash2 } from 'lucide-react';
 import type { QuoteLineItem, QuoteLineItemType, SalesTaxPreviewDto } from '@saas/shared';
 import { DEFAULT_UNIT, UNIT_GROUPS, quoteLineSubtotal, salesTaxFor } from '@saas/shared';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,8 @@ export interface QuoteLinesTableProps {
   onFindInCatalog?: (lineId: string) => void;
   /** Opens the quick costing for a typed line. Only given with `quote:view_cost`. */
   onQuickCost?: (lineId: string) => void;
+  /** Opens the size and options of a line costed from a template. */
+  onChangeSize?: (lineId: string) => void;
   /** The shortcut that opens the picker, shown on its button. */
   catalogShortcut?: string;
   /** Removes a line; the page offers an undo. Without it the line simply goes. */
@@ -154,6 +156,7 @@ export function QuoteLinesTable({
   onAddFromCatalog,
   onFindInCatalog,
   onQuickCost,
+  onChangeSize,
   catalogShortcut,
   onRemoveLine,
   onAddTypedLine,
@@ -423,6 +426,17 @@ export function QuoteLinesTable({
                             </button>
                           )}
                         </span>
+                      )}
+                      {!readOnly && onChangeSize && item.templateId && item.parameters && (
+                        <button
+                          type="button"
+                          onClick={() => onChangeSize(item.id)}
+                          className={LINE_ACTION}
+                          aria-label={`Line ${lineNo}: change its size or options`}
+                        >
+                          <Ruler className="size-3.5" aria-hidden />
+                          Change size or options
+                        </button>
                       )}
                       {!readOnly && onQuickCost && item.quickCost && !item.templateId && !item.catalogItemId && (
                         <button

@@ -3,6 +3,7 @@ import {
   boundsOf,
   clearanceInside,
   closedPath,
+  edgesOf,
   line,
   offsetPath,
   round,
@@ -42,6 +43,8 @@ const isRect = (p: Path) => p.points.length === 4 && p.points.every((q) => !q.bu
   const b = boundsOf(p);
   return p.points.every((q) => (near(q.x, b.minX) || near(q.x, b.maxX)) && (near(q.y, b.minY) || near(q.y, b.maxY)));
 })();
+/** Round the back of a strip that closes on itself. */
+const wrapped = (x: number, length: number) => ((x % length) + length) % length;
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const sizeOf = (p: Path) => {
   const b = boundsOf(p);
@@ -234,6 +237,9 @@ function shapedTray(d: Drawing, input: TrayInput): void {
     height: H,
     edge: input.edge,
     holes: wallPaths,
+    magnets: input.magnets?.length
+      ? (sides) => (input.magnets ?? []).map((m) => magnetAt({ x: wrapped(sides.front + m.x - sizeOf(O).w / 2, develop(O, t).length), y: m.y }))
+      : undefined,
     notes: ['Seen from the outside.'],
   });
   wallPaths.forEach((p, i) => checkRoom(d, p, stripPath(dev.length, H), `${input.id}.wallcutout${i + 1}`, cutouts[i]));
@@ -290,15 +296,34 @@ function roundOutside(outside: Path, c: number): { length: number; sides: Record
   };
 }
 
-/** A paper to line the floor, a millimetre short all round so it drops in. */
-function floorLiner(d: Drawing, inside: Path, name = 'Inside floor paper'): void {
-  if (!d.covered) return;
+/**
+ * What lines the inside of one half of a box: its floor, a millimetre short
+ * all round so it drops in, and its walls when the lining goes all the way.
+ */
+function lineInside(d: Drawing, inside: Path, height: number, half: 'base' | 'lid' = 'base'): void {
+  const { material, walls } = d.lining;
+  if ((!d.covered && !material) || (half === 'lid' && !walls)) return;
+  if (walls) {
+    const around = develop(inside, 0).length;
+    const lap = 10;
+    const name = half === 'lid' ? 'Lid wall lining' : 'Wall lining';
+    d.part({
+      id: `${half}-wall-liner`,
+      name,
+      group: 'covering',
+      ...d.liner,
+      outline: closedPath(rect(around + lap, height - 1)),
+      folds: [{ line: 'fold_guide', path: line({ x: around, y: 0 }, { x: around, y: height - 1 }) }],
+      labels: [{ text: name, at: { x: around / 2, y: (height - 1) / 2 } }],
+      notes: [`Goes round the inside once and laps ${lap} mm. Stops 1 mm below the rim.`],
+    });
+  }
+  const name = half === 'lid' ? 'Inside lid lining' : 'Inside floor paper';
   d.part({
-    id: 'floor-liner',
-    name,
+    id: half === 'lid' ? 'lid-liner' : 'floor-liner',
+    name: material && half === 'base' ? 'Inside floor lining' : name,
     group: 'covering',
-    material: 'Art paper or lining, about 0.2 mm',
-    thicknessMm: 0.2,
+    ...d.liner,
     outline: offsetPath(inside, -1),
     labels: [{ text: name, at: middle(inside) }],
     notes: ['Covers the turned edges of the covering inside the box.'],
@@ -369,7 +394,8 @@ export function lidAndBase(d: Drawing, spec: DielineSpec, footprint: (l: number,
   tray(d, { id: 'base', name: 'Base', outside: O, height: baseHeight, plateCutouts: cut.base, wallCutouts: cut.walls });
   tray(d, { id: 'lid', name: 'Lid', outside: lidOutside, height: lidInside + t, plateCutouts: cut.lid });
   const inside = offsetPath(O, -t);
-  floorLiner(d, inside);
+  lineInside(d, inside, baseHeight - t);
+  lineInside(d, offsetPath(lidOutside, -t), lidInside, 'lid');
   const air = clearanceInside(offsetPath(O, d.c), offsetPath(lidOutside, -(t + d.c)));
   d.check(
     'fit.lid',
@@ -400,7 +426,8 @@ export function shoulderBox(d: Drawing, spec: DielineSpec, footprint: (l: number
   tray(d, { id: 'base', name: 'Base', outside: O, height: baseInside + t, plateCutouts: cut.base, wallCutouts: cut.walls });
   tray(d, { id: 'lid', name: 'Lid', outside: O, height: lidInside + t, plateCutouts: cut.lid });
   const inside = offsetPath(O, -t);
-  floorLiner(d, inside);
+  lineInside(d, inside, baseInside);
+  lineInside(d, inside, lidInside, 'lid');
   // The collar stands inside both halves: base turn-in, its own covering, the lid's turn-in, and air.
   const collar = offsetPath(inside, -(2 * d.c + SLIDE));
   const collarBoard = Math.min(t, 1.5);
@@ -448,7 +475,164 @@ export function shoulderBox(d: Drawing, spec: DielineSpec, footprint: (l: number
   };
 }
 
-export function magneticBox(d: Drawing, spec: DielineSpec, size: Size, sizesAre: 'inside' | 'outside'): RigidResult {
+/**
+ * The walls of a box that ships flat: four loose boards, each wrapped inside
+ * and out in one piece whose two free edges are glued down as its hinge on the
+ * base. Tape at the corners holds them up.
+ */
+function foldingWalls(d: Drawing, L: number, W: number, H: number, magnets: { x: number; y: number }[]): void {
+  const t = d.t;
+  const flange = 15;
+  const wall = (id: string, name: string, width: number, own: { x: number; y: number }[], perBox: number, height = H) => {
+    d.part({
+      id: `${id}-board`,
+      name: `${name} board`,
+      group: 'board',
+      material: d.boardLabel,
+      thicknessMm: t,
+      perBox,
+      outline: closedPath(rect(width, height)),
+      magnets: own.map((m) => magnetAt(m)),
+      labels: [{ text: `${name} board`, at: { x: width / 2, y: height / 2 } }],
+      notes: own.length ? ['Magnet recesses, 10 mm across, are cut from the outside, under the covering.'] : [],
+    });
+    if (!d.covered) return;
+    // Up the outside, over the top edge and down the inside, with a hinge at each end.
+    const tall = 2 * height + t + 2 * d.c + 2 * flange;
+    d.part({
+      id: `${id}-covering`,
+      name: `${name} covering`,
+      group: 'covering',
+      material: d.coveringLabel,
+      thicknessMm: d.c,
+      perBox,
+      outline: closedPath(rect(width + 2 * d.turnIn, tall)),
+      folds: [flange, flange + height, flange + height + t + 2 * d.c, tall - flange].map((y) => ({
+        line: 'fold_guide' as const,
+        path: line({ x: 0, y }, { x: width + 2 * d.turnIn, y }),
+      })),
+      labels: [{ text: `${name} covering`, at: { x: width / 2 + d.turnIn, y: tall / 2 } }],
+      notes: [`One piece for both faces. Its two ${flange} mm ends are glued to the base and make the hinge.`],
+      bleedMm: d.coveringBleed,
+    });
+  };
+  wall('front-wall', 'Front wall', L, magnets, 1);
+  wall('back-wall', 'Back wall', L, [], 1);
+  wall('side-wall', 'Side wall', W - 2 * t - 1, [], 2, H - 1);
+  d.check(
+    'fit.flat',
+    H <= Math.min(L, W) - 2 * t,
+    `The ${round(H, 1)} mm walls fold down flat onto the ${round(L, 1)} x ${round(W, 1)} mm base.`,
+    `Walls ${round(H, 1)} mm high do not lie flat on a ${round(L, 1)} x ${round(W, 1)} mm base.`,
+  );
+  d.assume('Self-adhesive tape at the four corners holds the walls up when the box is opened.');
+}
+
+/**
+ * A box whose lid is hinged along the back, on any floor shape. Lid and base
+ * share one outline and meet flush; a strip inside and one outside join them.
+ */
+export function hingedBox(d: Drawing, spec: DielineSpec, footprint: (l: number, w: number) => Path, size: Size, sizesAre: 'inside' | 'outside', edge: EdgeProfile | null): RigidResult {
+  const t = d.t;
+  const O = baseOutline(d, footprint, size, sizesAre, false);
+  const insideHeight = sizesAre === 'inside' ? size.height : size.height - 2 * t - 2 * d.c;
+  const lidInside = spec.lid_height_mm ?? Math.max(15, Math.round(insideHeight * 0.35));
+  if (!spec.lid_height_mm) d.assume(`The lid is ${round(lidInside, 1)} mm deep inside.`);
+  const baseInside = insideHeight - lidInside;
+  if (baseInside < 10) throw new GeometryError('With this lid there is no height left for the base. Make the lid lower.');
+  const cut = split(spec.cutouts);
+  const { w: L } = sizeOf(O);
+  const magnetic = spec.closure !== 'none';
+  if (!spec.closure) d.assume('Closed by two pairs of 10 mm magnets in the front walls.');
+  if (magnetic && (baseInside + t < 16 || lidInside + t < 16)) {
+    throw new GeometryError('The lid and the base each need a 16 mm wall to take a magnet. Make the lid deeper, or choose no closure.');
+  }
+  const apart = Math.max(12, Math.min(L / 2 - 25, L * 0.3));
+  const pair = (height: number) => (magnetic ? [L / 2 - apart, L / 2 + apart].map((x) => ({ x, y: height - 8 })) : []);
+  const base = baseInside + t;
+  const lid = lidInside + t;
+  tray(d, { id: 'base', name: 'Base', outside: O, height: base, plateCutouts: cut.base, wallCutouts: cut.walls, magnets: pair(base) });
+  tray(d, { id: 'lid', name: 'Lid', outside: O, height: lid, plateCutouts: cut.lid, magnets: pair(lid) });
+  const inside = offsetPath(O, -t);
+  lineInside(d, inside, baseInside);
+  lineInside(d, inside, lidInside, 'lid');
+
+  // The hinge lies on the straight part of the back; a curved back only has a short flat to use.
+  const straight = longestBack(O);
+  const flat = straight >= 40;
+  const hinge = flat ? straight - 6 : Math.max(20, L * 0.35);
+  if (!flat) d.assume('The back is curved, so the hinge needs a flat ground on the wall, or two small metal hinges instead of the strips.');
+  if (d.covered) {
+    for (const [id, name, reach] of [['hinge-outside', 'Outside hinge strip', 15], ['hinge-inside', 'Inside hinge strip', 12]] as const) {
+      d.part({
+        id,
+        name,
+        group: 'covering',
+        material: d.coveringLabel,
+        thicknessMm: d.c,
+        outline: closedPath(rect(hinge, 2 * reach)),
+        folds: [{ line: 'fold_guide', path: line({ x: 0, y: reach }, { x: hinge, y: reach }) }],
+        labels: [{ text: name, at: { x: hinge / 2, y: reach } }],
+        notes: [`Joins the lid to the base along the back, ${reach} mm on each. Glue it with the box closed.`],
+      });
+    }
+  }
+  let cavity = inside;
+  if (spec.collar) {
+    // The same clearances as a shoulder box: base turn-in, the collar's covering, the lid's turn-in and air.
+    const collar = offsetPath(inside, -(2 * d.c + SLIDE));
+    const board = Math.min(t, 1.5);
+    const engage = Math.min(12, lidInside - 3);
+    wallStrip(d, {
+      id: 'collar',
+      name: 'Collar board',
+      outside: collar,
+      height: baseInside + engage,
+      thickness: board,
+      material: `Greyboard ${board} mm`,
+      notes: [`Glued inside the base. Stands ${round(engage, 1)} mm above it, inside the lid. Leave it open or bevel it along the back so the lid can swing.`],
+    });
+    if (d.covered) {
+      const around = roundOutside(collar, d.c).length + LAP;
+      d.part({
+        id: 'collar-covering',
+        name: 'Collar covering',
+        group: 'covering',
+        material: d.coveringLabel,
+        thicknessMm: d.c,
+        outline: stripPath(around, engage + 15 + 12),
+        folds: [{ line: 'fold_guide', path: line({ x: 0, y: engage + 15 }, { x: around, y: engage + 15 }) }],
+        labels: [{ text: 'Collar covering', at: { x: around / 2, y: engage } }],
+        notes: ['Covers the part of the collar that shows, 15 mm down into the base, and turns 12 mm over its top.'],
+        bleedMm: d.coveringBleed,
+      });
+    }
+    cavity = offsetPath(collar, -board);
+  }
+  if (edge && edge.kind !== 'plain') edgeTrim(d, O, edge, 'lid');
+  d.check(
+    'fit.hinge',
+    Math.abs(base + lid - (insideHeight + 2 * t)) < 0.01,
+    `The lid and the base share one outline and close ${round(base + lid, 1)} mm high, hinged along ${round(hinge, 1)} mm at the back.`,
+    'The lid and the base do not add up to the height of the box.',
+  );
+  return {
+    inside: bigger(cavity, 0, insideHeight),
+    outside: bigger(O, d.c, insideHeight + 2 * t + 2 * d.c + (edge && edge.kind !== 'plain' ? edge.depth_mm : 0)),
+    cavity,
+    cavityHeight: baseInside,
+  };
+}
+
+/** The longest straight run along the top of an outline seen from above: the back of the box. */
+function longestBack(outside: Path): number {
+  const b = boundsOf(outside);
+  return edgesOf(outside)
+    .filter((e) => !e.bulge && near(e.a.y, b.maxY) && near(e.b.y, b.maxY))
+    .reduce((most, e) => Math.max(most, Math.abs(e.b.x - e.a.x)), 0);
+}
+
+export function magneticBox(d: Drawing, spec: DielineSpec, size: Size, sizesAre: 'inside' | 'outside', foldsFlat = false): RigidResult {
   const t = d.t;
   const c = d.c;
   const over = 2;
@@ -467,20 +651,27 @@ export function magneticBox(d: Drawing, spec: DielineSpec, size: Size, sizesAre:
   const wallMagnet = magnetUp - t - c;
   const inset = 25;
   const cut = split(spec.cutouts);
-  tray(d, {
-    id: 'tray',
-    name: 'Tray',
-    outside: closedPath([{ x: 0, y: 0 }, { x: Lo, y: 0 }, { x: Lo, y: Wo }, { x: 0, y: Wo }]),
-    height: Ho,
-    wallCutouts: cut.walls,
-    magnets: [
-      { x: inset, y: wallMagnet },
-      { x: Lo - inset, y: wallMagnet },
-    ],
-    notes: ['Magnet recesses, 10 mm across, are cut from the outside of the front wall, under the covering.'],
-  });
+  const trayMagnets = [
+    { x: inset, y: wallMagnet },
+    { x: Lo - inset, y: wallMagnet },
+  ];
+  if (foldsFlat) {
+    if (cut.walls.length) throw new GeometryError('A fold-flat box has no openings in its walls. Put the opening on the lid.');
+    foldingWalls(d, Lo, Wo, Ho, trayMagnets);
+  } else {
+    tray(d, {
+      id: 'tray',
+      name: 'Tray',
+      outside: closedPath([{ x: 0, y: 0 }, { x: Lo, y: 0 }, { x: Lo, y: Wo }, { x: 0, y: Wo }]),
+      height: Ho,
+      wallCutouts: cut.walls,
+      magnets: trayMagnets,
+      notes: ['Magnet recesses, 10 mm across, are cut from the outside of the front wall, under the covering.'],
+    });
+  }
   const inside = closedPath([{ x: t, y: t }, { x: Lo - t, y: t }, { x: Lo - t, y: Wo - t }, { x: t, y: Wo - t }]);
-  floorLiner(d, inside);
+  if (foldsFlat && d.lining.walls) throw new GeometryError('The walls of a fold-flat box are covered on both faces already. Line its floor only.');
+  lineInside(d, inside, Ho - t);
 
   const caseLength = Lo + 2 * c + 2 * over;
   const depth = t + ease + Wo + 2 * c + ease + t; // spine, tray with air, flap
@@ -559,12 +750,11 @@ export function magneticBox(d: Drawing, spec: DielineSpec, size: Size, sizesAre:
     const linerHeight = boards.flap + boards.lid + boards.spine + 3 * joint + 15 - 2;
     d.part({
       id: 'case-liner',
-      name: 'Case inside paper',
+      name: d.lining.material ? 'Case inside lining' : 'Case inside paper',
       group: 'covering',
-      material: 'Art paper or lining, about 0.2 mm',
-      thicknessMm: 0.2,
+      ...d.liner,
       outline: closedPath(rect(caseLength - 4, linerHeight)),
-      labels: [{ text: 'Case inside paper', at: { x: caseLength / 2 - 2, y: linerHeight / 2 } }],
+      labels: [{ text: d.lining.material ? 'Case inside lining' : 'Case inside paper', at: { x: caseLength / 2 - 2, y: linerHeight / 2 } }],
       notes: ['Covers the inside of the flap, lid and spine and runs 15 mm under the tray. 2 mm short of the boards all round.'],
     });
   }
@@ -626,7 +816,7 @@ export function drawerBox(d: Drawing, spec: DielineSpec, size: Size, sizesAre: '
     notes: pull === 'ribbon' ? ['The slot in one short end takes a 20 mm ribbon.'] : [],
   });
   const inside = closedPath([{ x: t, y: t }, { x: Lo - t, y: t }, { x: Lo - t, y: Wo - t }, { x: t, y: Wo - t }]);
-  floorLiner(d, inside);
+  lineInside(d, inside, Ho - t);
 
   const Ls = Lo + 2 * c;
   const Ws = Wo + 2 * (c + air + t);

@@ -31,6 +31,7 @@ import { Material } from './entities/material.entity';
 import { ProductTemplate } from './entities/product-template.entity';
 import { Tooling } from './entities/tooling.entity';
 import { WorkCenter } from './entities/work-center.entity';
+import { withPriceStatus } from './price-status';
 
 /**
  * CRUD over the costing catalog. Every query is tenant-scoped at this layer —
@@ -75,7 +76,9 @@ export class CatalogService {
     tenantId: string,
     payload: CreateMaterialPayload,
   ): Promise<Material> {
-    return this.materials.save(this.materials.create({ ...payload, tenantId }));
+    return this.materials.save(
+      this.materials.create({ ...withPriceStatus(payload), tenantId }),
+    );
   }
 
   async updateMaterial(
@@ -87,7 +90,7 @@ export class CatalogService {
     if (payload.uom !== undefined && payload.uom !== material.uom) {
       await this.assertUomChangeable(tenantId, material);
     }
-    Object.assign(material, payload);
+    Object.assign(material, withPriceStatus(payload, material));
     // The patch alone can pass while the result does not: clearing a
     // dimension on a sheet material says nothing about `uom`. Checked on the
     // merged material, as the import path does.
@@ -137,7 +140,9 @@ export class CatalogService {
       throw new BadRequestException(
         `"${material.name}" is on open purchase orders (${orders
           .map((o) => o.po_number)
-          .join(', ')}) in ${material.uom.toLowerCase()}. Receive or cancel them before changing its unit.`,
+          .join(
+            ', ',
+          )}) in ${material.uom.toLowerCase()}. Receive or cancel them before changing its unit.`,
       );
     }
   }

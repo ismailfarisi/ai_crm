@@ -340,6 +340,7 @@ export class ProductionService {
           item.templateId,
           item.parameters ?? {},
           qty,
+          item.dielineId,
         );
       } catch (err) {
         skip(

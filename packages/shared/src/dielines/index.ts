@@ -2,7 +2,20 @@ export { buildDieline, dielineQuestions, isRigidStyle, requiredSizes, type Dieli
 export { DIELINE_EXAMPLES, type DielineExample } from './examples';
 export { dielineDxf } from './dxf';
 export { dielineSpecFromCosting, dielineSpecFromRfqItem } from './from-costing';
-export { BOARD_INFO, COVERING_INFO, DIELINE_BOARDS, DIELINE_COVERINGS, type DielineBoard, type DielineCovering } from './materials';
+export { LayoutError, layOutOnRoll, layOutOnSheets, type CutLayout, type LayoutPiece, type PlacedPiece } from './layout';
+export * from './material-cost';
+export * from './quote-material';
+export {
+  BOARD_INFO,
+  COVERING_INFO,
+  DIELINE_BOARDS,
+  DIELINE_COVERINGS,
+  DIELINE_LININGS,
+  LINING_INFO,
+  type DielineBoard,
+  type DielineCovering,
+  type DielineLining,
+} from './materials';
 export { dielinePdf } from './pdf';
 export {
   DIELINE_READING_JSON_SCHEMA,

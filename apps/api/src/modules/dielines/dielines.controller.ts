@@ -23,6 +23,7 @@ import {
   changeDielineSchema,
   createDielineSchema,
   DIELINE_FORMATS,
+  dielineCostSetupSchema,
   dielineFromQuoteLineSchema,
   PERMISSIONS,
   readDielineSchema,
@@ -30,6 +31,7 @@ import {
   type ApproveDielinePayload,
   type ChangeDielinePayload,
   type CreateDielinePayload,
+  type DielineCostSetupPayload,
   type DielineFormat,
   type DielineFromQuoteLinePayload,
   type ReadDielinePayload,
@@ -121,6 +123,44 @@ export class DielinesController {
     @Body(zodBody(updateDielineSchema)) body: UpdateDielinePayload,
   ) {
     return this.dielines.update(user, id, body.spec);
+  }
+
+  @Post(':id/redraw-for-line')
+  @HttpCode(200)
+  @RequirePermissions(PERMISSIONS.DIELINE_MANAGE, PERMISSIONS.QUOTE_READ)
+  @ApiOperation({
+    summary: 'Redraw it at the size a quote line has now; a draft again',
+  })
+  redrawForLine(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(zodBody(dielineFromQuoteLineSchema))
+    body: DielineFromQuoteLinePayload,
+  ) {
+    return this.dielines.redrawForLine(user, id, body.quoteId, body.lineId);
+  }
+
+  @Get(':id/material-cost')
+  @RequirePermissions(PERMISSIONS.DIELINE_READ, PERMISSIONS.QUOTE_VIEW_COST)
+  @ApiOperation({ summary: 'What its material is costed from' })
+  materialCost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.dielines.materialCost(user, id);
+  }
+
+  @Put(':id/material-cost')
+  @RequirePermissions(PERMISSIONS.DIELINE_MANAGE, PERMISSIONS.QUOTE_VIEW_COST)
+  @ApiOperation({
+    summary: 'Save the quantity, spoilage and materials it is costed with',
+  })
+  saveMaterialCost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(zodBody(dielineCostSetupSchema)) body: DielineCostSetupPayload,
+  ) {
+    return this.dielines.saveMaterialCost(user, id, body);
   }
 
   @Post(':id/propose')

@@ -43,7 +43,7 @@ import { Can } from '@/components/auth/can';
 import { useCan } from '@/lib/session-context';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { EmptyState, PageHeader } from '@/components/ui/primitives';
+import { Badge, EmptyState, PageHeader } from '@/components/ui/primitives';
 import { DataTable } from '@/components/ui/data-table';
 import { DataTableColumnHeader } from '@/components/ui/data-table/data-table-column-header';
 import { ImportLink } from '@/components/imports/import-link';
@@ -272,7 +272,10 @@ export function CatalogView() {
         accessorKey: 'costPerUom',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Cost" />,
         cell: ({ row }) => (
-          <span className="tabular-nums text-ink">{formatMoney(row.original.costPerUom, currency, { decimals: 4 })}</span>
+          <span className="inline-flex flex-wrap items-center gap-2 tabular-nums text-ink">
+            {formatMoney(row.original.costPerUom, currency, { decimals: 4 })}
+            {!row.original.costConfirmedAt && <Badge tone="warning">Estimate</Badge>}
+          </span>
         ),
       },
       {
@@ -283,6 +286,8 @@ export function CatalogView() {
             <span className="text-ink-muted tabular-nums">
               {row.original.sheetWidthMm} × {row.original.sheetHeightMm} mm
             </span>
+          ) : row.original.uom === 'METRE' && row.original.sheetWidthMm ? (
+            <span className="text-ink-muted tabular-nums">{row.original.sheetWidthMm} mm roll</span>
           ) : (
             <span className="text-ink-subtle">—</span>
           ),
