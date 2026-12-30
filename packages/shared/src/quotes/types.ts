@@ -2,6 +2,7 @@ import type { BillingStage } from '../orders/billing';
 import { documentTaxLines, type DocumentTaxLine } from '../tax/tax';
 import { addCalendarDays, documentDay, endOfDocumentDate, startOfDocumentDay } from '../platform/dates';
 import type { QuickCostInput } from '../costing/quick';
+import type { DielineCostNote } from '../costing/types';
 
 export type QuoteLineItemType = 'product' | 'section' | 'note';
 
@@ -68,6 +69,8 @@ export interface QuoteLineCostSnapshot {
   overheadCost?: number;
   /** Quick costing only: what is bought in for the job, as typed. */
   boughtInCost?: number;
+  /** Set when the material was to be measured from a die line: whether it was, and what is still a guess. */
+  dieline?: DielineCostNote;
 }
 
 export interface QuoteLineItem {
@@ -114,6 +117,11 @@ export interface QuoteLineItem {
    * re-costed from its template line, never added a second time.
    */
   toolingForLineId?: string | null;
+  /**
+   * Template lines: the die line the material cost is measured from, redrawn
+   * at this line's own size. A typed line keeps its die line in `quickCost`.
+   */
+  dielineId?: string | null;
 
   cost?: QuoteLineCostSnapshot | null;
 

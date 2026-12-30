@@ -90,6 +90,19 @@ describe('MaterialCostsService', () => {
     });
   });
 
+  it('marks what was last paid as a confirmed price, which an average is not', async () => {
+    const { service, catalog } = setup([row()]);
+    await service.apply(
+      TENANT,
+      { type: 'MATERIAL', id: 'm1' },
+      'LAST_PURCHASE',
+    );
+    expect(catalog.updateMaterial).toHaveBeenCalledWith(TENANT, 'm1', {
+      costPerUom: 7.1614,
+      costConfirmed: true,
+    });
+  });
+
   it('refuses a figure that is not on offer', async () => {
     const { service } = setup([]);
     await expect(

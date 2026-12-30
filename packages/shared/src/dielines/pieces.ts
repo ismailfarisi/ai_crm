@@ -27,7 +27,7 @@ import {
   type Point,
   type Vertex,
 } from './geometry';
-import { BOARD_INFO, COVERING_INFO, type DielineBoard, type DielineCovering } from './materials';
+import { BOARD_INFO, COVERING_INFO, LINING_INFO, type DielineBoard, type DielineCovering, type DielineLining } from './materials';
 import { flatProblems, type FlatNet, type FoldLine } from './net';
 import { circle, profiledEdge, shapePath, type EdgeProfile, type ShapeSpec } from './shapes';
 import type { DielineCheck, DielinePart, DielinePartGroup } from './types';
@@ -50,6 +50,7 @@ export class Drawing {
     readonly covering: DielineCovering,
     readonly c: number,
     readonly turnIn: number,
+    readonly lining: { material: DielineLining | null; walls: boolean } = { material: null, walls: false },
   ) {}
 
   assume(note: string): void {
@@ -159,6 +160,12 @@ export class Drawing {
     return `${COVERING_INFO[this.covering].label}, about ${round(this.c, 2)} mm`;
   }
 
+  /** The lining's own label and thickness; a plain paper when nobody chose one. */
+  get liner(): { material: string; thicknessMm: number } {
+    if (!this.lining.material) return { material: 'Art paper or lining, about 0.2 mm', thicknessMm: 0.2 };
+    return liningOf(this.lining.material);
+  }
+
   get covered(): boolean {
     return this.covering !== 'none';
   }
@@ -168,6 +175,11 @@ export class Drawing {
     return this.covering === 'printed_paper' ? 3 : undefined;
   }
 }
+
+export const liningOf = (lining: DielineLining): { material: string; thicknessMm: number } => ({
+  material: `${LINING_INFO[lining].label}, about ${LINING_INFO[lining].thicknessMm} mm`,
+  thicknessMm: LINING_INFO[lining].thicknessMm,
+});
 
 export interface PartInput {
   id: string;
@@ -400,6 +412,8 @@ export function wallStrip(
     perBox?: number;
     edge?: EdgeProfile | null;
     holes?: Path[];
+    /** Places the wall's magnets once it is known where its sides are. */
+    magnets?: (sides: Development['sides']) => Path[];
     notes?: string[];
     group?: DielinePartGroup;
   },
@@ -432,6 +446,7 @@ export function wallStrip(
     perBox: input.perBox,
     outline: stripPath(dev.length, input.height, input.edge, dev.corners),
     holes: input.holes,
+    magnets: input.magnets?.(dev.sides),
     folds: dev.corners.map((x) => ({
       line: 'v_groove' as const,
       path: line({ x, y: 0 }, { x, y: input.height - (input.edge && input.edge.kind !== 'plain' ? input.edge.depth_mm : 0) }),

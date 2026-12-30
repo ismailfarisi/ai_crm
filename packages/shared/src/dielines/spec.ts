@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DIELINE_BOARDS, DIELINE_COVERINGS } from './materials';
+import { DIELINE_BOARDS, DIELINE_COVERINGS, DIELINE_LININGS } from './materials';
 import { DIELINE_SHAPES, EDGE_PROFILES } from './shapes';
 
 /**
@@ -25,6 +25,8 @@ export const DIELINE_STYLES = [
   'rigid_lid_and_base',
   'rigid_shoulder',
   'rigid_magnetic',
+  'rigid_collapsible',
+  'rigid_hinged',
   'rigid_drawer',
   'custom_fold',
   'parts_only',
@@ -42,13 +44,15 @@ export const DIELINE_STYLE_LABELS: Record<DielineStyle, string> = {
   rigid_lid_and_base: 'Rigid lid and base box',
   rigid_shoulder: 'Rigid shoulder box',
   rigid_magnetic: 'Rigid magnetic book box',
+  rigid_collapsible: 'Fold-flat magnetic box',
+  rigid_hinged: 'Rigid hinged-lid box',
   rigid_drawer: 'Rigid drawer box',
   custom_fold: 'Custom folding shape',
   parts_only: 'Loose parts',
 };
 
 /** Styles whose floor can be any shape; the rest are rectangular by nature. */
-export const SHAPED_STYLES: DielineStyle[] = ['folding_tray', 'rigid_lid_and_base', 'rigid_shoulder'];
+export const SHAPED_STYLES: DielineStyle[] = ['folding_tray', 'rigid_lid_and_base', 'rigid_shoulder', 'rigid_hinged'];
 
 export const CUTOUT_PLACES = ['lid', 'front', 'back', 'left', 'right', 'base'] as const;
 export type CutoutPlace = (typeof CUTOUT_PLACES)[number];
@@ -156,6 +160,10 @@ export const dielineSpecSchema = z.object({
   covering: z.enum(DIELINE_COVERINGS).nullish(),
   covering_thickness_mm: z.number().min(0).max(5).nullish(),
   turn_in_mm: z.number().min(5).max(60).nullish(),
+  /** What the inside is lined with. Left out, a wrapped box still gets a paper on its floor. */
+  lining: z.enum(DIELINE_LININGS).nullish(),
+  /** Whether the lining goes up the walls and into the lid, or only covers the floor. */
+  lining_covers: z.enum(['floor', 'all']).nullish(),
   lid_height_mm: optMm,
   /** Shoulder boxes: the band of inner collar left showing when closed. */
   reveal_mm: z.number().min(0).max(100).nullish(),
@@ -163,6 +171,10 @@ export const dielineSpecSchema = z.object({
   /** Trays: also draw a matching lid. */
   with_lid: z.boolean().nullish(),
   fold: z.enum(['side', 'top', 'none']).nullish(),
+  /** Hinged lids: magnets in the front walls, or nothing. */
+  closure: z.enum(['magnets', 'none']).nullish(),
+  /** Hinged lids: an inner collar that the lid closes over. */
+  collar: z.boolean().nullish(),
   /** Drawers: how it is pulled out. */
   pull: z.enum(['ribbon', 'thumb_notch', 'none']).nullish(),
   wall_edge: edgeSchema.nullish(),
@@ -174,6 +186,8 @@ export const dielineSpecSchema = z.object({
       rows: z.number().int().min(1).max(12).nullish(),
       columns: z.number().int().min(1).max(12).nullish(),
       pockets: z.array(pocketSchema).max(60).nullish(),
+      /** Foam and board inserts: what they are covered in. */
+      covered_in: z.enum(DIELINE_LININGS).nullish(),
     })
     .nullish(),
   loose_parts: z.array(loosePartSchema).max(20).nullish(),

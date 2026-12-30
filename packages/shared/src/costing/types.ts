@@ -21,6 +21,8 @@ export interface Material {
   grain?: GrainDirection;
   /** Default scrap allowance, 0-1. A template line may override it. */
   wastePct?: number;
+  /** When a person last confirmed the price with a supplier; empty while it is an estimate. */
+  costConfirmedAt?: string | null;
 }
 
 export interface WorkCenter {
@@ -244,6 +246,20 @@ export interface PriceResult {
   grandTotal: number;
 }
 
+/** What a linked die line did to a line's material cost. Reveals cost, so it travels with it. */
+export interface DielineCostNote {
+  dielineId: string;
+  number: string;
+  /** True when the material cost is the one measured from the die line. */
+  used: boolean;
+  /** Why it is not, in a sentence for a person. */
+  problem: string | null;
+  /** The size the box was drawn at for this line, when it is not the size saved on the die line. */
+  redrawnAt: string | null;
+  /** Materials on the line whose price nobody has confirmed with a supplier. */
+  estimates: string[];
+}
+
 export interface CostBreakdown {
   templateId: string;
   templateVersion: number;
@@ -278,6 +294,8 @@ export interface CostBreakdown {
   /** Full evaluation scope, so a quote can explain itself six months later. */
   scope: Record<string, ExprValue>;
   warnings: string[];
+  /** Present when the line is costed from a die line. */
+  dieline?: DielineCostNote;
 }
 
 export interface PriceBreak {

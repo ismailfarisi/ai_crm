@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { z } from 'zod';
 import { In, Repository } from 'typeorm';
 import {
   calculateQuoteTotals,
@@ -24,13 +25,18 @@ import {
   describeTemplateLine,
   CostingError,
   DEFAULT_COSTING_POLICY,
+  dielineForQuickCost,
+  dielineMaterialSwap,
   estimateWorkingDays,
   evaluateGuardrails,
   ExpressionError,
+  missingDielineSwap,
+  resolveParameters,
   type CostBreakdown,
   type CostingCatalog,
   type ExprValue,
   type Material as MaterialSpec,
+  type MaterialSwap,
   type MaterialUom,
   type PriceBreak,
   type PriceBreaksPayload,
@@ -50,6 +56,7 @@ import {
   UNIT_PRICE_STEP,
 } from '@saas/shared';
 import { fxRateFor } from '../finance/fx';
+import { Dieline } from '../dielines/entities/dieline.entity';
 import { CatalogItem } from './entities/catalog-item.entity';
 import { CostingPolicy } from './entities/costing-policy.entity';
 import { Material } from './entities/material.entity';
@@ -126,6 +133,8 @@ export class CostingService {
     private readonly templates: Repository<ProductTemplate>,
     @InjectRepository(CostingPolicy)
     private readonly policies: Repository<CostingPolicy>,
+    @InjectRepository(Dieline)
+    private readonly dielines: Repository<Dieline>,
   ) {}
 
   /** The tenant's floors and shop rate, falling back to the shared defaults before setup. */
@@ -184,6 +193,10 @@ export class CostingService {
   ): Promise<ResolvedLines> {
     const catalog = await this.loadCostingCatalog(tenantId);
     const factor = await this.quoteFactor(tenantId, payload.currency);
+    const drawn = await this.dielinesById(
+      tenantId,
+      payload.lines.map((l) => (l.kind === 'TEMPLATE' ? l.dielineId : null)),
+    );
     const lines: QuoteLineItem[] = [];
     const warnings: string[] = [];
     let leadTimeDays = 0;
@@ -224,7 +237,9 @@ export class CostingService {
         input.quantity,
         {
           toolingAlreadyOwned: input.toolingAlreadyOwned,
+          dielineId: input.dielineId,
         },
+        drawn,
       );
 
       warnings.push(
@@ -275,6 +290,10 @@ export class CostingService {
   ): Promise<MaterialDemand[]> {
     const catalog = await this.loadCostingCatalog(tenantId);
     const byMaterial = new Map<string, MaterialDemand>();
+    const drawn = await this.dielinesById(
+      tenantId,
+      (items ?? []).map((item) => item.dielineId),
+    );
 
     for (const item of items ?? []) {
       if (item.type !== 'product' || !item.templateId) continue;
@@ -289,7 +308,8 @@ export class CostingService {
         catalog,
         item.parameters ?? {},
         item.quantity ?? 1,
-        {},
+        { dielineId: item.dielineId },
+        drawn,
       );
 
       for (const line of breakdown.materials) {
@@ -349,6 +369,7 @@ export class CostingService {
           item.parameters ?? {},
           Math.max(1, Math.round(Number(item.quantity) || 1)),
           { toolingAlreadyOwned: ownedTooling(item.toolingAlreadyOwned) },
+          new Map(),
         );
         for (const line of breakdown.tooling) {
           if (!line.reused && catalog.tooling[line.toolingId]?.reusable) {
@@ -376,6 +397,7 @@ export class CostingService {
     templateId: string,
     parameters: Record<string, unknown>,
     quantity: number,
+    dielineId?: string | null,
   ): Promise<{
     template: ProductTemplate;
     breakdown: CostBreakdown;
@@ -393,7 +415,8 @@ export class CostingService {
       catalog,
       parameters,
       quantity,
-      {},
+      { dielineId },
+      await this.dielinesById(tenantId, [dielineId]),
     );
     return { template, breakdown, catalog };
   }
@@ -420,6 +443,13 @@ export class CostingService {
         if (error instanceof BadRequestException) return null;
         throw error;
       },
+    );
+    const drawn = await this.dielinesById(
+      tenantId,
+      (items ?? []).flatMap((item) => [
+        item.dielineId,
+        item.quickCost?.dielineId,
+      ]),
     );
     const staleLineIds: string[] = [];
     const movedLineIds: string[] = [];
@@ -474,7 +504,11 @@ export class CostingService {
             Math.max(1, Math.round(Number(item.quantity) || 1)),
             // The context the line was priced with: a die the customer
             // already owns stays uncharged on every later save.
-            { toolingAlreadyOwned: ownedTooling(item.toolingAlreadyOwned) },
+            {
+              toolingAlreadyOwned: ownedTooling(item.toolingAlreadyOwned),
+              dielineId: item.dielineId,
+            },
+            drawn,
           );
           breakdowns.set(item.id, breakdown);
           noteMove(item, breakdown.totalCost);
@@ -490,6 +524,7 @@ export class CostingService {
               laborCost: breakdown.laborCost,
               toolingCost: breakdown.amortizedToolingCost,
               overheadCost: breakdown.overheadCost,
+              ...(breakdown.dieline ? { dieline: breakdown.dieline } : {}),
             },
           });
         } catch {
@@ -540,6 +575,12 @@ export class CostingService {
             quickCost,
             catalog,
             Number(item.quantity) || 0,
+            this.quickDieline(
+              quickCost,
+              Number(item.quantity) || 1,
+              drawn,
+              catalog,
+            ),
           );
           noteMove(item, breakdown.totalCost);
           recosted.push({
@@ -670,10 +711,19 @@ export class CostingService {
     const spec = this.toSpec(entity);
     const parameters = payload.parameters as Record<string, ExprValue>;
 
+    const drawn = await this.dielinesById(tenantId, [payload.dielineId]);
+
     const breaks = this.guard(() =>
       calculatePriceBreaks(spec, catalog, parameters, payload.quantities, {
         toolingAlreadyOwned: payload.toolingAlreadyOwned,
         shopOverheadPct: catalog.shopOverheadPct,
+        swapMaterials: this.swapFor(
+          entity,
+          catalog,
+          payload.parameters,
+          payload.dielineId,
+          drawn,
+        ),
       }),
     );
 
@@ -687,7 +737,9 @@ export class CostingService {
       largest,
       {
         toolingAlreadyOwned: payload.toolingAlreadyOwned,
+        dielineId: payload.dielineId,
       },
+      drawn,
     );
 
     const factor = await this.quoteFactor(tenantId, payload.currency);
@@ -721,7 +773,8 @@ export class CostingService {
     catalog: TenantCostingCatalog,
     parameters: Record<string, unknown>,
     quantity: number,
-    context: { toolingAlreadyOwned?: string[] },
+    context: { toolingAlreadyOwned?: string[]; dielineId?: string | null },
+    drawn: Map<string, Dieline>,
   ): CostBreakdown {
     return this.guard(() =>
       costTemplate(
@@ -729,9 +782,74 @@ export class CostingService {
         catalog,
         parameters as Record<string, ExprValue>,
         quantity,
-        { ...context, shopOverheadPct: catalog.shopOverheadPct },
+        {
+          toolingAlreadyOwned: context.toolingAlreadyOwned,
+          shopOverheadPct: catalog.shopOverheadPct,
+          swapMaterials: this.swapFor(
+            entity,
+            catalog,
+            parameters,
+            context.dielineId,
+            drawn,
+          ),
+        },
       ),
     );
+  }
+
+  /** The die lines a set of lines names, that this tenant still has. */
+  private async dielinesById(
+    tenantId: string,
+    ids: (string | null | undefined)[],
+  ): Promise<Map<string, Dieline>> {
+    // Line items are JSON, so an id is only as good as whoever wrote it.
+    const wanted = [...new Set(ids)].filter(
+      (id): id is string => z.guid().safeParse(id).success,
+    );
+    if (!wanted.length) return new Map();
+    const rows = await this.dielines.find({
+      where: { tenantId, id: In(wanted) },
+    });
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /** Puts a die line's measured material in place of the template's estimate. */
+  private swapFor(
+    entity: ProductTemplate,
+    catalog: TenantCostingCatalog,
+    parameters: Record<string, unknown>,
+    dielineId: string | null | undefined,
+    drawn: Map<string, Dieline>,
+  ): MaterialSwap | undefined {
+    if (!dielineId) return undefined;
+    const dieline = drawn.get(dielineId);
+    if (!dieline) return missingDielineSwap(dielineId, catalog.materials);
+    return this.guard(() =>
+      dielineMaterialSwap(
+        dieline,
+        entity.templateKey,
+        // With the defaults filled in, as the template itself is costed.
+        resolveParameters(
+          this.toSpec(entity),
+          parameters as Record<string, ExprValue>,
+        ),
+        catalog.materials,
+      ),
+    );
+  }
+
+  private quickDieline(
+    quickCost: { dielineId?: string | null },
+    quantity: number,
+    drawn: Map<string, Dieline>,
+    catalog: TenantCostingCatalog,
+  ) {
+    const dieline = quickCost.dielineId
+      ? drawn.get(quickCost.dielineId)
+      : undefined;
+    return dieline
+      ? dielineForQuickCost(dieline, quantity, catalog.materials)
+      : undefined;
   }
 
   /** The overhead a new quick costing starts with: the shop-wide rate. */
@@ -789,9 +907,15 @@ export class CostingService {
       this.getPolicy(tenantId),
       this.quoteFactor(tenantId, dto.currency),
     ]);
+    const drawn = await this.dielinesById(tenantId, [dto.quickCost.dielineId]);
     let breakdown: QuickCostBreakdown;
     try {
-      breakdown = costQuickLine(dto.quickCost, catalog, dto.quantity);
+      breakdown = costQuickLine(
+        dto.quickCost,
+        catalog,
+        dto.quantity,
+        this.quickDieline(dto.quickCost, dto.quantity, drawn, catalog),
+      );
     } catch (error) {
       if (error instanceof QuickCostError) {
         throw new BadRequestException(error.message);
@@ -941,6 +1065,7 @@ export class CostingService {
       toolingAlreadyOwned: input.toolingAlreadyOwned?.length
         ? [...input.toolingAlreadyOwned]
         : null,
+      ...(input.dielineId ? { dielineId: input.dielineId } : {}),
       effortMinutes: breakdown.totalMinutes,
       cost: {
         unitCost: breakdown.unitCost,
@@ -951,6 +1076,7 @@ export class CostingService {
         laborCost: breakdown.laborCost,
         toolingCost: breakdown.amortizedToolingCost,
         overheadCost: breakdown.overheadCost,
+        ...(breakdown.dieline ? { dieline: breakdown.dieline } : {}),
       },
     };
   }
@@ -1009,6 +1135,7 @@ export class CostingService {
             sheetHeightMm: row.sheetHeightMm ?? undefined,
             grain: row.grain,
             wastePct: row.wastePct,
+            costConfirmedAt: row.costConfirmedAt?.toISOString() ?? null,
           },
         ]),
       ),

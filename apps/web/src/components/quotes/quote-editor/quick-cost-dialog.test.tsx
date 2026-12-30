@@ -6,9 +6,10 @@ import { api } from '@/lib/api/endpoints';
 import { QuickCostDialog } from './quick-cost-dialog';
 
 vi.mock('@/lib/api/endpoints', () => ({
-  api: { catalog: { quickCostOptions: vi.fn(), quickCost: vi.fn() } },
-  queryKeys: { quickCostOptions: ['catalog', 'quick-cost', 'options'] },
+  api: { catalog: { quickCostOptions: vi.fn(), quickCost: vi.fn() }, dielines: { list: vi.fn() } },
+  queryKeys: { quickCostOptions: ['catalog', 'quick-cost', 'options'], dielines: ['dielines'] },
 }));
+vi.mock('@/lib/session-context', () => ({ useCan: () => true }));
 
 const ACRYLIC = '33333333-3333-4333-8333-333333333333';
 const ROUTER = '44444444-4444-4444-8444-444444444444';
@@ -63,6 +64,7 @@ describe('QuickCostDialog', () => {
       targetMarginPct: 0.25,
       floorEnforced: true,
     });
+    vi.mocked(api.dielines.list).mockResolvedValue([]);
     vi.mocked(api.catalog.quickCost).mockResolvedValue({
       breakdown,
       currencyFactor: 1,
@@ -72,6 +74,27 @@ describe('QuickCostDialog', () => {
       targetMarginPct: 0.25,
       suggestedUnitPrice: 720,
     } as never);
+  });
+
+  it('takes the box from a die line, and shows what it measured', async () => {
+    const id = '55555555-5555-4555-8555-555555555555';
+    vi.mocked(api.dielines.list).mockResolvedValue([{ id, number: 'DL-1', title: 'Gift box', sizeLabel: '200 x 150 x 60 mm' }] as never);
+    vi.mocked(api.catalog.quickCost).mockResolvedValue({
+      breakdown: {
+        ...breakdown,
+        materials: [],
+        dieline: {
+          lines: [{ materialId: ACRYLIC, name: 'Test board', uom: 'SHEET', quantity: 9, wastePct: 0, purchaseUnits: 9, unitCost: 10, cost: 90 }],
+          note: { dielineId: id, number: 'DL-1', used: true, problem: null, redrawnAt: null, estimates: ['Test board'] },
+        },
+      },
+      currencyFactor: 1, subtotal: 1000, marginAmount: 460, marginPct: 0.46, targetMarginPct: 0.25, suggestedUnitPrice: 720,
+    } as never);
+    renderDialog();
+    fireEvent.change(await screen.findByLabelText('Die line'), { target: { value: id } });
+    expect(await screen.findByText(/Test board: 9 sheets/)).toBeTruthy();
+    expect(screen.getByText(/not confirmed with a supplier: Test board/)).toBeTruthy();
+    expect(vi.mocked(api.catalog.quickCost).mock.calls[0][0].quickCost).toMatchObject({ dielineId: id, materials: [] });
   });
 
   it('costs the chosen material on the server and applies the suggested price', async () => {

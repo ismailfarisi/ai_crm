@@ -74,6 +74,8 @@ const materialFields = z.object({
   grain: grainDirectionSchema.default('NONE'),
   wastePct: fraction.default(0),
   isActive: z.boolean().default(true),
+  /** A person confirmed this price with a supplier. Left out, a changed price is an estimate again. */
+  costConfirmed: z.boolean().optional(),
 });
 
 const sheetDimensionsRequired = {
@@ -275,6 +277,8 @@ export const resolveLineSchema = z.discriminatedUnion('kind', [
     parameters: z.record(z.string().max(60), parameterValue).default({}),
     /** Dies the customer already paid for, so they are not charged twice. */
     toolingAlreadyOwned: z.array(z.uuid()).max(50).default([]),
+    /** Take the material cost from this die line, redrawn at the line's own size. */
+    dielineId: z.uuid().nullish(),
     discount: z.coerce.number().min(0).max(100).default(0),
   }),
 ]);
@@ -300,6 +304,7 @@ export const priceBreaksSchema = z.object({
     .min(1, 'Give at least one quantity')
     .max(12),
   toolingAlreadyOwned: z.array(z.uuid()).max(50).default([]),
+  dielineId: z.uuid().nullish(),
 });
 
 /* ------------------------------------------------------------------ *
@@ -337,6 +342,7 @@ export const quickCostInputSchema = z.object({
     )
     .max(50)
     .default([]),
+  dielineId: z.uuid().nullish(),
   overheadPct: fraction.default(0),
   costedForQuantity: z.coerce.number().positive().max(10_000_000).default(1),
 });

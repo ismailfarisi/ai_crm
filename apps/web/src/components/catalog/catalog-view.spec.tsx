@@ -93,6 +93,7 @@ const material: MaterialDto = {
   sheetHeightMm: 1000,
   grain: 'LENGTH',
   wastePct: 0.05,
+  costConfirmedAt: null,
   isActive: true,
   createdAt: '2026-09-16T00:00:00Z',
   updatedAt: '2026-09-16T00:00:00Z',

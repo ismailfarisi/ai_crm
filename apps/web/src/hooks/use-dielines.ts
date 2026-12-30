@@ -2,20 +2,53 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { dielineFilename, type DielineDto, type DielineFormat, type DielineListItemDto, type DielineSpec } from '@saas/shared';
+import { dielineFilename, type DielineCostSetup, type DielineDto, type DielineFormat, type DielineListItemDto, type DielineSpec } from '@saas/shared';
 import { api, queryKeys } from '@/lib/api/endpoints';
 import { ApiError } from '@/lib/api/client';
 
 const describe = (error: unknown, fallback: string) =>
   error instanceof ApiError && error.message ? error.message : fallback;
 
-export const useDielines = () => useQuery({ queryKey: queryKeys.dielines, queryFn: () => api.dielines.list() });
+export const useDielines = (enabled = true) => useQuery({ queryKey: queryKeys.dielines, queryFn: () => api.dielines.list(), enabled });
 
 export const useQuoteDielines = (quoteId: string, enabled: boolean) =>
   useQuery({ queryKey: queryKeys.quoteDielines(quoteId), queryFn: () => api.dielines.list(quoteId), enabled });
 
 export const useDieline = (id: string) =>
   useQuery({ queryKey: queryKeys.dieline(id), queryFn: () => api.dielines.get(id) });
+
+/** What a die line's material is costed from. Asked for only by people who may see cost. */
+export const useDielineMaterialCost = (id: string, revision: number, enabled: boolean) =>
+  useQuery({
+    // A new revision can have other layers, so it starts again.
+    queryKey: [...queryKeys.dielineMaterialCost(id), revision],
+    queryFn: () => api.dielines.materialCost(id),
+    enabled,
+  });
+
+export function useSaveDielineMaterialCost(id: string, revision: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (setup: DielineCostSetup) => api.dielines.saveMaterialCost(id, setup),
+    onSuccess: (next) => {
+      queryClient.setQueryData([...queryKeys.dielineMaterialCost(id), revision], next);
+      toast.success('Saved. Quote lines costed from this die line use it when they are next costed.');
+    },
+    onError: (error) => toast.error(describe(error, 'Could not save the material cost')),
+  });
+}
+
+export function useRedrawDieline() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...line }: { id: string; quoteId: string; lineId: string }) => api.dielines.redrawForLine(id, line),
+    onSuccess: async (next) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.dielines });
+      toast.success(`${next.number} is drawn at this line's size, as revision ${next.revision}`);
+    },
+    onError: (error) => toast.error(describe(error, 'Could not redraw it')),
+  });
+}
 
 /** Anything that makes new die lines: a request, a starting box, or a costed quote line. */
 export function useMakeDielines() {

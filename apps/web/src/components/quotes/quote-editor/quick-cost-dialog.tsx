@@ -5,6 +5,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   convertLineCost,
+  PERMISSIONS,
+  hasQuickCostInputs,
   quickCostSnapshot,
   type MaterialUom,
   type QuickCostInput,
@@ -17,6 +19,8 @@ import {
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useDebounced } from '@/hooks/use-catalog';
+import { useDielines } from '@/hooks/use-dielines';
+import { useCan } from '@/lib/session-context';
 import { api, queryKeys } from '@/lib/api/endpoints';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from './quote-lines-table';
@@ -104,6 +108,9 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
       per: b.per ?? QUICK_COST_DEFAULT_PER.boughtIn,
     })),
   );
+  const canReadDielines = useCan({ permission: PERMISSIONS.DIELINE_READ });
+  const { data: dielines = [] } = useDielines(canReadDielines);
+  const [dielineId, setDielineId] = useState<string>(existing?.dielineId ?? '');
   const [overhead, setOverhead] = useState<string | null>(() =>
     existing ? String(Number((existing.overheadPct * 100).toFixed(2))) : null,
   );
@@ -122,12 +129,13 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
       boughtIn: boughtIn
         .filter((b) => b.description.trim() && positive(b.amount))
         .map((b) => ({ description: b.description.trim(), amount: Number(b.amount), per: b.per })),
+      ...(dielineId ? { dielineId } : {}),
       overheadPct: Math.min(1, Math.max(0, (Number(overheadText) || 0) / 100)),
       costedForQuantity: quantity,
     };
-  }, [materials, hours, boughtIn, overheadText, quantity]);
+  }, [materials, hours, boughtIn, dielineId, overheadText, quantity]);
 
-  const hasInputs = input.materials.length + input.hours.length + input.boughtIn.length > 0;
+  const hasInputs = hasQuickCostInputs(input);
   // Asked of the server once the inputs sit still; nothing is costed here.
   const settled = useDebounced(input, 300);
   const previewPayload = {
@@ -140,7 +148,7 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
   const previewQuery = useQuery({
     queryKey: ['catalog', 'quick-cost', 'preview', previewPayload],
     queryFn: () => api.catalog.quickCost(previewPayload),
-    enabled: hasInputs && settled.materials.length + settled.hours.length + settled.boughtIn.length > 0,
+    enabled: hasInputs && hasQuickCostInputs(settled),
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -198,6 +206,37 @@ function QuickCostForm({ line, currency, baseCurrency, onClose, onApply }: Quick
         <p className="text-sm text-danger">Could not load your materials and machines.</p>
       ) : (
         <div className="space-y-5">
+          {(dielines.length > 0 || dielineId) && (
+            <Section title="Box from a die line" hint="Its material is measured from the drawing for this quantity. Add the labour and anything else below.">
+              <select
+                aria-label="Die line"
+                value={dielineId}
+                onChange={(e) => setDielineId(e.target.value)}
+                className={cn(CONTROL, 'w-full')}
+              >
+                <option value="">No die line</option>
+                {dielines.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.number} {d.title}, {d.sizeLabel}
+                  </option>
+                ))}
+                {dielineId && !dielines.some((d) => d.id === dielineId) && <option value={dielineId}>The die line used before</option>}
+              </select>
+              {breakdown?.dieline && breakdown.dieline.note.dielineId === dielineId && (
+                <div className="space-y-0.5 text-xs text-ink-muted tabular-nums">
+                  {breakdown.dieline.lines.map((l, i) => (
+                    <p key={`${l.materialId}-${i}`}>
+                      {l.name}: {num(l.purchaseUnits)} {unitWord(l.uom, l.purchaseUnits)} × {money(l.unitCost)} = {money(l.cost)}
+                    </p>
+                  ))}
+                  {breakdown.dieline.note.estimates.length > 0 && (
+                    <p className="text-warning">Estimated prices, not confirmed with a supplier: {breakdown.dieline.note.estimates.join(', ')}.</p>
+                  )}
+                </div>
+              )}
+            </Section>
+          )}
+
           <Section title="Materials from stock" hint="How much the whole job uses; it grows if the quantity changes. Waste from the catalog is added.">
             {materials.map((row) => {
               const material = materialById.get(row.materialId);

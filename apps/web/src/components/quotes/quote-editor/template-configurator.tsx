@@ -28,6 +28,8 @@ interface TemplateConfiguratorProps {
   onBack: () => void;
   onAdd: (input: ConfiguredLine) => void;
   isAdding?: boolean;
+  /** Present when changing a line that is already on the quote. */
+  editing?: ConfiguredLine & { dielineId?: string | null };
 }
 
 /**
@@ -66,17 +68,24 @@ export function TemplateConfigurator({
   onBack,
   onAdd,
   isAdding = false,
+  editing,
 }: TemplateConfiguratorProps) {
   const canSeeCost = useCan({ permission: PERMISSIONS.QUOTE_VIEW_COST });
 
   // Ticked as owned unless the user unticks one: the list can arrive after
   // the configurator opens, and anything it adds starts ticked.
   const ownedHere = useMemo(() => toolingForTemplate(template, ownedTooling), [template, ownedTooling]);
-  const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
-  const toolingAlreadyOwned = useMemo(
-    () => ownedHere.map((tool) => tool.toolingId).filter((id) => !unticked.has(id)),
-    [ownedHere, unticked],
+  const [unticked, setUnticked] = useState<Set<string>>(
+    // A line on the quote keeps the choice it was costed with.
+    () => new Set(editing ? ownedHere.map((tool) => tool.toolingId).filter((id) => !editing.toolingAlreadyOwned.includes(id)) : []),
   );
+  const toolingAlreadyOwned = useMemo(() => {
+    const listed = new Set(ownedHere.map((tool) => tool.toolingId));
+    return [
+      ...ownedHere.map((tool) => tool.toolingId).filter((id) => !unticked.has(id)),
+      ...(editing?.toolingAlreadyOwned ?? []).filter((id) => !listed.has(id)),
+    ];
+  }, [ownedHere, unticked, editing]);
   const toggleOwned = (id: string, owned: boolean) =>
     setUnticked((prev) => {
       const next = new Set(prev);
@@ -86,9 +95,9 @@ export function TemplateConfigurator({
     });
 
   const [parameters, setParameters] = useState<Record<string, ParameterValue>>(() =>
-    Object.fromEntries(template.parameters.map((p) => [p.key, initialValue(p)])),
+    Object.fromEntries(template.parameters.map((p) => [p.key, editing?.parameters[p.key] ?? initialValue(p)])),
   );
-  const [quantity, setQuantity] = useState(500);
+  const [quantity, setQuantity] = useState(editing?.quantity ?? 500);
 
   const quantities = useMemo(() => {
     // Always price the quantity the user actually wants, alongside the
@@ -99,7 +108,7 @@ export function TemplateConfigurator({
 
   const { data, isLoading, error } = usePriceBreaks(
     template.id,
-    { parameters, quantities, toolingAlreadyOwned, currency },
+    { parameters, quantities, toolingAlreadyOwned, currency, ...(editing?.dielineId ? { dielineId: editing.dielineId } : {}) },
     true,
   );
 
@@ -128,7 +137,7 @@ export function TemplateConfigurator({
           type="button"
           onClick={onBack}
           className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
-          aria-label="Back to catalog"
+          aria-label={editing ? 'Close' : 'Back to catalog'}
         >
           <ArrowLeft className="size-4" aria-hidden />
         </button>
@@ -390,8 +399,8 @@ export function TemplateConfigurator({
           onClick={() => onAdd({ quantity, parameters, toolingAlreadyOwned })}
           className="shrink-0"
         >
-          <Plus className="size-4" aria-hidden />
-          Add to quote
+          {editing ? null : <Plus className="size-4" aria-hidden />}
+          {editing ? 'Update the line' : 'Add to quote'}
         </Button>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import type { QuoteLineCostSnapshot } from '../quotes/types';
-import type { CostingCatalog, MaterialUom } from './types';
+import type { CostingCatalog, DielineCostNote, MaterialUom } from './types';
 
 /**
  * Quick costing: what a hand-typed, one-off line costs, without building a
@@ -44,6 +44,8 @@ export interface QuickCostInput {
   materials: QuickCostMaterialInput[];
   hours: QuickCostHoursInput[];
   boughtIn: QuickCostBoughtInInput[];
+  /** A die line whose material is measured and added to what is entered here. */
+  dielineId?: string | null;
   /** Burden on the direct cost, 0-1. */
   overheadPct: number;
   /**
@@ -91,8 +93,16 @@ export interface QuickCostBoughtInLine {
   amount: number;
 }
 
+/** What a die line takes for the whole line, ready to be added to a quick costing. */
+export interface QuickCostDieline {
+  lines: QuickCostMaterialLine[];
+  note: DielineCostNote;
+}
+
 export interface QuickCostBreakdown {
   materials: QuickCostMaterialLine[];
+  /** The part of the material measured from a die line. */
+  dieline?: QuickCostDieline;
   hours: QuickCostHoursLine[];
   boughtIn: QuickCostBoughtInLine[];
   materialCost: number;
@@ -123,7 +133,7 @@ const cost4 = (value: number): number => Math.round(value * 10000) / 10000;
 /** True when the costing names anything at all; an empty one has no cost to give. */
 export function hasQuickCostInputs(input: QuickCostInput | null | undefined): input is QuickCostInput {
   return Boolean(
-    input && (input.materials?.length || input.hours?.length || input.boughtIn?.length),
+    input && (input.materials?.length || input.hours?.length || input.boughtIn?.length || input.dielineId),
   );
 }
 
@@ -138,7 +148,12 @@ export function costQuickLine(
   input: QuickCostInput,
   catalog: Pick<CostingCatalog, 'materials' | 'workCenters'>,
   lineQuantity: number,
+  dieline?: QuickCostDieline,
 ): QuickCostBreakdown {
+  if (input.dielineId && !dieline?.note.used) {
+    // Costing the rest without the box would give a cost that is too low.
+    throw new QuickCostError(dieline?.note.problem ?? 'The die line this costing uses has been deleted');
+  }
   const quantity = lineQuantity > 0 ? lineQuantity : 1;
   const costedFor = Number(input.costedForQuantity) > 0 ? Number(input.costedForQuantity) : quantity;
   const scale = quantity / costedFor;
@@ -196,7 +211,8 @@ export function costQuickLine(
     };
   });
 
-  const materialCost = materials.reduce((sum, line) => sum + line.cost, 0);
+  const measured = input.dielineId ? dieline : undefined;
+  const materialCost = [...materials, ...(measured?.lines ?? [])].reduce((sum, line) => sum + line.cost, 0);
   const machineCost = hours.reduce((sum, line) => sum + line.machineCost, 0);
   const laborCost = hours.reduce((sum, line) => sum + line.laborCost, 0);
   const boughtInCost = boughtIn.reduce((sum, line) => sum + line.amount, 0);
@@ -210,6 +226,7 @@ export function costQuickLine(
 
   return {
     materials,
+    ...(measured ? { dieline: measured } : {}),
     hours,
     boughtIn,
     materialCost: money(materialCost),
@@ -253,5 +270,6 @@ export function quickCostSnapshot(breakdown: QuickCostBreakdown): QuoteLineCostS
     laborCost: breakdown.laborCost,
     boughtInCost: breakdown.boughtInCost,
     overheadCost: breakdown.overheadCost,
+    ...(breakdown.dieline ? { dieline: breakdown.dieline.note } : {}),
   };
 }

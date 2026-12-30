@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { buildDieline, DIELINE_EXAMPLES, type DielineDto, type DielineSpec, type QuoteLineItem } from '@saas/shared';
-import { useDieline, useDielineActions, useDownloadDieline, useMakeDielines, useQuoteDielines } from '@/hooks/use-dielines';
+import { buildDieline, DIELINE_EXAMPLES, PERMISSIONS, type DielineDto, type DielineSpec, type QuoteLineItem } from '@saas/shared';
+import { useDieline, useDielineActions, useDownloadDieline, useMakeDielines, useQuoteDielines, useRedrawDieline } from '@/hooks/use-dielines';
 import { useCan } from '@/lib/session-context';
 import { DielinePage } from './dieline-page';
 import { NewDieline } from './new-dieline';
@@ -11,7 +11,9 @@ const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@/lib/session-context', () => ({ useCan: vi.fn() }));
 vi.mock('@/components/platform/activity-timeline', () => ({ ActivityTimeline: () => null }));
+vi.mock('./material-cost-card', () => ({ MaterialCostCard: () => <p>Material cost card</p> }));
 vi.mock('@/hooks/use-dielines', () => ({
+  useRedrawDieline: vi.fn(),
   useDieline: vi.fn(),
   useDielineActions: vi.fn(),
   useDownloadDieline: vi.fn(),
@@ -37,6 +39,7 @@ const actions = {
   remove: { mutateAsync: vi.fn() },
 };
 const make = { mutate: vi.fn(), isPending: false };
+const redraw = { mutateAsync: vi.fn(), isPending: false };
 const download = { mutate: vi.fn(), isPending: false };
 const open = (d: DielineDto) => {
   vi.mocked(useDieline).mockReturnValue({ data: d, isPending: false, isError: false } as never);
@@ -50,6 +53,7 @@ beforeEach(() => {
   vi.mocked(useDielineActions).mockReturnValue(actions as never);
   vi.mocked(useDownloadDieline).mockReturnValue(download as never);
   vi.mocked(useMakeDielines).mockReturnValue(make as never);
+  vi.mocked(useRedrawDieline).mockReturnValue(redraw as never);
 });
 
 describe('a die line', () => {
@@ -130,6 +134,24 @@ describe('a die line', () => {
     expect(drawing()).not.toContain('data-part="base-board"');
   });
 
+  it('shows the material cost only to somebody who may see cost', () => {
+    open(dieline());
+    expect(screen.getByText('Material cost card')).toBeInTheDocument();
+    vi.mocked(useCan).mockImplementation((rule) => (rule as { permission?: string }).permission !== PERMISSIONS.QUOTE_VIEW_COST);
+    const { container } = open(dieline());
+    expect(container.textContent).not.toContain('Material cost card');
+  });
+
+  it('changes the lining and closure of a hinged box', () => {
+    const hinged = DIELINE_EXAMPLES.find((e) => e.key === 'hinged')!.spec;
+    open(dieline({ spec: hinged }));
+    expect(screen.getByLabelText('Lining covers')).toHaveValue('all');
+    fireEvent.change(screen.getByLabelText('Held shut by'), { target: { value: 'none' } });
+    fireEvent.click(screen.getByLabelText('An inner collar that the lid closes over'));
+    fireEvent.click(button('Save as revision 2'));
+    expect(actions.save.mutate).toHaveBeenCalledWith(expect.objectContaining({ closure: 'none', collar: true, lining: 'fabric' }));
+  });
+
   it('is only to look at without the right to change it', () => {
     vi.mocked(useCan).mockReturnValue(false);
     open(dieline());
@@ -178,5 +200,66 @@ describe('die lines on a quote', () => {
   it('stays away when there is nothing to draw', () => {
     vi.mocked(useQuoteDielines).mockReturnValue({ data: [] } as never);
     expect(render(<QuoteDielinesCard quoteId="q1" lines={[{ ...line, templateId: null }]} />).container).toBeEmptyDOMElement();
+  });
+
+  describe('taking the material from one', () => {
+    const cost = (note: object) => ({ unitCost: 2, totalCost: 200, source: 'COMPUTED' as const, materialCost: 80, dieline: { dielineId: 'd1', number: 'DL-1', used: true, problem: null, redrawnAt: null, estimates: [], ...note } });
+    const costing = (over: object = {}) => ({ link: vi.fn(), usePrice: vi.fn(), recosting: new Set<string>(), templatePrices: {}, ...over });
+    const show = (over: Partial<QuoteLineItem>, how = costing(), status: DielineDto['status'] = 'DRAFT') => {
+      vi.mocked(useQuoteDielines).mockReturnValue({ data: [dieline({ number: 'DL-1', title: 'Gift box', status })] } as never);
+      render(<QuoteDielinesCard quoteId="q1" lines={[{ ...line, quantity: 100, unitPrice: 5, ...over }]} currency="AED" costing={how} />);
+      return how;
+    };
+    const choice = () => screen.getByLabelText('Material cost of Rigid gift box');
+
+    it('is a choice on each costed line, and can be undone', () => {
+      const how = show({});
+      expect(choice()).toHaveValue('');
+      fireEvent.change(choice(), { target: { value: 'd1' } });
+      expect(how.link).toHaveBeenLastCalledWith('l1', 'd1');
+      fireEvent.change(choice(), { target: { value: '' } });
+      expect(how.link).toHaveBeenLastCalledWith('l1', null);
+    });
+
+    it('is not offered to somebody who may not see cost', () => {
+      vi.mocked(useQuoteDielines).mockReturnValue({ data: [dieline()] } as never);
+      render(<QuoteDielinesCard quoteId="q1" lines={[line]} />);
+      expect(screen.queryByLabelText('Material cost of Rigid gift box')).toBeNull();
+    });
+
+    it('says what was measured and which prices are a guess', () => {
+      show({ dielineId: 'd1', cost: cost({ estimates: ['Test board'] }) });
+      expect(screen.getByText(/Material AED\s80\.00 for 100, measured from DL-1/)).toBeInTheDocument();
+      expect(screen.getByText('Estimate')).toBeInTheDocument();
+      expect(screen.getByText('Prices no supplier has confirmed: Test board.')).toBeInTheDocument();
+    });
+
+    it('says why it still uses the estimate, with a way to put it right', () => {
+      show({ dielineId: 'd1', cost: cost({ used: false, problem: 'Greyboard 2 mm: Choose what it is cut from.' }) });
+      expect(screen.getByText(/Still the template’s estimate|Still the template's estimate/)).toHaveTextContent('Choose what it is cut from');
+      expect(screen.getByRole('link', { name: 'Open DL-1' })).toHaveAttribute('href', '/dielines/d1');
+    });
+
+    it('redraws the die line at the line’s size, then costs it again', async () => {
+      const how = show({ dielineId: 'd1', cost: cost({ redrawnAt: '260 x 160 x 84 mm outside' }) });
+      expect(screen.getByText(/Costed at this line's size, 260 x 160/)).toBeInTheDocument();
+      fireEvent.click(button('Redraw it at this size'));
+      expect(redraw.mutateAsync).toHaveBeenCalledWith({ id: 'd1', quoteId: 'q1', lineId: 'l1' });
+      await waitFor(() => expect(how.link).toHaveBeenCalledWith('l1', 'd1'));
+    });
+
+    it('asks first when the die line is approved for cutting', () => {
+      show({ dielineId: 'd1', cost: cost({ redrawnAt: '260 mm' }) }, costing(), 'APPROVED');
+      fireEvent.click(button('Redraw it at this size'));
+      expect(redraw.mutateAsync).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog')).toHaveTextContent('makes it a draft again');
+    });
+
+    it('offers the template’s price at the new cost and leaves the line’s own alone', () => {
+      const how = show({ dielineId: 'd1', cost: cost({}) }, costing({ templatePrices: { l1: 3.2 } }));
+      expect(how.usePrice).not.toHaveBeenCalled();
+      fireEvent.click(button(/Use AED/));
+      expect(how.usePrice).toHaveBeenCalledWith('l1', 3.2);
+    });
   });
 });

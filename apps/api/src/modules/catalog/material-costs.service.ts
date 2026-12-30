@@ -124,6 +124,9 @@ export class MaterialCostsService {
     return target.type === 'MATERIAL'
       ? this.catalog.updateMaterial(tenantId, target.id, {
           costPerUom: figure.unitCost,
+          // What was paid, or a supplier's own price, is not a guess. An
+          // average can hold a count somebody typed in, so it still is one.
+          ...(basis === 'AVERAGE' ? {} : { costConfirmed: true }),
         })
       : this.catalog.updateItem(tenantId, target.id, {
           standardCost: figure.unitCost,

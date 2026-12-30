@@ -49,6 +49,9 @@ export function dielineSpecFromCosting(templateKey: string, parameters: Record<s
         board: 'greyboard',
         board_thickness_mm: 3,
         covering,
+        ...(is('lining', 'velvet') || is('lining', 'paper')
+          ? { lining: is('lining', 'velvet') ? ('fabric' as const) : ('paper' as const), lining_covers: 'all' as const }
+          : {}),
         insert:
           is('insert', 'foam') || is('insert', 'board')
             ? { kind: is('insert', 'foam') ? 'foam' : 'board', thickness_mm: is('insert', 'foam') ? insertDepth(n('insert_depth_mm'), box.height_mm) : 2 }

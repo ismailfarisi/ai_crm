@@ -8,11 +8,13 @@ import {
   CUTOUT_PLACES,
   DIELINE_BOARDS,
   DIELINE_COVERINGS,
+  DIELINE_LININGS,
   DIELINE_SHAPES,
   DIELINE_STYLE_LABELS,
   DIELINE_STYLES,
   EDGE_PROFILES,
   isRigidStyle,
+  LINING_INFO,
   SHAPED_STYLES,
   type DielineCutout,
   type DielineLoosePart,
@@ -26,8 +28,10 @@ import { Input, Select } from '@/components/ui/field';
 const words = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ');
 const choices = (values: readonly string[], label: (v: string) => string = words) => values.map((value) => ({ value, label: label(value) }));
 
+const liningChoices = choices(DIELINE_LININGS, (l) => LINING_INFO[l as keyof typeof LINING_INFO].label);
+
 /** A number that can be half typed ("12.") without losing its dot. */
-function Mm({
+export function Mm({
   label,
   value,
   onChange,
@@ -200,6 +204,24 @@ export function SpecForm({ spec, onChange }: { spec: DielineSpec; onChange: (spe
             />
             <Mm label="Covering thickness" value={spec.covering_thickness_mm} onChange={(v) => set({ covering_thickness_mm: v })} />
             <Mm label="Turn-in" value={spec.turn_in_mm} onChange={(v) => set({ turn_in_mm: v })} />
+            <Select
+              label="Lining"
+              placeholder="Paper on the floor"
+              options={liningChoices}
+              value={spec.lining ?? ''}
+              onChange={(e) => set({ lining: (e.target.value || null) as DielineSpec['lining'] })}
+            />
+            {spec.lining && (
+              <Select
+                label="Lining covers"
+                options={[
+                  { value: 'floor', label: 'The floor only' },
+                  { value: 'all', label: 'Floor, walls and lid' },
+                ]}
+                value={spec.lining_covers ?? 'floor'}
+                onChange={(e) => set({ lining_covers: e.target.value as 'floor' | 'all' })}
+              />
+            )}
           </>
         )}
         {(style === 'rigid_lid_and_base' || style === 'rigid_shoulder' || (style === 'folding_tray' && spec.with_lid)) && (
@@ -208,6 +230,17 @@ export function SpecForm({ spec, onChange }: { spec: DielineSpec; onChange: (spe
         {style === 'rigid_shoulder' && <Mm label="Collar showing" value={spec.reveal_mm} onChange={(v) => set({ reveal_mm: v })} />}
         {style === 'tuck_end' && (
           <Select label="Tuck" options={choices(['reverse', 'straight'])} value={spec.tuck ?? 'reverse'} onChange={(e) => set({ tuck: e.target.value as 'reverse' | 'straight' })} />
+        )}
+        {style === 'rigid_hinged' && (
+          <Select
+            label="Held shut by"
+            options={[
+              { value: 'magnets', label: 'Magnets' },
+              { value: 'none', label: 'Nothing' },
+            ]}
+            value={spec.closure ?? 'magnets'}
+            onChange={(e) => set({ closure: e.target.value as DielineSpec['closure'] })}
+          />
         )}
         {style === 'rigid_drawer' && (
           <Select
@@ -225,6 +258,12 @@ export function SpecForm({ spec, onChange }: { spec: DielineSpec; onChange: (spe
         <label className="flex min-h-8 items-center gap-2 text-sm text-ink">
           <input type="checkbox" checked={Boolean(spec.with_lid)} onChange={(e) => set({ with_lid: e.target.checked })} />
           Draw a matching lid as well
+        </label>
+      )}
+      {style === 'rigid_hinged' && (
+        <label className="flex min-h-8 items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={Boolean(spec.collar)} onChange={(e) => set({ collar: e.target.checked })} />
+          An inner collar that the lid closes over
         </label>
       )}
       {shaped && (
@@ -280,6 +319,15 @@ export function SpecForm({ spec, onChange }: { spec: DielineSpec; onChange: (spe
                 </>
               )}
             </div>
+          )}
+          {insert && (insert.kind === 'foam' || insert.kind === 'board') && (
+            <Select
+              label="Insert covered in"
+              placeholder="Nothing"
+              options={liningChoices}
+              value={insert.covered_in ?? ''}
+              onChange={(e) => set({ insert: { ...insert, covered_in: (e.target.value || null) as DielineSpec['lining'] } })}
+            />
           )}
           {insert && (insert.kind === 'foam' || insert.kind === 'board') && (
             <Openings<DielinePocket>
