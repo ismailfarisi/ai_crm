@@ -19,6 +19,7 @@ import { EmptyState, PageHeader } from '@/components/ui/primitives';
 import { cn, formatDate, formatMoney, formatUnitPrice } from '@/lib/utils';
 import { money, OrderStatusPill } from './orders-view';
 import { OrderDeliveries } from './order-deliveries';
+import { OrderPurchasing } from './order-purchasing';
 import { JobCostCard } from './job-cost-card';
 
 const NEXT: Partial<Record<SalesOrderStatus, { to: SalesOrderStatus; label: string; icon: typeof Factory }[]>> = {
@@ -408,6 +409,8 @@ export function OrderDetail({ id }: { id: string }) {
           })}
         </ol>
       </section>
+
+      <OrderPurchasing order={order} />
 
       <OrderDeliveries order={order} formRequest={deliveryRequest} />
 

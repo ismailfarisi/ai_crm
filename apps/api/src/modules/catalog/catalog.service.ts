@@ -25,6 +25,7 @@ import {
   type UpdateProductTemplatePayload,
   type UpdateToolingPayload,
   type UpdateWorkCenterPayload,
+  stockUnitFor,
 } from '@saas/shared';
 import { CatalogItem } from './entities/catalog-item.entity';
 import { Material } from './entities/material.entity';
@@ -32,6 +33,7 @@ import { ProductTemplate } from './entities/product-template.entity';
 import { Tooling } from './entities/tooling.entity';
 import { WorkCenter } from './entities/work-center.entity';
 import { withPriceStatus } from './price-status';
+import { stockItemFor } from './traded-goods';
 
 /**
  * CRUD over the costing catalog. Every query is tenant-scoped at this layer —
@@ -285,7 +287,9 @@ export class CatalogService {
     payload: CreateCatalogItemPayload,
   ): Promise<CatalogItem> {
     await this.assertSkuFree(tenantId, payload.sku);
-    return this.items.save(this.items.create({ ...payload, tenantId }));
+    const { keepInStock, ...rest } = payload;
+    const item = this.items.create({ ...rest, tenantId });
+    return this.saveItem(item, keepInStock);
   }
 
   async updateItem(
@@ -297,8 +301,27 @@ export class CatalogService {
     if (payload.sku && payload.sku !== item.sku) {
       await this.assertSkuFree(tenantId, payload.sku);
     }
-    Object.assign(item, payload);
-    return this.items.save(item);
+    const { keepInStock, ...rest } = payload;
+    Object.assign(item, rest);
+    return this.saveItem(item, keepInStock);
+  }
+
+  /** A product bought in and resold gets the stock item it is received into and sold from. */
+  private async saveItem(
+    item: CatalogItem,
+    keepInStock: boolean | undefined,
+  ): Promise<CatalogItem> {
+    if (keepInStock === false) item.stockMaterialId = null;
+    if (!keepInStock || item.stockMaterialId) return this.items.save(item);
+    return this.items.manager.transaction(async (manager) => {
+      const material = await stockItemFor(manager, item.tenantId, {
+        name: item.name,
+        uom: stockUnitFor(item.uom),
+        unitCost: item.standardCost,
+      });
+      item.stockMaterialId = material.id;
+      return manager.getRepository(CatalogItem).save(item);
+    });
   }
 
   async deleteItem(tenantId: string, id: string): Promise<void> {

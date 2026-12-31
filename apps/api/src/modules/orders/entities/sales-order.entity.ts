@@ -132,6 +132,13 @@ export class SalesOrderLine extends BaseEntity {
   @Column({ name: 'catalog_item_id', type: 'uuid', nullable: true })
   catalogItemId: string | null;
 
+  /**
+   * The stock these goods come from, for goods bought and resold. Null for what
+   * the shop makes, for services, and on orders from before this was kept.
+   */
+  @Column({ name: 'stock_material_id', type: 'uuid', nullable: true })
+  stockMaterialId: string | null;
+
   @Column({ type: 'text' })
   description: string;
 

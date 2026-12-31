@@ -215,8 +215,10 @@ export class DeliveryNotesService {
             uom: line.uom,
             qty: requested.qty,
             stockMaterialId:
+              line.stockMaterialId ??
               catalog.find((c) => c.id === line.catalogItemId)
-                ?.stockMaterialId ?? null,
+                ?.stockMaterialId ??
+              null,
           });
         }),
       );
@@ -282,6 +284,7 @@ export class DeliveryNotesService {
               qty: line.qty,
               deliveryNoteId: note.id,
               deliveryNoteNumber: note.deliveryNoteNumber,
+              itemName: line.description,
               actorId,
             },
           );

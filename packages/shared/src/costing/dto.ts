@@ -85,6 +85,8 @@ export interface CatalogItemDto {
   leadTimeDays: number;
   isActive: boolean;
   showPriceToCustomers: boolean;
+  /** The stock this product is sold from; null when it is not kept in stock. */
+  stockMaterialId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

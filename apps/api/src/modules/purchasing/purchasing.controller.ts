@@ -224,7 +224,7 @@ export class PurchasingController {
   @ApiOperation({
     summary: 'Propose orders for the stock a quote consumes',
     description:
-      "Recomputes the quote's material demand from the costing engine and groups it by preferred supplier. Returns drafts to review - nothing is created.",
+      "Recomputes the quote's material demand from the costing engine, adds the goods it buys and resells, and groups it by supplier. Returns drafts to review: no order is created, though a product quoted for the first time gets its stock item.",
   })
   async suggest(
     @CurrentUser() user: AuthenticatedUser,
@@ -239,7 +239,11 @@ export class PurchasingController {
       user.organizationId,
       quote.items ?? [],
     );
-    return this.purchasing.suggestFromQuote(user.organizationId, demand);
+    return this.purchasing.suggestFromQuote(
+      user.organizationId,
+      demand,
+      body.salesOrderId,
+    );
   }
 
   @Post('purchase-orders/:id/submit')
@@ -295,7 +299,8 @@ export class PurchasingController {
   @Post('purchase-orders/:id/mark-ordered')
   @RequirePermissions(PERMISSIONS.PURCHASE_ORDER_UPDATE)
   @ApiOperation({
-    summary: 'Mark an approved order as placed with the supplier, without emailing it',
+    summary:
+      'Mark an approved order as placed with the supplier, without emailing it',
     description:
       'For an order placed by phone, WhatsApp or in person. Moves it to SENT, as emailing it does.',
   })

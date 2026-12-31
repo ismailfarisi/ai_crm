@@ -64,6 +64,8 @@ export const purchaseOrderQuerySchema = z.object({
 
 export const suggestPurchaseOrderSchema = z.object({
   quoteId: z.string().uuid(),
+  /** The order made from it: what is already bought for that order is left out. */
+  salesOrderId: z.string().uuid().nullish(),
 });
 
 export const cancelPurchaseOrderSchema = z.object({

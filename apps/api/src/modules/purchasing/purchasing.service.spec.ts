@@ -46,7 +46,9 @@ function makeService(seed: { suppliers?: any[]; orders?: any[] } = {}) {
     createQueryBuilder: jest.fn(),
     // A supplier saved without a currency takes the organisation's own.
     manager: {
-      getRepository: () => ({ findOne: jest.fn(async () => ({ id: 'tenant-a', baseCurrency: 'AED' })) }),
+      getRepository: () => ({
+        findOne: jest.fn(async () => ({ id: 'tenant-a', baseCurrency: 'AED' })),
+      }),
     },
   };
 
@@ -163,7 +165,12 @@ describe('PurchasingService — suppliers', () => {
     it('keeps the status on an unrelated update, even with a null status in the patch', async () => {
       const { service } = makeService({
         suppliers: [
-          { ...acme, country: 'AE', taxId: '100123456789012', vatStatus: 'REGISTERED' },
+          {
+            ...acme,
+            country: 'AE',
+            taxId: '100123456789012',
+            vatStatus: 'REGISTERED',
+          },
         ],
       });
       const saved = await service.updateSupplier(tenantId, 'sup-1', {
@@ -176,7 +183,12 @@ describe('PurchasingService — suppliers', () => {
     it('saves an unrelated edit on a legacy UAE supplier with a free-text tax ID', async () => {
       const { service } = makeService({
         suppliers: [
-          { ...acme, country: 'AE', taxId: 'TRN pending', vatStatus: 'NOT_REGISTERED' },
+          {
+            ...acme,
+            country: 'AE',
+            taxId: 'TRN pending',
+            vatStatus: 'NOT_REGISTERED',
+          },
         ],
       });
       const saved = await service.updateSupplier(tenantId, 'sup-1', {
@@ -188,7 +200,9 @@ describe('PurchasingService — suppliers', () => {
 
     it('validates the TRN against the stored UAE country and normalises it', async () => {
       const { service } = makeService({
-        suppliers: [{ ...acme, country: 'AE', taxId: null, vatStatus: 'NOT_REGISTERED' }],
+        suppliers: [
+          { ...acme, country: 'AE', taxId: null, vatStatus: 'NOT_REGISTERED' },
+        ],
       });
       await expect(
         service.updateSupplier(tenantId, 'sup-1', { taxId: '12345' } as any),
@@ -437,7 +451,16 @@ describe('PurchasingService — sorting the columns the lists show', () => {
     ['currency', 's.currency'],
   ])('sorts suppliers by %s', async (sortBy, column) => {
     const { repo, orderBys } = recordingRepo();
-    const service = new PurchasingService(repo as any, none, none, none, none, none, none, none);
+    const service = new PurchasingService(
+      repo as any,
+      none,
+      none,
+      none,
+      none,
+      none,
+      none,
+      none,
+    );
     await service.listSuppliers(
       tenantId,
       supplierQuerySchema.parse({ sortBy, sortOrder: 'DESC' }),
@@ -454,7 +477,16 @@ describe('PurchasingService — sorting the columns the lists show', () => {
     ['status', 'po.status'],
   ])('sorts purchase orders by %s', async (sortBy, column) => {
     const { repo, orderBys } = recordingRepo();
-    const service = new PurchasingService(none, none, repo as any, none, none, none, none, none);
+    const service = new PurchasingService(
+      none,
+      none,
+      repo as any,
+      none,
+      none,
+      none,
+      none,
+      none,
+    );
     await service.listPurchaseOrders(
       tenantId,
       purchaseOrderQuerySchema.parse({ sortBy, sortOrder: 'ASC' }),
@@ -474,6 +506,88 @@ describe('PurchasingService — sorting the columns the lists show', () => {
 });
 
 describe('PurchasingService — suggestFromQuote', () => {
+  it('buys goods from the supplier they were quoted from, less what the job already ordered', async () => {
+    const suppliers: Record<string, any> = {
+      quoted: { id: 'quoted', companyName: 'Sample Glass', currency: 'USD' },
+      usual: { id: 'usual', companyName: 'Sample Other', currency: 'AED' },
+    };
+    const prices = [
+      { supplierId: 'usual', unitCost: 2, isPreferred: true },
+      { supplierId: 'quoted', unitCost: 0.42, isPreferred: false },
+    ];
+    const service = new PurchasingService(
+      {
+        findOne: jest.fn(async ({ where }: any) => suppliers[where.id]),
+        manager: {
+          getRepository: () => ({
+            findOne: jest.fn(async () => ({ baseCurrency: 'AED' })),
+          }),
+        },
+      } as any,
+      {
+        findOne: jest.fn(async ({ where }: any) =>
+          prices.find((p) =>
+            where.supplierId
+              ? p.supplierId === where.supplierId
+              : p.isPreferred,
+          ),
+        ),
+      } as any,
+      {
+        find: jest.fn(async () => [
+          {
+            status: 'SENT',
+            lines: [
+              { materialId: 'jar', qtyOrdered: 4000, qtyReceived: 0 },
+              { materialId: 'lid', qtyOrdered: 500, qtyReceived: 0 },
+            ],
+          },
+        ]),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    const need = (materialId: string | null, materialName: string, n: number) =>
+      ({
+        materialId,
+        materialName,
+        uom: 'EACH',
+        purchaseUnits: n,
+        estimatedUnitCost: 0,
+        supplierId: 'quoted',
+      }) as const;
+    const result = await service.suggestFromQuote(
+      tenantId,
+      [
+        need('jar', 'Glass jar', 10000),
+        need('lid', 'Lid', 500),
+        need(null, 'Ribbon', 4),
+      ],
+      'so-1',
+    );
+    expect(result.orders).toHaveLength(1);
+    expect(result.orders[0]).toMatchObject({
+      supplierName: 'Sample Glass',
+      currency: 'USD',
+    });
+    expect(result.orders[0].lines).toEqual([
+      expect.objectContaining({ materialId: 'jar', qtyOrdered: 6000 }),
+    ]);
+    expect(result.ordered.map((o) => o.materialName)).toEqual([
+      'Glass jar',
+      'Lid',
+    ]);
+    expect(result.unsourced).toEqual([
+      expect.objectContaining({
+        materialId: null,
+        materialName: 'Ribbon',
+        reason: expect.stringMatching(/not kept in stock/),
+      }),
+    ]);
+  });
+
   it('says on the line when a supplier minimum raised the quantity', async () => {
     const supplier = {
       id: 'sup-foil',

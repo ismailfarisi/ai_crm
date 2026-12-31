@@ -35,7 +35,7 @@ export interface PurchaseOrderListParams {
   sortOrder?: 'ASC' | 'DESC';
 }
 
-/** What `/purchase-orders/suggest` hands back: drafts to review, nothing created. */
+/** What `/purchase-orders/suggest` hands back: drafts to review, no order created. */
 export interface PurchaseSuggestionDto {
   orders: {
     supplierId: string;
@@ -57,8 +57,10 @@ export interface PurchaseSuggestionDto {
       note?: string;
     }[];
   }[];
+  /** Already on a purchase order for this job. */
+  ordered: { materialName: string; uom: string; qtyOrdered: number }[];
   unsourced: {
-    materialId: string;
+    materialId: string | null;
     materialName: string;
     uom: string;
     purchaseUnits: number;

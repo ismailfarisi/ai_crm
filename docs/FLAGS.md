@@ -2648,6 +2648,28 @@ hours) worked out, and added operations, which are counted on top of either.
   says why. Two boxes going to two places can switch it back on.
 - **A plate for each colour is added only to an unedited carton template.**
 
+## Traded goods in stock, the accounts and purchasing
+
+- **Goods bought and resold are stock items, made when they are first ordered.**
+  A trade line, a trading template line or a made product bought from a factory
+  finds the stock item with the same name and unit, or makes one. A purchase
+  order fills it, freight and duty raise its cost, a delivery takes from it and
+  posts the cost of sales.
+- **A product on the product list is kept in stock only when it says so**
+  ("Bought in and kept in stock"). Nothing can tell a bought product from a made
+  one there, so existing products are left as they were.
+- **A delivery of stocked goods is refused while the shelf is short**, and names
+  the line. Goods sent straight from the supplier are booked in first.
+- **Orders made before this keep no stock item** on their lines and deliver as
+  they did, except for products from the list that are now kept in stock.
+- **"What to buy" lists the finished goods and the material**, and leaves out
+  what is already on a purchase order for the same job. It does not take off
+  what is on the shelf, which may be promised to another job.
+- **The price on file with a supplier wins over the one on the quote.** The
+  quote's is kept only when there is none.
+- **Money paid to a supplier ("amount") is not a material to buy or to issue.**
+  It is left out of buying lists and work orders and stays in the cost.
+
 ## Staging environment
 
 True of the staging box (`ssh ismail`, `~/ai_crm`), not of the code.

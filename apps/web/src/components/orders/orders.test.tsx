@@ -38,6 +38,7 @@ vi.mock('@/lib/session-context', () => ({
 }));
 
 vi.mock('./job-cost-card', () => ({ JobCostCard: () => null }));
+vi.mock('./order-purchasing', () => ({ OrderPurchasing: () => null }));
 
 // Deliveries have their own data and are not what is under test here.
 vi.mock('./order-deliveries', () => ({ OrderDeliveries: () => null }));
